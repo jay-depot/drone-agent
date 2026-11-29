@@ -4,6 +4,7 @@
 
 import type { SwarmContext } from './context.js';
 import { flushEventBuffer } from './hooks.js';
+import { cancelConnectRetry } from './connect.js';
 import { BeaconConfigInjector } from './config.js';
 import type { DroneConfigCapability, DronePersonaCapability } from 'drone-core';
 
@@ -50,6 +51,7 @@ export function registerShutdown(
       ctx.shuttingDown = true;
       clearInterval(heartbeatInterval);
       clearInterval(swarmInfoInterval);
+      cancelConnectRetry(ctx);
       if (ctx.ws) ctx.ws.close();
       await flushEventBuffer(ctx);
       if (beaconConfigInjector && configCap) {

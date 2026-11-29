@@ -133,6 +133,32 @@ On a clean exit the swarm plugin's `onShutdown` hook runs first (priority 0)
 and sends `DELETE /agents/:id`. An abnormal exit runs no hook; the beacon's
 reaper covers that case. See ADR 282.
 
+### Beacon connection lifecycle and retry
+
+The plugin registers its full surface at load time — prompt fragments, the
+capability offer, the persona/skill providers, the hooks, the slash commands,
+the tools, the heartbeat, and the shutdown hook. It never disables itself
+permanently when the beacon is unreachable.
+
+One `POST /agents` gates the connection (`connectToBeacon` in `connect.ts`).
+On success it runs `reloadFromBeacon` → `registerSwarmSession` →
+`refreshSwarmInfo` → `connectWebSocket`. On failure — a transport error or a
+non-2xx response — the plugin retries with exponential backoff
+(`1s` doubling to a `15min` cap), forever. The attempt counter resets on the
+first success. After the first success the WebSocket owns reconnect.
+
+Swarm content stays empty while the beacon is down: the fragments self-hide,
+the tools stay unmounted, and the providers stay empty. The capability is
+always offered, so consumers (`extensions`, `search`, `herdr`) get a stable
+handle immediately.
+
+The WebSocket `onopen` handler reloads the personas and skills
+(`reloadFromBeacon`) in addition to refreshing the swarm info, so providers do
+not go stale after a beacon restart.
+
+The retry timer is cleared on `onShutdown` and on session recycle. A retry is
+never scheduled while the plugin is shutting down. See ADR 283.
+
 ## Coordinator TLS trust and certificate rotation
 
 When the beacon connects to the coordinator over HTTPS, it pins the coordinator's TLS certificate fingerprint (Trust-On-First-Use). On the first connection the observed fingerprint is recorded as _pending_; the beacon does not trust the coordinator for swarm sync until the user confirms the fingerprint matches the coordinator's reported fingerprint. See the interactive confirmation flow below.

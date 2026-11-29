@@ -12,6 +12,7 @@ import {
   handleFragmentSyncMessage,
 } from './fragment-messages.js';
 import { refreshSwarmInfo, type SwarmBeaconInfo } from './swarm-info.js';
+import { reloadFromBeacon } from './providers.js';
 
 interface FragmentWsPayload {
   op?: 'set' | 'remove';
@@ -34,12 +35,16 @@ export function buildWsUrl(baseUrl: string, sessionId: string): string {
 export function connectWebSocket(ctx: SwarmContext): void {
   const { registration, wsUrl } = ctx;
   try {
+    if (ctx.ws && ctx.ws.readyState !== WebSocket.CLOSED) {
+      return;
+    }
     ctx.ws = new WebSocket(wsUrl);
 
     ctx.ws.onopen = () => {
       registration.logger.info('WebSocket connected to beacon');
       ctx.wsReconnectAttempts = 0;
       void refreshSwarmInfo(ctx.swarmInfo, ctx.baseUrl, registration.logger);
+      void reloadFromBeacon(ctx);
       while (ctx.messageQueue.length > 0) {
         const msg = ctx.messageQueue.shift();
         if (ctx.ws && ctx.ws.readyState === WebSocket.OPEN) {

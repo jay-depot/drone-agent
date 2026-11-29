@@ -162,7 +162,7 @@ describe('registerHooks wires onSessionRecycle', () => {
       'ws://beacon.test/ws?agentId=old',
       'beacon.test:3457'
     );
-    registerHooks(ctx, undefined, null, false);
+    registerHooks(ctx, undefined, null);
     expect(recycle).toBeDefined();
     await recycle?.({ sessionId: 'brand-new' });
     expect(ctx.sessionId).toBe('brand-new');

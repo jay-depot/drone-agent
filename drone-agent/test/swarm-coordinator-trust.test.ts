@@ -16,6 +16,7 @@ function createRegistrationCapture(
   logger: ReturnType<typeof silentLogger> = silentLogger()
 ) {
   const registeredSlashCommands: DroneSlashCommand[] = [];
+  let onPluginsLoaded: (() => Promise<void>) | undefined;
 
   const registration: DronePluginRegistration = {
     logger,
@@ -34,7 +35,9 @@ function createRegistrationCapture(
     listMountedTools: () => [],
     emitEvent: () => {},
     hooks: {
-      onPluginsLoaded: () => {},
+      onPluginsLoaded: cb => {
+        onPluginsLoaded = cb;
+      },
       onSessionStart: () => {},
       onBeforePrompt: () => {},
       onAfterToolCall: () => {},
@@ -53,7 +56,13 @@ function createRegistrationCapture(
     listPlugins: () => [],
   };
 
-  return { registration, registeredSlashCommands };
+  return {
+    registration,
+    registeredSlashCommands,
+    runOnPluginsLoaded: async () => {
+      await onPluginsLoaded?.();
+    },
+  };
 }
 
 describe('swarm coordinator trust', () => {
@@ -132,9 +141,13 @@ describe('swarm coordinator trust', () => {
     const config = createDefaultAgentConfig({});
     const logger = silentLogger();
     const warnSpy = vi.spyOn(logger, 'warn');
-    const { registration } = createRegistrationCapture(config, logger);
+    const { registration, runOnPluginsLoaded } = createRegistrationCapture(
+      config,
+      logger
+    );
     const plugin = createSwarmPlugin({});
     await plugin.register(registration);
+    await runOnPluginsLoaded();
 
     // The surfaced warning must reference opening the web UI but must NOT
     // contain the beacon's verification code value or pre-fill
