@@ -12,6 +12,7 @@ updated: 2026-11-29T22:58:21.936Z
 ---
 
 ---
+
 key: plan-unify-vitest-package-local-configs
 tags: [plan, testing, vitest, drone-swarm-common, wiki-storage, infrastructure]
 created: 2026-11-29
@@ -40,6 +41,7 @@ instance; the route reads the default `./knowledge-base` from the second instanc
 current directory (the package directory).
 
 **Evidence.**
+
 - `pnpm --filter drone-beacon test` -> 22 failures, and it writes `drone-beacon/knowledge-base/`.
 - `pnpm --filter drone-coordinator test` -> 1 failure, and it writes `drone-coordinator/knowledge-base/`.
 - Root `pnpm test` -> 4843 pass, no pollution.
@@ -54,14 +56,14 @@ not the symptom.
 
 ## 2. Locked decisions
 
-| # | Decision |
-|---|---|
-| D1 | Put the workspace alias map in one new shared module at the repository root. Give every package with a `test/` directory its own `vitest.config.ts` that uses this module. |
-| D2 | Add a module-identity regression test in `drone-beacon/test/` and in `drone-coordinator/test/`. |
-| D3 | Store the knowledge-base directory on `globalThis` under a registered `Symbol` key. |
-| D4 | Add `knowledge-base/` to `.gitignore`. |
-| D5 | Write ADR 285, update `AGENTS.md`, and add `docs/agents/testing.md`. |
-| D6 | Do not change the package `test` scripts. The root `pnpm test` stays the entrypoint. |
+| #   | Decision                                                                                                                                                                   |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | Put the workspace alias map in one new shared module at the repository root. Give every package with a `test/` directory its own `vitest.config.ts` that uses this module. |
+| D2  | Add a module-identity regression test in `drone-beacon/test/` and in `drone-coordinator/test/`.                                                                            |
+| D3  | Store the knowledge-base directory on `globalThis` under a registered `Symbol` key.                                                                                        |
+| D4  | Add `knowledge-base/` to `.gitignore`.                                                                                                                                     |
+| D5  | Write ADR 285, update `AGENTS.md`, and add `docs/agents/testing.md`.                                                                                                       |
+| D6  | Do not change the package `test` scripts. The root `pnpm test` stays the entrypoint.                                                                                       |
 
 ## 3. Important facts for the implementer
 
@@ -144,6 +146,7 @@ export function createNodeTestConfig(options: {
 ```
 
 Notes:
+
 - The comment is necessary. It records a non-obvious ordering rule.
 - `createNodeTestConfig` returns one config shape. All node packages use it. This stops duplication.
 
@@ -154,6 +157,7 @@ Depends on: Step 1.
 File: `vitest.config.ts`.
 
 Instruction:
+
 1. Add the import `import { workspaceAliases } from './vitest.shared.js';`.
 2. Replace the whole `resolve: { alias: { ... } }` block with `resolve: { alias: workspaceAliases },`.
 3. Keep `esbuild`, `test.include`, `test.exclude`, `test.environment`, `test.setupFiles`,
@@ -226,6 +230,7 @@ export default createNodeTestConfig({
 ```
 
 Notes:
+
 - The `drone-agent` `exclude` list copies the root config. These six files need Docker or an LLM. A
   package-local run must skip them.
 - The `drone-agent` `setupFiles` entry loads `test/setup-color.ts`. That file sets `FORCE_COLOR=1`.
@@ -291,10 +296,7 @@ const DEFAULT_KB_DIR = './knowledge-base';
  */
 const KB_DIR_KEY = Symbol.for('drone-swarm-common.knowledgeBaseDir');
 
-const globalStore = globalThis as unknown as Record<
-  symbol,
-  string | undefined
->;
+const globalStore = globalThis as unknown as Record<symbol, string | undefined>;
 
 export function setKnowledgeBaseDir(dir: string): void {
   globalStore[KB_DIR_KEY] = dir;
@@ -306,6 +308,7 @@ function getKbDir(): string {
 ```
 
 Notes:
+
 - `Symbol.for` uses a global registry. Two module instances agree on the key.
 - `getKbDir()` keeps the default when no set call has run.
 
@@ -335,6 +338,7 @@ it('shares the knowledge-base directory between separate module instances', asyn
 ```
 
 Notes:
+
 - The `?second-instance` suffix makes vitest load a second module instance. This reproduces the real
   src-versus-dist split.
 - The test asserts the outcome: a set call on one instance reaches the other instance.
@@ -370,6 +374,7 @@ describe('drone-swarm-common module identity', () => {
 ```
 
 Notes:
+
 - The three assertions cover the three specifier shapes in the codebase.
 - Verify that this test **fails** from a package directory when the package config is absent. This
   proves the test bites.
@@ -397,6 +402,7 @@ Depends on: Steps 1 to 8.
 File: `docs/adr/285-unified-vitest-workspace-aliases.md` (new).
 
 Content:
+
 - Title: "285: Unified vitest workspace aliases across package-local test runs".
 - Status: Implemented.
 - Context: the two-module-instance defect, the pollution, the recurrence (commit `29e8b80b`), and
@@ -409,6 +415,7 @@ Content:
 - Tests: the module-identity tests and the store-sharing test.
 
 Also do these two tasks:
+
 1. Add one row for ADR 285 to `docs/adr/index.md`. Follow the existing row format.
 2. Add a pointer stub at
    `/home/unleet/Obsidian/drone-agent-project/decisions/285-unified-vitest-workspace-aliases.md`.
@@ -422,6 +429,7 @@ Depends on: Steps 1 to 8.
 File: `docs/agents/testing.md` (new).
 
 Content:
+
 - How to run the fast suite: `pnpm test` at the repository root.
 - How to run one package: `pnpm --filter <package> test`.
 - The rule: every package with tests has a `vitest.config.ts`. It imports `vitest.shared.ts`. Then
@@ -452,43 +460,30 @@ item passes.
 All items must pass.
 
 **Static gates**
+
 1. All LSP diagnostics are clean on every new and changed file.
 2. `pnpm run lint` passes with zero errors.
 3. `pnpm -r run build` passes with zero errors.
 4. `pnpm run typecheck` passes with zero errors. This includes `tsc -p tsconfig.test.json`.
 
-**Prove the typecheck gate covers the new files**
-5. Run `npx tsc -p tsconfig.test.json --listFiles | grep vitest.shared.ts`. The output is non-empty.
-6. Run `npx tsc -p tsconfig.test.json --listFiles | grep /drone-beacon/vitest.config.ts`. The output
-   is non-empty.
+**Prove the typecheck gate covers the new files** 5. Run `npx tsc -p tsconfig.test.json --listFiles | grep vitest.shared.ts`. The output is non-empty. 6. Run `npx tsc -p tsconfig.test.json --listFiles | grep /drone-beacon/vitest.config.ts`. The output
+is non-empty.
 
-**Test gates**
-7. `pnpm run test` passes. The count is 4843 passed, 19 skipped.
-8. `pnpm --filter drone-beacon test` passes. Zero failures.
-9. `pnpm --filter drone-coordinator test` passes. Zero failures.
-10. `pnpm --filter drone-agent test` passes. Zero failures.
+**Test gates** 7. `pnpm run test` passes. The count is 4843 passed, 19 skipped. 8. `pnpm --filter drone-beacon test` passes. Zero failures. 9. `pnpm --filter drone-coordinator test` passes. Zero failures. 10. `pnpm --filter drone-agent test` passes. Zero failures.
 
-**Prove the fix**
-11. After each command in items 7 to 10, run `ls -d */knowledge-base knowledge-base`. The output
-    shows no such directory.
-12. `pnpm --filter drone-beacon test` no longer reports the 22 previous failures.
-    `pnpm --filter drone-coordinator test` no longer reports the previous failure.
+**Prove the fix** 11. After each command in items 7 to 10, run `ls -d */knowledge-base knowledge-base`. The output
+shows no such directory. 12. `pnpm --filter drone-beacon test` no longer reports the 22 previous failures.
+`pnpm --filter drone-coordinator test` no longer reports the previous failure.
 
-**Prove the gates bite**
-13. Comment out the alias block in `drone-beacon/vitest.config.ts`. Run
-    `pnpm --filter drone-beacon test`. The run fails, and it writes `drone-beacon/knowledge-base/`.
-    Restore the config.
-14. Comment out the `second.setKnowledgeBaseDir(dir)` call in the Step 6 test. The test fails.
-    Restore the call.
-15. Revert Step 5 in a temporary copy. The Step 6 test fails. Restore Step 5.
+**Prove the gates bite** 13. Comment out the alias block in `drone-beacon/vitest.config.ts`. Run
+`pnpm --filter drone-beacon test`. The run fails, and it writes `drone-beacon/knowledge-base/`.
+Restore the config. 14. Comment out the `second.setKnowledgeBaseDir(dir)` call in the Step 6 test. The test fails.
+Restore the call. 15. Revert Step 5 in a temporary copy. The Step 6 test fails. Restore Step 5.
 
-**Repository state**
-16. `git status --porcelain` shows only the intended files. It shows no `knowledge-base/` directory.
-17. `git check-ignore -v drone-beacon/knowledge-base/foo.md` reports the new `.gitignore` rule.
+**Repository state** 16. `git status --porcelain` shows only the intended files. It shows no `knowledge-base/` directory. 17. `git check-ignore -v drone-beacon/knowledge-base/foo.md` reports the new `.gitignore` rule.
 
-**Documentation**
-18. `docs/adr/285-unified-vitest-workspace-aliases.md` exists. `docs/adr/index.md` has its row.
-    `docs/agents/testing.md` exists. `AGENTS.md` names `pnpm --filter <package> test`.
+**Documentation** 18. `docs/adr/285-unified-vitest-workspace-aliases.md` exists. `docs/adr/index.md` has its row.
+`docs/agents/testing.md` exists. `AGENTS.md` names `pnpm --filter <package> test`.
 
 ## 6. Out of scope
 
