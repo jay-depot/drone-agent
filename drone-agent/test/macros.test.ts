@@ -3,10 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import os from 'node:os';
-import {
-  parseMacroFile,
-  substituteMacroArgs,
-} from '../src/plugins/macros/parser.js';
+import { parseMacroFile, substituteMacroArgs } from 'drone-core';
 import { loadMacros } from '../src/plugins/macros/loader.js';
 import { macrosPlugin } from '../src/plugins/macros/index.js';
 import { createTestEngine, silentLogger } from './helpers.js';

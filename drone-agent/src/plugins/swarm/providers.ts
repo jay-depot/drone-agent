@@ -6,6 +6,9 @@
  */
 
 import type {
+  DroneMacroDefinition,
+  DroneMacroProvider,
+  DroneMacrosCapability,
   DronePersonaCapability,
   DronePersonaProvider,
   DronePersonaWriter,
@@ -18,6 +21,7 @@ import type {
 import {
   PRECEDENCE_COORDINATOR,
   PRECEDENCE_SWARM,
+  parseMacroFile,
   skillStorageKey,
 } from 'drone-core';
 import { parsePersonaMd } from '../persona/loader.js';
@@ -30,6 +34,13 @@ import type { SwarmContext } from './context.js';
 interface BeaconSkill extends Omit<DroneSkillDefinition, 'personaId'> {
   scope: 'local' | 'coordinator';
   personaId?: string | null;
+}
+
+interface BeaconMacro {
+  id: string;
+  description: string;
+  body: string;
+  scope: 'local' | 'coordinator';
 }
 
 /**
@@ -363,4 +374,74 @@ export function registerSkillProviders(
     },
   };
   skillsCap.registerOwnedWriter(coordinatorOwnedSkillWriter);
+}
+
+/**
+ * Reload macros from the beacon, splitting rows by scope into the
+ * beacon-local and coordinator maps. An invalid body is skipped with a
+ * warning; the other rows still load.
+ */
+async function reloadMacrosFromBeacon(ctx: SwarmContext): Promise<void> {
+  try {
+    const res = await fetch(`${ctx.baseUrl}/macros`);
+    if (!res.ok) {
+      ctx.registration.logger.error(
+        `Failed to load macros from beacon: ${res.status}`
+      );
+      return;
+    }
+    const rows = (await res.json()) as BeaconMacro[];
+    const beacon = new Map<string, DroneMacroDefinition>();
+    const coordinator = new Map<string, DroneMacroDefinition>();
+    for (const row of rows) {
+      let definition: DroneMacroDefinition;
+      try {
+        definition = parseMacroFile(row.body, `beacon:${row.id}`);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        ctx.registration.logger.warn(
+          `Skipping invalid macro "${row.id}" from beacon: ${message}`
+        );
+        continue;
+      }
+      if (row.scope === 'coordinator') {
+        definition.source = 'coordinator';
+        coordinator.set(definition.command, definition);
+      } else {
+        definition.source = 'beacon';
+        beacon.set(definition.command, definition);
+      }
+    }
+    ctx.beaconMacros = beacon;
+    ctx.coordinatorMacros = coordinator;
+  } catch (err) {
+    ctx.registration.logger.error(`Failed to load macros from beacon: ${err}`);
+  }
+}
+
+/**
+ * Create and register macro providers with the macros broker.
+ * Both providers pull from the same beacon fetch; the broker's precedence
+ * ladder resolves conflicts.
+ */
+export function registerMacroProviders(
+  ctx: SwarmContext,
+  macrosCap: DroneMacrosCapability
+): void {
+  const beaconMacroProvider: DroneMacroProvider = {
+    id: 'swarm-macro-beacon',
+    precedence: PRECEDENCE_SWARM,
+    getMacros: () => [...ctx.beaconMacros.values()],
+    getMacro: command => ctx.beaconMacros.get(command),
+    reloadMacros: () => reloadMacrosFromBeacon(ctx),
+  };
+  const coordinatorMacroProvider: DroneMacroProvider = {
+    id: 'swarm-macro-coordinator',
+    precedence: PRECEDENCE_COORDINATOR,
+    getMacros: () => [...ctx.coordinatorMacros.values()],
+    getMacro: command => ctx.coordinatorMacros.get(command),
+    reloadMacros: () => reloadMacrosFromBeacon(ctx),
+  };
+  macrosCap.registerProvider(beaconMacroProvider);
+  macrosCap.registerProvider(coordinatorMacroProvider);
 }

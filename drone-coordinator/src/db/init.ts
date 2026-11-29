@@ -34,6 +34,15 @@ export function initDatabase(dataPath: string): Database.Database {
       updatedAt INTEGER NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS macros (
+      id TEXT PRIMARY KEY,
+      description TEXT NOT NULL,
+      body TEXT NOT NULL,
+      scope TEXT NOT NULL DEFAULT 'local',
+      createdAt INTEGER NOT NULL,
+      updatedAt INTEGER NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS beacons (
       id TEXT PRIMARY KEY,
       name TEXT NOT NULL,

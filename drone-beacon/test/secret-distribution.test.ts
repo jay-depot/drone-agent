@@ -39,6 +39,7 @@ function makeFakeClient(
     // No-op defaults so triggerCoordinatorSync reaches the config block.
     fetchPersonas: () => Promise.resolve([]),
     fetchSkills: () => Promise.resolve([]),
+    fetchMacros: () => Promise.resolve([]),
     pullKnowledge: () => Promise.resolve([]),
     fetchCoordinatorFragments: () => Promise.resolve([]),
     ...overrides,

@@ -1560,5 +1560,21 @@
   {
     "timestamp": "2026-11-26T21:09:53.690Z",
     "insight": "A markdown table that is badly mis-formatted can hide a latent defect: prettier BAILS on the broken table and leaves bare `|` characters inside inline code spans alone. Once the table is repaired into valid form, prettier's table writer activates, splits cells on the first unescaped `|`, and MANGLES those code-span pipes. So `docs/adr/index.md` was prettier-stable before the repair (accidentally) and prettier-UNSTABLE after it. The fix is to escape in-cell pipes as `\\|` (the file's own existing convention for 3 rows) before formatting. Rule: after repairing a bulk-generated markdown table, run prettier and re-verify integrity — and when a cell contains a literal `|` (including inside code spans), escape it. This also fixes GFM rendering: an unescaped pipe splits the row into extra columns."
+  },
+  {
+    "timestamp": "2026-11-29T20:48:47.397Z",
+    "insight": "The macros plugin registers one slash command per macro at register() time, and the engine's slash-command registry is append-only (no unregister anywhere in the repo). So /macro reload re-reads the .macro files but cannot register a newly added macro — a .macro file added after startup is not invokable. Any feature that adds macros at runtime (swarm-synced macros, dynamic reload) must first add register+unregister to DronePluginRegistration. Also: the per-plugin duplicate check means a macro CAN shadow a built-in (plugin commands resolve before built-ins), so a reserved-name guard is required."
+  },
+  {
+    "timestamp": "2026-11-29T20:48:47.409Z",
+    "insight": "The MacrosCapability offered by the macros plugin ({getMacros, reloadMacros}) has zero consumers in the repo — a producer with no reader. It is the kind of \"capability that nothing reads\" the project principles warn about. If swarm-shared macros are not built, consider deleting it or wiring it; a documented capability that nothing consumes reads as fact but is dead."
+  },
+  {
+    "timestamp": "2026-11-29T21:49:16.944Z",
+    "insight": "Adding a capability method that a plugin requests (e.g. swarm's `client.fetchMacros()` in triggerCoordinatorSync) breaks every test mock of that capability even though the plan lists none of them. Two fake coordinator-client mocks had to gain `fetchMacros`/`hooks` (drone-beacon/test/secret-distribution.test.ts, drone-agent/test/reference-expansion-integration.test.ts) or unrelated suites regressed. When adding a method to a shared interface, grep the test tree for the interface/mock, not just src implementers — the plan's file list will not name them."
+  },
+  {
+    "timestamp": "2026-11-29T21:49:16.949Z",
+    "insight": "Moving a module out of a package (macros/parser.ts -> drone-core) leaves the connected TypeScript LSP holding a stale program: it kept reporting \"File './parser.js' is not listed within the file list of tsconfig.json\" for loader.ts even though on-disk line 6 was `import { parseMacroFile } from 'drone-core'`, the old file was deleted, and grep found zero './parser' references. tsc -b and pnpm typecheck both passed throughout. The LSP never received a didChange because the tools write to disk, not through the LSP client. Fix: `rm <pkg>/tsconfig.tsbuildinfo && touch` the affected files; the diagnostic cleared immediately. Compiler is truth; LSP is convenience — do not chase a diagnostic the compiler contradicts."
   }
 ]

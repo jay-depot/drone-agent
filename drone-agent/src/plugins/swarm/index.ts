@@ -10,6 +10,7 @@ import type {
   DroneConversationEvent,
   DroneContextWindowInfo,
   DroneLlmCapability,
+  DroneMacrosCapability,
   DronePlugin,
   DronePersonaCapability,
   DroneSessionImportCapability,
@@ -27,6 +28,7 @@ import {
 } from './config.js';
 import { createSwarmContext } from './context.js';
 import {
+  registerMacroProviders,
   registerPersonaProviders,
   registerSkillProviders,
 } from './providers.js';
@@ -113,6 +115,7 @@ export function createSwarmPlugin(
         { id: 'config' },
         { id: 'llm', optional: true },
         { id: 'skills', optional: true },
+        { id: 'macros', optional: true },
         { id: 'self-improvement', optional: true },
       ],
     },
@@ -339,6 +342,16 @@ export function createSwarmPlugin(
       } else {
         registration.logger.warn(
           'skills broker not available; swarm skills will not be loaded'
+        );
+      }
+
+      const macrosCap = registration.request<DroneMacrosCapability>('macros');
+      if (macrosCap) {
+        registerMacroProviders(ctx, macrosCap);
+        ctx.macrosCap = macrosCap;
+      } else {
+        registration.logger.warn(
+          'macros broker not available; swarm macros will not be loaded'
         );
       }
 
