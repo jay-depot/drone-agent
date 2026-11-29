@@ -494,3 +494,70 @@ Restore the call. 15. Revert Step 5 in a temporary copy. The Step 6 test fails. 
   are not changed here. Note them as a follow-up.
 - The flaky `drone-coordinator-ui` package-local test is a separate, pre-existing issue. It is not
   fixed here.
+
+---
+
+## EXECUTION SUMMARY (2026-11-29, branch `feat/swarm-shared-macros`)
+
+STATUS: **DONE**. Every step executed. All 18 validation criteria pass. Committed as `59d62420`.
+
+### What was delivered
+
+- `vitest.shared.ts` (new, root): exports `workspaceAliases` + `createNodeTestConfig(options)`.
+  Subpath entries listed **before** the base `drone-swarm-common` entry (ADR 189 prefix-first rule).
+- Root `vitest.config.ts`: `resolve.alias` block replaced with `workspaceAliases`; `include`,
+  `exclude`, `esbuild`, and `coverage` unchanged; unused `rootDir` removed.
+- Nine new package-local `vitest.config.ts` files (drone-core, drone-common, drone-swarm-common,
+  drone-beacon, drone-coordinator, drone-swarm, drone-agent, drone-gateway, mcp-swarm). The
+  `drone-agent` config repeats the root exclude list, `setupFiles: ['test/setup-color.ts']`, and
+  `jsx: true`. `drone-coordinator-ui` and `drone-swarm-project` unchanged.
+- `tsconfig.test.json`: `vitest.shared.ts` + the nine new configs added to `include`.
+- `drone-swarm-common/src/wiki-storage.ts`: KB dir stored on `globalThis` under
+  `Symbol.for('drone-swarm-common.knowledgeBaseDir')`.
+- `drone-swarm-common/test/wiki-storage.test.ts`: store-sharing test (forces a 2nd module instance
+  via a query-string specifier).
+- `drone-beacon/test/module-identity.test.ts` + `drone-coordinator/test/module-identity.test.ts`.
+- `.gitignore`: `knowledge-base/`.
+- `docs/adr/285-unified-vitest-workspace-aliases.md` + index row + Obsidian vault stub.
+- `docs/agents/testing.md` (new) + `AGENTS.md` updates.
+
+### Deviations from the plan (both plan bugs, caught by gates; TS compiler was truthful, LSP silent)
+
+1. **`UserConfig` is not exported from `vitest/config` in vitest 5.** The plan's Step 1 sample used
+   `type UserConfig`. Correct type is `ViteUserConfig` (vitest re-exports vite's `UserConfig` under
+   the alias `ViteUserConfig`). `tsc -p tsconfig.test.json` caught it (`TS2305`).
+2. **A query-string module specifier is not type-resolvable.** Step 6's literal
+   `import('../src/wiki-storage.js?second-instance')` is `TS2307` under `tsc`. Fix: bind the
+   specifier to a `const` first so TS types the import as `any`, while vitest still resolves it
+   (`../src/wiki-storage.js?second-instance`) at runtime. LSP reported clean throughout; only the
+   compiler caught this.
+
+### Validation results (all pass)
+
+- `pnpm run lint` — green (0 errors).
+- `pnpm run typecheck` — green, incl. `tsc -p tsconfig.test.json`.
+- `pnpm -r run build` — green.
+- Typecheck gate covers the new files (items 5 + 6 verified via `--listFiles`).
+- Root `pnpm test` — **4846 passed | 19 skipped** (plan said 4843 + 19; the +3 is the 3 new tests).
+- `pnpm --filter drone-beacon test` — 571 passed.
+- `pnpm --filter drone-coordinator test` — 657 passed.
+- `pnpm --filter drone-agent test` — 2311 passed | 14 skipped.
+- Zero `knowledge-base/` pollution after every run.
+- Gates proven to bite: beacon config alias removed → 1 fail (item 13); `setKnowledgeBaseDir` call
+  removed → store-sharing test fails `ENOENT` (item 14); Step 5 reverted → store-sharing test fails
+  `ENOENT` (item 15). All restored.
+- `git check-ignore -v drone-beacon/knowledge-base/foo.md` → `.gitignore:7:knowledge-base/`.
+
+### Note on item 13 (pollution did not reappear)
+
+The plan predicted item 13 would re-create `drone-beacon/knowledge-base/` when the alias block is
+removed. It did not, because defence (b) — the Step 5 `globalThis` store — already drops the second
+line of defence in place. The test still fails (module-identity test), so the gate bites. This is the
+expected interaction of doing "both defences" (user-approved).
+
+### Follow-ups (out of scope, unchanged)
+
+- `drone-swarm-common/src/spawner.ts` (`spawnerConfig`, `spawnDb`) and `src/tls.ts` (`logger`) hold
+  module-global state of the same shape — candidates for the `globalThis` store treatment.
+- The flaky `drone-coordinator-ui` package-local suite is still the pre-existing issue.
+- Package `test` scripts remain inconsistent (D6); root `pnpm test` remains the entrypoint.
