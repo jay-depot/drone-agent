@@ -33,9 +33,7 @@ import {
 import { createSwarmMessageTool } from './tools-message.js';
 import { createWikiTools } from './tools-wiki.js';
 import { createCoordinatorTools } from './tools-coordinator.js';
-import {
-  createTrustCoordinatorCommand,
-} from './tools-coordinator-trust.js';
+import { createTrustCoordinatorCommand } from './tools-coordinator-trust.js';
 import { createSwarmSessionCommand } from './session-command.js';
 import { registerHooks } from './hooks.js';
 import {

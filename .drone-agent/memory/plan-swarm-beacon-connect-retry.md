@@ -1,7 +1,6 @@
 ---
 key: plan-swarm-beacon-connect-retry
-tags:
-  []
+tags: []
 created: 2026-11-29T19:37:58.629Z
 updated: 2026-11-29T19:37:58.629Z
 ---
@@ -89,12 +88,12 @@ File: `drone-agent/src/plugins/swarm/context.ts`.
 Add three fields to the `SwarmContext` interface:
 
 ```ts
-  /** True when the host says this agent was spawned by the swarm. */
-  interactive: boolean;
-  /** Number of failed connect attempts since the last success. */
-  connectRetryAttempts: number;
-  /** Pending connect-retry timer, or null. */
-  connectRetryTimer: NodeJS.Timeout | null;
+/** True when the host says this agent was spawned by the swarm. */
+interactive: boolean;
+/** Number of failed connect attempts since the last success. */
+connectRetryAttempts: number;
+/** Pending connect-retry timer, or null. */
+connectRetryTimer: NodeJS.Timeout | null;
 ```
 
 Add the initial values in `createSwarmContext`:
@@ -266,17 +265,17 @@ import { reloadFromBeacon } from './providers.js';
 open a second socket when one is already live:
 
 ```ts
-    if (ctx.ws && ctx.ws.readyState !== WebSocket.CLOSED) {
-      return;
-    }
-    ctx.ws = new WebSocket(wsUrl);
+if (ctx.ws && ctx.ws.readyState !== WebSocket.CLOSED) {
+  return;
+}
+ctx.ws = new WebSocket(wsUrl);
 ```
 
 3c. In `ctx.ws.onopen`, add a provider reload after `refreshSwarmInfo`:
 
 ```ts
-      void refreshSwarmInfo(ctx.swarmInfo, ctx.baseUrl, registration.logger);
-      void reloadFromBeacon(ctx);
+void refreshSwarmInfo(ctx.swarmInfo, ctx.baseUrl, registration.logger);
+void reloadFromBeacon(ctx);
 ```
 
 This fixes stale providers after a beacon restart.
@@ -377,11 +376,11 @@ retry together with the intervals. `ctx.shuttingDown = true` is already set
 first, so no new retry can start:
 
 ```ts
-      ctx.shuttingDown = true;
-      clearInterval(heartbeatInterval);
-      clearInterval(swarmInfoInterval);
-      cancelConnectRetry(ctx);
-      if (ctx.ws) ctx.ws.close();
+ctx.shuttingDown = true;
+clearInterval(heartbeatInterval);
+clearInterval(swarmInfoInterval);
+cancelConnectRetry(ctx);
+if (ctx.ws) ctx.ws.close();
 ```
 
 Agent: `code`. Depends on: Step 2.
@@ -397,14 +396,14 @@ call and the "Registered with beacon" log move into `connect.ts`.
 6b. Create the context, then set the interactive flag:
 
 ```ts
-      const ctx = createSwarmContext(
-        baseUrl,
-        sessionId,
-        registration,
-        wsUrl,
-        localAddress
-      );
-      ctx.interactive = runtimeInfo?.swarmSpawned === true;
+const ctx = createSwarmContext(
+  baseUrl,
+  sessionId,
+  registration,
+  wsUrl,
+  localAddress
+);
+ctx.interactive = runtimeInfo?.swarmSpawned === true;
 ```
 
 Note: `runtimeInfo` is read a little later in the current file. Move the
@@ -420,7 +419,7 @@ avoids a temporal-dead-zone read.
 6e. Change the `registerHooks` call to drop the 4th argument:
 
 ```ts
-      registerHooks(ctx, configCap, beaconConfigInjector);
+registerHooks(ctx, configCap, beaconConfigInjector);
 ```
 
 6f. Keep all other registrations unconditional: the four prompt fragments,
@@ -432,9 +431,9 @@ and `registerShutdown`.
 6g. Keep one startup log line before the first connect attempt:
 
 ```ts
-      registration.logger.info(
-        `Connecting to beacon at ${baseUrl} (session: ${sessionId})`
-      );
+registration.logger.info(
+  `Connecting to beacon at ${baseUrl} (session: ${sessionId})`
+);
 ```
 
 Agent: `code`. Depends on: Steps 1-5.
@@ -488,7 +487,7 @@ pattern). Add these tests:
    failing. Run `onShutdown`. Advance the timers. Assert no further `/agents`
    calls.
 6. Does not schedule a retry while shutting down. Set `ctx.shuttingDown =
-   true`. Call `connectWithRetry(ctx)`. Assert `ctx.connectRetryTimer` is
+true`. Call `connectWithRetry(ctx)`. Assert `ctx.connectRetryTimer` is
    null.
 
 7d. File: `drone-agent/test/swarm/websocket-info.test.ts`.
@@ -501,6 +500,7 @@ Agent: `code`. Depends on: Steps 2-6.
 
 8a. File: `docs/agents/swarm-plugin.md`.
 Add a short section "Beacon connection lifecycle and retry". State:
+
 - The plugin registers its full surface at load time. It never disables
   itself permanently.
 - One `POST /agents` gates the connection. On failure the plugin retries
