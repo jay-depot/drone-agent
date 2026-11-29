@@ -545,3 +545,53 @@ Run each check below. Fix every failure. Report the result.
 6. No dead code. No unused imports. No fluff comments.
 7. Prove the retry works. Break the beacon on purpose in a test and confirm
    the plugin reconnects when the beacon returns.
+
+## Completion summary (2026-11-29, branch `feat/swarm-beacon-connect-retry`)
+
+All ten steps executed. Commits: `cc6c84ec` (feat + tests), `05fcbe36`
+(docs). Validation: LSP clean, `pnpm -r run build` ✓, `pnpm run lint` ✓,
+`pnpm run test` ✓ (364 files / 4772 tests pass).
+
+### What changed
+
+- **Step 1** — `context.ts`: added `interactive`, `connectRetryAttempts`,
+  `connectRetryTimer` to `SwarmContext` and their defaults.
+- **Step 2** — new `connect.ts`: moved `buildSessionSnapshot` /
+  `registerSwarmSession` from `hooks.ts`; added `registerAgentWithBeacon`,
+  `connectToBeacon`, `scheduleConnectRetry`, `cancelConnectRetry`,
+  `connectWithRetry`, and the `CONNECT_RETRY_BASE_MS` / `CONNECT_RETRY_MAX_MS`
+  constants.
+- **Step 3** — `websocket.ts`: guard against opening a second live socket;
+  call `reloadFromBeacon` in `onopen` after `refreshSwarmInfo`.
+- **Step 4** — `hooks.ts`: dropped the moved functions and the now-unused
+  imports; `registerHooks` lost its `interactive` parameter (reads
+  `ctx.interactive`); `onPluginsLoaded` calls `connectWithRetry`;
+  `recycleSwarmSession` cancels the retry and reconnects via `connectWithRetry`.
+- **Step 5** — `heartbeat.ts`: `onShutdown` calls `cancelConnectRetry`.
+- **Step 6** — `index.ts`: removed the early-return `POST /agents` block;
+  `runtimeInfo` hoisted above the context; `ctx.interactive` set once;
+  `sessionImportConfig` / `getContextWindowTokens` hoisted above the offer;
+  every registration now runs unconditionally.
+- **Step 7** — tests: `session-snapshot.test.ts` import moved to `connect.js`;
+  `swarm-coordinator-trust.test.ts` drives `onPluginsLoaded`;
+  `recycle.test.ts` 3-arg `registerHooks`; new
+  `test/plugins/swarm/connect-retry.test.ts` (6 tests);
+  `websocket-info.test.ts` onopen-reload test.
+- **Step 8** — `docs/agents/swarm-plugin.md` lifecycle section;
+  new `docs/adr/283-swarm-beacon-connect-retry.md`.
+- **Steps 9–10** — review (no import cycle, no duplicate registration, timer
+  cleared) and full validation.
+
+### Notes / deviations
+
+- The plan said "four fragments" in test 1; the plugin actually registers
+  **five** (`status`, `identity`, `fragments.header`, `fragments.footer`,
+  `swarm-memory`). The test asserts the true five-key surface.
+- The plan's Step 7c test 5 sketch used a getter (`getOnPluginsLoaded`) that
+  returned the callback without invoking it. The implemented helper
+  (`runOnPluginsLoaded` / `runOnShutdown`) invokes the callback.
+- Test 2 uses `vi.advanceTimersByTimeAsync` (not `advanceTimersByTime`) because
+  the retry callback is async.
+- Coverage tooling (`@vitest/coverage-v8`) is not installed in this workspace,
+  so criterion 5 was verified by symbol/reference audit rather than a coverage
+  report: every exported `connect.ts` function is exercised by a test.
