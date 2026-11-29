@@ -13,15 +13,11 @@ import type {
   DroneSelfImprovementCapability,
   DronePersonaCapability,
 } from 'drone-core';
-import { EXTENSION_PROTOCOL_VERSION } from 'drone-core';
-import type { DroneSessionSnapshot } from 'drone-core';
 import type { DronePluginRegistration } from 'drone-core';
 import type { SwarmContext } from './context.js';
-import { reloadFromBeacon } from './providers.js';
-import { buildWsUrl, connectWebSocket } from './websocket.js';
+import { buildWsUrl } from './websocket.js';
 import { BeaconConfigInjector } from './config.js';
-import { refreshSwarmInfo } from './swarm-info.js';
-import { surfacePendingCoordinatorTrust } from './tools-coordinator-trust.js';
+import { connectWithRetry, cancelConnectRetry } from './connect.js';
 
 // JSON shapes returned by the beacon's /insights and /principles endpoints.
 interface BeaconInsightRecord {
@@ -102,43 +98,13 @@ export async function recycleSwarmSession(
     `Swarm session recycle: ${previousSessionId} → ${newSessionId}`
   );
 
-  try {
-    const regRes = await fetch(`${ctx.baseUrl}/agents`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id: newSessionId, personaId: null }),
-    });
-    if (!regRes.ok) {
-      registration.logger.warn(
-        `Swarm recycle: failed to re-register agent: ${regRes.status}`
-      );
-    } else {
-      const regData = (await regRes.json().catch(() => null)) as {
-        coordinatorTrust?: {
-          fingerprintTrusted: boolean;
-          beaconApproved: boolean;
-          pendingFingerprint: string | null;
-          verificationCode: string | null;
-        };
-      } | null;
-      const trust = regData?.coordinatorTrust;
-      if (trust && (!trust.fingerprintTrusted || !trust.beaconApproved)) {
-        await surfacePendingCoordinatorTrust(ctx.baseUrl, registration);
-      }
-    }
-  } catch (err) {
-    registration.logger.warn(
-      `Swarm recycle: agent re-registration failed: ${err}`
-    );
-  }
-
-  await registerSwarmSession(ctx);
+  cancelConnectRetry(ctx);
   if (ctx.ws) {
     ctx.ws.close();
     ctx.ws = null;
   }
   ctx.wsReconnectAttempts = 0;
-  connectWebSocket(ctx);
+  await connectWithRetry(ctx);
 }
 
 /**
@@ -165,67 +131,6 @@ export async function updateSwarmSessionPersona(
     }
   } catch (err) {
     ctx.registration.logger.warn(`Failed to update session persona: ${err}`);
-  }
-}
-
-/**
- * Register the swarm session with the beacon.
- */
-export function buildSessionSnapshot(
-  ctx: SwarmContext,
-  interactive: boolean
-): DroneSessionSnapshot {
-  const { registration } = ctx;
-  const runtime = registration.request<{
-    isSubagent?: boolean;
-    extensionHint?: string;
-  }>('runtime');
-  return {
-    protocolVersion: EXTENSION_PROTOCOL_VERSION,
-    sessionId: ctx.sessionId,
-    personaId: null,
-    beaconId: ctx.sessionId,
-    interactive,
-    isSubagent: runtime?.isSubagent === true,
-    cwd: process.cwd(),
-    enabledPlugins: registration
-      .listPlugins()
-      .filter(p => p.enabled)
-      .map(p => p.id),
-    mountedTools: registration.listMountedTools().map(t => t.name),
-    extensionHint: runtime?.extensionHint,
-  };
-}
-
-/**
- * Register the swarm session with the beacon, forwarding a names-only session
- * snapshot the coordinator pushes to every node on `sessionStarted`.
- */
-export async function registerSwarmSession(
-  ctx: SwarmContext,
-  interactive = false
-): Promise<void> {
-  try {
-    const res = await fetch(`${ctx.baseUrl}/sync/sessions/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        id: ctx.sessionId,
-        personaId: null,
-        beaconId: ctx.sessionId,
-        interactive,
-        snapshot: buildSessionSnapshot(ctx, interactive),
-      }),
-    });
-    if (!res.ok) {
-      ctx.registration.logger.warn(
-        `Failed to register swarm session: ${res.status}`
-      );
-    } else {
-      ctx.registration.logger.info(`Registered swarm session ${ctx.sessionId}`);
-    }
-  } catch (err) {
-    ctx.registration.logger.warn(`Failed to register swarm session: ${err}`);
   }
 }
 
@@ -364,18 +269,14 @@ function registerStorageEngines(
 export function registerHooks(
   ctx: SwarmContext,
   configCap: DroneConfigCapability | undefined,
-  beaconConfigInjector: BeaconConfigInjector | null,
-  interactive = false
+  beaconConfigInjector: BeaconConfigInjector | null
 ): void {
   const { registration } = ctx;
 
   registration.hooks.onPluginsLoaded(async () => {
-    await reloadFromBeacon(ctx);
-    await registerSwarmSession(ctx, interactive);
-    void refreshSwarmInfo(ctx.swarmInfo, ctx.baseUrl, registration.logger);
-    connectWebSocket(ctx);
+    await connectWithRetry(ctx);
 
-    // Register HTTP storage engines for swarm-scoped insights and principles
+    // Register HTTP storage engines for swarm-scoped insights and principles.
     const selfImprovementCap =
       registration.request<DroneSelfImprovementCapability>('self-improvement');
     if (selfImprovementCap) {

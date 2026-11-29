@@ -35,7 +35,6 @@ import { createWikiTools } from './tools-wiki.js';
 import { createCoordinatorTools } from './tools-coordinator.js';
 import {
   createTrustCoordinatorCommand,
-  surfacePendingCoordinatorTrust,
 } from './tools-coordinator-trust.js';
 import { createSwarmSessionCommand } from './session-command.js';
 import { registerHooks } from './hooks.js';
@@ -150,34 +149,14 @@ export function createSwarmPlugin(
         `Connecting to beacon at ${baseUrl} (session: ${sessionId})`
       );
 
-      // Register the agent session with the beacon
-      try {
-        const regRes = await fetch(`${baseUrl}/agents`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: sessionId, personaId: null }),
-        });
-        if (regRes.ok) {
-          const regData = (await regRes.json().catch(() => null)) as {
-            coordinatorTrust?: {
-              fingerprintTrusted: boolean;
-              beaconApproved: boolean;
-              pendingFingerprint: string | null;
-              verificationCode: string | null;
-            };
-          } | null;
-          const trust = regData?.coordinatorTrust;
-          if (trust && (!trust.fingerprintTrusted || !trust.beaconApproved)) {
-            await surfacePendingCoordinatorTrust(baseUrl, registration);
-          }
-        }
-        registration.logger.info('Registered with beacon');
-      } catch (err) {
-        registration.logger.error(
-          `Failed to register with beacon: ${err}. Swarm features will be disabled.`
-        );
-        return;
-      }
+      const runtimeInfo = registration.request<{
+        debugFlags?: DebugFlagRegistry;
+        emitEvent?: (event: DroneConversationEvent) => void;
+        isSubagent?: boolean;
+        swarmSpawned?: boolean;
+        subagentId?: string | null;
+        persona?: string | null;
+      }>('runtime');
 
       // Create shared context
       const ctx = createSwarmContext(
@@ -187,6 +166,7 @@ export function createSwarmPlugin(
         wsUrl,
         localAddress
       );
+      ctx.interactive = runtimeInfo?.swarmSpawned === true;
 
       // Register prompt fragments unconditionally at registration time so
       // render output is stable whether or not the beacon is reachable;
@@ -207,6 +187,16 @@ export function createSwarmPlugin(
         phase: 'footer',
         render: () => Promise.resolve(ctx.fragmentStore.renderFooter()),
       });
+
+      const resolveContextWindow = deps?.resolveContextWindow;
+      const sessionImportConfig = registration.getConfig().swarm
+        .sessionImport ?? {
+        maxChunks: 5,
+        chunkTokenBudgetPercent: 12,
+      };
+      const getContextWindowTokens = resolveContextWindow
+        ? async () => (await resolveContextWindow()).contextWindowTokens
+        : async () => registration.getConfig().session.contextWindowTokens;
 
       // ── Offer swarm capability ─────────────────────────────────────────
       // The engine's capability registry is ONE SLOT PER PLUGIN ID: a second
@@ -276,14 +266,6 @@ export function createSwarmPlugin(
       )
         .filter(p => p.ragSource === true)
         .map(p => ({ path: p.path, exclude: p.exclude }));
-      const runtimeInfo = registration.request<{
-        debugFlags?: DebugFlagRegistry;
-        emitEvent?: (event: DroneConversationEvent) => void;
-        isSubagent?: boolean;
-        swarmSpawned?: boolean;
-        subagentId?: string | null;
-        persona?: string | null;
-      }>('runtime');
       const memoryRetriever = new SwarmMemoryRetriever({
         capability: swarmCap,
         config: memoryConfig,
@@ -381,26 +363,12 @@ export function createSwarmPlugin(
       }
 
       // ── Lifecycle hooks ────────────────────────────────────────────────
-      registerHooks(
-        ctx,
-        configCap,
-        beaconConfigInjector,
-        runtimeInfo?.swarmSpawned === true
-      );
+      registerHooks(ctx, configCap, beaconConfigInjector);
 
       // ── Coordinator trust (TOFU) ────────────────────────────────────────
       registration.registerSlashCommand(createTrustCoordinatorCommand(baseUrl));
 
       // ── Session import command ───────────────────────────────────────────
-      const resolveContextWindow = deps?.resolveContextWindow;
-      const sessionImportConfig = registration.getConfig().swarm
-        .sessionImport ?? {
-        maxChunks: 5,
-        chunkTokenBudgetPercent: 12,
-      };
-      const getContextWindowTokens = resolveContextWindow
-        ? async () => (await resolveContextWindow()).contextWindowTokens
-        : async () => registration.getConfig().session.contextWindowTokens;
       registration.registerSlashCommand(
         createSwarmSessionCommand(
           baseUrl,

@@ -4,7 +4,7 @@ import { createSwarmContext } from '../../src/plugins/swarm/context.js';
 import {
   buildSessionSnapshot,
   registerSwarmSession,
-} from '../../src/plugins/swarm/hooks.js';
+} from '../../src/plugins/swarm/connect.js';
 import { silentLogger } from '../helpers.js';
 
 function makeRegistration(

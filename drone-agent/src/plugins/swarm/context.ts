@@ -62,6 +62,12 @@ export interface SwarmContext {
   ws: WebSocket | null;
   shuttingDown: boolean;
   wsReconnectAttempts: number;
+  /** True when the host says this agent was spawned by the swarm. */
+  interactive: boolean;
+  /** Number of failed connect attempts since the last success. */
+  connectRetryAttempts: number;
+  /** Pending connect-retry timer, or null. */
+  connectRetryTimer: NodeJS.Timeout | null;
   messageQueue: QueuedMessage[];
   pendingMessages: PendingMessage[];
   wsUrl: string;
@@ -110,6 +116,9 @@ export function createSwarmContext(
     ws: null,
     shuttingDown: false,
     wsReconnectAttempts: 0,
+    interactive: false,
+    connectRetryAttempts: 0,
+    connectRetryTimer: null,
     messageQueue: [],
     pendingMessages: [],
     wsUrl,

@@ -119,6 +119,42 @@ describe('connectWebSocket swarm-info caching', () => {
     expect(ctx.swarmInfo.getInfo()).toBeNull();
   });
 
+  it('reloads providers from the beacon on open', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith('/info')) {
+        return {
+          ok: true,
+          json: async () => ({
+            id: 'b1',
+            name: 'from-fetch',
+            coordinatorHost: null,
+            coordinatorPort: null,
+          }),
+        } as Response;
+      }
+      return { ok: true, json: async () => [] } as Response;
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const ctx = createSwarmContext(
+      'http://beacon.test',
+      'agent-1',
+      makeRegistration(),
+      'ws://beacon.test/ws',
+      'localhost:3457'
+    );
+    connectWebSocket(ctx);
+    const ws = FakeWebSocket.instances.at(-1);
+    if (!ws) throw new Error('no WebSocket constructed');
+
+    ws.emitOpen();
+
+    expect(fetchMock).toHaveBeenCalledWith('http://beacon.test/personas');
+    await vi.waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith('http://beacon.test/skills');
+    });
+  });
+
   it('invokes _runtime.requestShutdown on a shutdown message', () => {
     const requestShutdown = vi.fn();
     const registration = {
