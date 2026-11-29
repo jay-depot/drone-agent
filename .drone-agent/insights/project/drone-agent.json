@@ -1576,5 +1576,9 @@
   {
     "timestamp": "2026-11-29T21:49:16.949Z",
     "insight": "Moving a module out of a package (macros/parser.ts -> drone-core) leaves the connected TypeScript LSP holding a stale program: it kept reporting \"File './parser.js' is not listed within the file list of tsconfig.json\" for loader.ts even though on-disk line 6 was `import { parseMacroFile } from 'drone-core'`, the old file was deleted, and grep found zero './parser' references. tsc -b and pnpm typecheck both passed throughout. The LSP never received a didChange because the tools write to disk, not through the LSP client. Fix: `rm <pkg>/tsconfig.tsbuildinfo && touch` the affected files; the diagnostic cleared immediately. Compiler is truth; LSP is convenience — do not chase a diagnostic the compiler contradicts."
+  },
+  {
+    "timestamp": "2026-11-29T22:08:33.577Z",
+    "insight": "A plan-execution session that includes a documentation phase (writing the ADR + the wiki decision stub/concept page) leaves the memory-wiki ingest only HALF done: the checkpoint in the vault's meta.json stays at the prior commit (deliberately, to avoid committing mid-branch), and no module-page coverage is written (the doc phase only owns the decision + concept page). A later reflect pass must reconcile by (a) verifying the checkpoint delta is exactly the feature commit, (b) adding the module-page rows for every touched package, and (c) advancing meta.json last_commit + the log.md entry header. The vault log's own entry text (\"no commit — parallel phases on the same branch\") is the tell that bookkeeping is outstanding."
   }
 ]
