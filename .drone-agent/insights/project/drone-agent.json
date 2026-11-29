@@ -1580,5 +1580,13 @@
   {
     "timestamp": "2026-11-29T22:08:33.577Z",
     "insight": "A plan-execution session that includes a documentation phase (writing the ADR + the wiki decision stub/concept page) leaves the memory-wiki ingest only HALF done: the checkpoint in the vault's meta.json stays at the prior commit (deliberately, to avoid committing mid-branch), and no module-page coverage is written (the doc phase only owns the decision + concept page). A later reflect pass must reconcile by (a) verifying the checkpoint delta is exactly the feature commit, (b) adding the module-page rows for every touched package, and (c) advancing meta.json last_commit + the log.md entry header. The vault log's own entry text (\"no commit — parallel phases on the same branch\") is the tell that bookkeeping is outstanding."
+  },
+  {
+    "timestamp": "2026-11-29T22:58:46.719Z",
+    "insight": "The root `vitest.config.ts` carried alias entries for `drone-swarm-common/wiki-storage`, `/tls`, and `/spawner` that NEVER matched: vitest/vite resolves an alias by prefix and uses the FIRST match, and the base `drone-swarm-common` entry was listed first, so it swallowed every subpath. Verified 2026-11-29: `await import('drone-swarm-common/wiki-storage')` throws ERR_MODULE_NOT_FOUND under the root config even though the alias is declared. This is a \"gate that covers nothing\": the config reads as if subpath imports resolve, but they do not. Fix: list SUBPATH entries BEFORE their base-package entry. With subpaths-first, base and subpath share one module instance. ADR 189 documented the symptom for route tests (they were switched to the base import); the dead aliases stayed in the config for months. Anyone touching these aliases must preserve subpath-before-base order."
+  },
+  {
+    "timestamp": "2026-11-29T22:58:46.722Z",
+    "insight": "Package `test` scripts are inconsistent and this hides whether a package's tests even run package-locally: 6 packages (`drone-core`, `drone-swarm-common`, `drone-beacon`, `drone-coordinator`, `drone-gateway`, `drone-agent`) have `\"test\": \"vitest run\"`; `drone-coordinator-ui` has `NODE_ENV=test vitest run`; `drone-swarm`, `mcp-swarm`, `drone-swarm-project` have echo no-op stubs that exit 0 with a message; `drone-common` has NO `test` script and no vitest devDep. Consequence: `pnpm --filter <pkg> test` silently does nothing for 3 packages and errors for 1. Also, `pnpm -r run test` aborts at the first failing package (hit the pre-existing flaky `drone-coordinator-ui` suite). The reliable fast-suite entrypoint is the root `pnpm test`. Any plan or doc that says \"run pnpm -r run test\" is wrong."
   }
 ]
