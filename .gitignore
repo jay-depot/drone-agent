@@ -4,3 +4,4 @@ dist/
 LOCAL.md
 .drone-agent/config.json
 .drone-agent/checkpoints/
+knowledge-base/

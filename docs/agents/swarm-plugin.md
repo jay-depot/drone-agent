@@ -159,6 +159,47 @@ not go stale after a beacon restart.
 The retry timer is cleared on `onShutdown` and on session recycle. A retry is
 never scheduled while the plugin is shutting down. See ADR 283.
 
+## Shared macros
+
+A macro is a user-authored slash command, defined in a `.macro` file, that the
+macros plugin replays as a series of steps (each a slash command or a chat
+prompt). Macros are shared across the swarm on the same path as skills —
+coordinator DB → beacon mirror → agent provider → slash command. The model
+never sees a macro and cannot invoke one; a human types it. See ADR 284.
+
+- **Coordinator store.** Shared macros live in the coordinator's `macros` table
+  (`{ id, description, body, scope, createdAt, updatedAt }`; no `personaId` — a
+  macro is not persona-ownable). The coordinator UI's **Macros** page lists,
+  creates, edits, and deletes them. The raw `.macro` body is the source of
+  truth; the description is derived from the body on read.
+- **Beacon mirror.** The beacon pulls coordinator macros on its 5-minute
+  `triggerCoordinatorSync` (plus startup), stores them with
+  `scope: 'coordinator'`, and serves both scopes from `GET /macros`. A macro
+  authored on the beacon (`scope: 'local'`) is pushed to the coordinator.
+- **Agent-side providers.** The swarm plugin requests the macros broker's
+  `DroneMacrosCapability` and registers two providers — `swarm-macro-beacon`
+  (`PRECEDENCE_SWARM`) and `swarm-macro-coordinator`
+  (`PRECEDENCE_COORDINATOR`). On connect it calls
+  `ctx.macrosCap?.reloadMacros()`, so a swarm macro arrives without a restart.
+  Refresh is pull-only (connect, reconnect, session recycle).
+- **Precedence ladder.** A macro command resolves by the scope ladder; the
+  lower number wins: project (2000) > user (3000) > coordinator (4000) > beacon
+  (5000). The first provider that supplies the command wins.
+- **Reserved-name guard.** A macro must not shadow a built-in slash command.
+  `RESERVED_MACRO_COMMANDS` in `drone-core` mirrors the engine's
+  `BUILT_IN_SLASH_COMMANDS` (12 commands). The agent-side plugin skips a
+  reserved macro and warns; the beacon and coordinator servers reject one with
+  HTTP 400.
+- **Migration CLI.** A macro is a first-class migration asset type:
+  `drone-migrate --type macro --id <id> --to coordinator` promotes a local
+  `.macro` file to the swarm (and `--pull` demotes it back). The macro id comes
+  from the parsed command in the file body, not the file name. See ADR 286.
+
+The engine's slash-command registry is runtime-mutable
+(`unregisterSlashCommand` and `listSlashCommands` on
+`DronePluginRegistration`), which is what lets a macro appear after startup or
+after connect.
+
 ## Coordinator TLS trust and certificate rotation
 
 When the beacon connects to the coordinator over HTTPS, it pins the coordinator's TLS certificate fingerprint (Trust-On-First-Use). On the first connection the observed fingerprint is recorded as _pending_; the beacon does not trust the coordinator for swarm sync until the user confirms the fingerprint matches the coordinator's reported fingerprint. See the interactive confirmation flow below.

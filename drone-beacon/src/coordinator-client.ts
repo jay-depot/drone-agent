@@ -14,7 +14,13 @@ import {
   getObservedCoordinatorFingerprint,
   setBeaconVerificationCode,
 } from './coordinator-trust.js';
-import type { Persona, Skill, CoordinatorConfig, Knowledge } from './types.js';
+import type {
+  Persona,
+  Skill,
+  Macro,
+  CoordinatorConfig,
+  Knowledge,
+} from './types.js';
 import type {
   DroneSessionSnapshot,
   DroneSwarmFragment,
@@ -88,6 +94,7 @@ export interface CoordinatorClient {
   heartbeat(): Promise<void>;
   fetchPersonas(): Promise<Persona[]>;
   fetchSkills(): Promise<Skill[]>;
+  fetchMacros(): Promise<Macro[]>;
   getOwnedSkills(personaId: string): Promise<Skill[]>;
   createOwnedSkill(
     personaId: string,
@@ -113,8 +120,10 @@ export interface CoordinatorClient {
   // Knowledge sync (push)
   pushPersona(persona: Persona): Promise<void>;
   pushSkill(skill: Skill): Promise<void>;
+  pushMacro(macro: Macro): Promise<void>;
   deletePersona(id: string): Promise<void>;
   deleteSkill(id: string): Promise<void>;
+  deleteMacro(id: string): Promise<void>;
 
   // Knowledge sync (global memory)
   pushKnowledge(knowledge: Knowledge): Promise<void>;
@@ -392,6 +401,20 @@ export function createCoordinatorClient(
       const skills = data as Skill[];
       // Mark them as coordinator scope
       return skills.map(s => ({ ...s, scope: 'coordinator' as const }));
+    },
+
+    async fetchMacros(): Promise<Macro[]> {
+      if (!coordinatorTrusted()) {
+        return [];
+      }
+      const res = await cfetch(`${baseUrl}/api/macros`);
+      if (!res.ok) {
+        throw new Error(`Failed to fetch macros: ${res.status}`);
+      }
+      const data = (await res.json()) as unknown;
+      const macros = data as Macro[];
+      // Mark them as coordinator scope
+      return macros.map(m => ({ ...m, scope: 'coordinator' as const }));
     },
 
     async getOwnedSkills(personaId: string): Promise<Skill[]> {
@@ -755,6 +778,60 @@ export function createCoordinatorClient(
             }
           } catch (err) {
             logger.warn(`Failed to delete skill: ${err}`);
+          }
+        }
+      );
+    },
+
+    async pushMacro(macro: Macro): Promise<void> {
+      await sendFireAndForget(
+        'pushMacro',
+        '/api/macros',
+        'POST',
+        macro,
+        async () => {
+          if (!coordinatorTrusted()) {
+            return;
+          }
+          try {
+            const res = await cfetch(`${baseUrl}/api/macros`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(macro),
+            });
+            if (!res.ok) {
+              logger.warn(`Failed to push macro: ${res.status}`);
+            } else {
+              logger.info(`Pushed macro ${macro.id} to coordinator`);
+            }
+          } catch (err) {
+            logger.warn(`Failed to push macro: ${err}`);
+          }
+        }
+      );
+    },
+
+    async deleteMacro(id: string): Promise<void> {
+      await sendFireAndForget(
+        'deleteMacro',
+        `/api/macros/${id}`,
+        'DELETE',
+        undefined,
+        async () => {
+          if (!coordinatorTrusted()) {
+            return;
+          }
+          try {
+            const res = await cfetch(`${baseUrl}/api/macros/${id}`, {
+              method: 'DELETE',
+            });
+            if (!res.ok) {
+              logger.warn(`Failed to delete macro: ${res.status}`);
+            } else {
+              logger.info(`Deleted macro ${id} from coordinator`);
+            }
+          } catch (err) {
+            logger.warn(`Failed to delete macro: ${err}`);
           }
         }
       );

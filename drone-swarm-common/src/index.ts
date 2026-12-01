@@ -22,3 +22,4 @@ export * from './token-crypto.js';
 export * from './pre-approval.js';
 export * from './coordinator-trust.js';
 export * from './pre-approval-redeem.js';
+export * from './macro.js';

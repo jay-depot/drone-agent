@@ -3,6 +3,7 @@ import health from './health.js';
 import search from './search.js';
 import personas from './personas.js';
 import skills from './skills.js';
+import macros from './macros.js';
 import agents from './agents.js';
 import channels from './channels.js';
 import memory from './memory.js';
@@ -37,6 +38,7 @@ export async function registerRoutes(app: FastifyInstance) {
   info(app);
   personas(app);
   skills(app);
+  macros(app);
   channels(app);
   search(app);
   agents(app);

@@ -1,4 +1,4 @@
-import type { DroneMacroDefinition, DroneMacroStep } from './types.js';
+import type { DroneMacroDefinition, DroneMacroStep } from './macro-types.js';
 
 /**
  * Regex to match positional argument placeholders in a macro line.

@@ -11,6 +11,7 @@ import {
   listLocalSkills,
   listLocalInsights,
   listLocalPrinciples,
+  listLocalMacros,
   listBeaconAssets,
 } from './listing.js';
 import { promoteAsset } from './promote.js';
@@ -40,6 +41,7 @@ export async function listAllAssets(
     all.push(...(await listLocalSkills(scope)));
     all.push(...(await listLocalInsights(scope)));
     all.push(...(await listLocalPrinciples(scope)));
+    all.push(...(await listLocalMacros(scope)));
   }
 
   // Swarm scopes (if beacon is reachable)
@@ -49,6 +51,7 @@ export async function listAllAssets(
     'insight',
     'principle',
     'wiki',
+    'macro',
   ] as AssetType[]) {
     all.push(...(await listBeaconAssets(type, beaconHost, beaconPort)));
   }
@@ -249,6 +252,9 @@ export async function batchMigrate(
         break;
       case 'principle':
         localAssets = await listLocalPrinciples(fromScope);
+        break;
+      case 'macro':
+        localAssets = await listLocalMacros(fromScope);
         break;
       default:
         return [

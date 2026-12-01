@@ -5,6 +5,20 @@
 import { getBeaconUrl } from './helpers.js';
 import type { AssetType, SwarmScope } from './types.js';
 
+export type BeaconWriteResult = { ok: true } | { ok: false; error: string };
+
+async function readErrorMessage(res: Response): Promise<string> {
+  try {
+    const data = (await res.json()) as { error?: unknown };
+    if (typeof data?.error === 'string' && data.error.length > 0) {
+      return data.error;
+    }
+  } catch {
+    // The body is not JSON. Use the status below.
+  }
+  return `HTTP ${res.status}`;
+}
+
 export function getBeaconEndpoint(type: AssetType): string {
   switch (type) {
     case 'persona':
@@ -17,6 +31,8 @@ export function getBeaconEndpoint(type: AssetType): string {
       return '/principles';
     case 'wiki':
       return '/wiki';
+    case 'macro':
+      return '/macros';
   }
 }
 
@@ -55,7 +71,7 @@ export async function postBeaconAsset(
   scope?: SwarmScope,
   beaconHost?: string,
   beaconPort?: number
-): Promise<boolean> {
+): Promise<BeaconWriteResult> {
   const baseUrl = getBeaconUrl(beaconHost, beaconPort);
   const endpoint = getBeaconEndpoint(type);
   const payload = scope ? { ...body, scope } : body;
@@ -65,9 +81,13 @@ export async function postBeaconAsset(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    return res.ok;
-  } catch {
-    return false;
+    if (!res.ok) return { ok: false, error: await readErrorMessage(res) };
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
   }
 }
 
@@ -81,7 +101,7 @@ export async function putBeaconAsset(
   scope?: SwarmScope,
   beaconHost?: string,
   beaconPort?: number
-): Promise<boolean> {
+): Promise<BeaconWriteResult> {
   const baseUrl = getBeaconUrl(beaconHost, beaconPort);
   const endpoint = getBeaconItemEndpoint(type, id);
   const payload = scope ? { ...body, scope } : body;
@@ -91,9 +111,13 @@ export async function putBeaconAsset(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     });
-    return res.ok;
-  } catch {
-    return false;
+    if (!res.ok) return { ok: false, error: await readErrorMessage(res) };
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
   }
 }
 
@@ -106,7 +130,7 @@ export async function deleteBeaconAsset(
   scope?: SwarmScope,
   beaconHost?: string,
   beaconPort?: number
-): Promise<boolean> {
+): Promise<BeaconWriteResult> {
   const baseUrl = getBeaconUrl(beaconHost, beaconPort);
   const endpoint = getBeaconItemEndpoint(type, id);
   const query = scope ? `?scope=${scope}` : '';
@@ -114,8 +138,12 @@ export async function deleteBeaconAsset(
     const res = await fetch(`${baseUrl}${endpoint}${query}`, {
       method: 'DELETE',
     });
-    return res.ok;
-  } catch {
-    return false;
+    if (!res.ok) return { ok: false, error: await readErrorMessage(res) };
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
   }
 }

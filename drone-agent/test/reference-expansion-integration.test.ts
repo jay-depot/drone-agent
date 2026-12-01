@@ -301,6 +301,7 @@ describe('macro chat-prompt steps route through expansion', () => {
           ),
         registerHelp: () => {},
         registerWorkflow: () => {},
+        hooks: { onPluginsLoaded: () => {} },
         offer: () => {},
         emitEvent: () => {},
         getConfig: () => createDefaultAgentConfig(),
