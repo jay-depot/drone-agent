@@ -1596,5 +1596,13 @@
   {
     "timestamp": "2026-11-29T23:10:09.190Z",
     "insight": "In drone-swarm-common, module-global mutable state is duplicated across at least three modules and all are latent instances of the same \"two module instances diverge\" class that caused the knowledge-base/ test pollution: `wiki-storage.ts` (kbDir — fixed 2026-11-29 by moving the value onto globalThis under Symbol.for('drone-swarm-common.knowledgeBaseDir')), `spawner.ts` (spawnerConfig, spawnDb), and `tls.ts` (logger). ADR 285 (docs/adr/285-unified-vitest-workspace-aliases.md) fixes the alias/instance split for tests, and the globalThis store is the general remedy when two module instances must still agree. The spawner and tls globals are NOT yet treated — they are follow-ups. Any test that sets one of these via a relative import while a route reads it via a bare import will silently diverge the same way."
+  },
+  {
+    "timestamp": "2026-12-01T00:07:07.019Z",
+    "insight": "When a feature adds a new member to a shared enumeration (e.g. `AssetType` in `drone-agent/src/runtime/migration/types.ts`), do not trust that the enumeration's consumers stay in sync. The migration CLI enumerates asset types in at least six places (`types.ts` union, `getBeaconEndpoint` switch, `promote.ts`/`demote.ts` if-else chains, `listing.ts` listers, `public-api.ts` local loop + beacon list + batch switch, `migrate.ts` help text). ADR 284 shipped macro CRUD on the beacon and coordinator but missed every one of these, so `drone-migrate --type macro` silently fell through to \"Unsupported asset type\". Grep every switch/union/if-chain on the enum when a new member lands, not just the type declaration. Same class as the \"capability that nothing reads\" principle, but for enumerations: a type union that one consumer lacks is a capability that half-exists."
+  },
+  {
+    "timestamp": "2026-12-01T00:07:07.026Z",
+    "insight": "Pull-direction tooling has a latent scope bug that the push direction hides. `drone-migrate --pull --move --scope coordinator` writes the local copy, then calls beacon `DELETE /macros/:id`, which deletes only the beacon mirror and reports 200 — because every beacon push-delete guard tests `scope === 'local'`. The coordinator copy survives and the next 5-minute sync re-upserts it, so `--move` silently half-works for every coordinator-scoped asset (macros, skills, personas). Pre-existing and uniform across asset types. Any `--move`/`--pull` feature plan must ask \"does the delete actually propagate to the authoritative store?\" before claiming success; the swarm's mirror-of-a-mirror topology makes delete propagation a separate decision from create propagation."
   }
 ]
