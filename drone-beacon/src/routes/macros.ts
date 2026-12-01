@@ -67,7 +67,7 @@ export default function macroRoutes(app: FastifyInstance) {
   }
 
   function pushDeleteMacroOnCoordinator(existing: Macro | undefined): void {
-    if (!existing || existing.scope !== 'local') return;
+    if (!existing) return;
     const client = getCoordinatorClient();
     if (client) {
       client.deleteMacro(existing.id).catch(err => {

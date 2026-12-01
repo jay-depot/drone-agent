@@ -2,7 +2,13 @@
  * Migration Service — shared types for identity asset migration.
  */
 
-export type AssetType = 'persona' | 'skill' | 'insight' | 'principle' | 'wiki';
+export type AssetType =
+  | 'persona'
+  | 'skill'
+  | 'insight'
+  | 'principle'
+  | 'wiki'
+  | 'macro';
 
 export type LocalScope = 'project' | 'user';
 export type SwarmScope = 'beacon' | 'coordinator';
