@@ -13,6 +13,7 @@ updated: 2026-12-01T00:06:31.062Z
 ---
 
 ---
+
 key: plan-migrate-macro-asset-type
 tags: [plan, migration, macros, drone-migrate, drone-beacon, ADR-286, swarm]
 created: 2026-11-30T19:05:00.000Z
@@ -77,9 +78,9 @@ rule. It does not change the coordinator.
 
 ```ts
 export type Macro = {
-  id: string;          // command name without the leading slash
+  id: string; // command name without the leading slash
   description: string; // derived from the body by the server
-  body: string;        // raw .macro file text
+  body: string; // raw .macro file text
   scope: 'local' | 'coordinator';
   createdAt: number;
   updatedAt: number;
@@ -111,12 +112,7 @@ Change the union:
 
 ```ts
 export type AssetType =
-  | 'persona'
-  | 'skill'
-  | 'insight'
-  | 'principle'
-  | 'wiki'
-  | 'macro';
+  'persona' | 'skill' | 'insight' | 'principle' | 'wiki' | 'macro';
 ```
 
 ### Step 2 — Add the macro path helpers
@@ -132,7 +128,10 @@ export function getMacroDir(scope: 'project' | 'user'): string {
   return path.join(getLocalBaseDir(scope), CONFIG_DIR, MACRO_DIR);
 }
 
-export function getMacroFilePath(scope: 'project' | 'user', id: string): string {
+export function getMacroFilePath(
+  scope: 'project' | 'user',
+  id: string
+): string {
   return path.join(getMacroDir(scope), `${id}.macro`);
 }
 ```
@@ -170,7 +169,9 @@ export type LocalMacro = {
 };
 
 /** Read every valid `*.macro` file in a local scope. Dedupe by command, first wins. */
-export async function scanLocalMacros(scope: LocalScope): Promise<LocalMacro[]> {
+export async function scanLocalMacros(
+  scope: LocalScope
+): Promise<LocalMacro[]> {
   const dir = getMacroDir(scope);
   let entries: string[];
   try {
@@ -270,7 +271,10 @@ export async function postBeaconAsset(
     if (!res.ok) return { ok: false, error: await readErrorMessage(res) };
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
   }
 }
 ```
@@ -316,21 +320,25 @@ In the payload block, add:
 In the POST block, add `macro` to the guard:
 
 ```ts
-    if (type === 'persona' || type === 'skill' || type === 'macro') {
-      const result = await postBeaconAsset(
-        type, payload, toScope, options.beaconHost, options.beaconPort
-      );
-      if (!result.ok) {
-        return {
-          success: false,
-          assetType: type,
-          assetId: id,
-          fromScope,
-          toScope,
-          error: `Failed to post ${type} to ${toScope}: ${result.error}`,
-        };
-      }
-    }
+if (type === 'persona' || type === 'skill' || type === 'macro') {
+  const result = await postBeaconAsset(
+    type,
+    payload,
+    toScope,
+    options.beaconHost,
+    options.beaconPort
+  );
+  if (!result.ok) {
+    return {
+      success: false,
+      assetType: type,
+      assetId: id,
+      fromScope,
+      toScope,
+      error: `Failed to post ${type} to ${toScope}: ${result.error}`,
+    };
+  }
+}
 ```
 
 Use the same `result.error` shape for the insight and principle post loops. Add `findLocalMacro`
@@ -356,7 +364,7 @@ There is no frontmatter. Write the raw body.
 Add a collision check after the file write. Call a helper:
 
 ```ts
-    await warnOnMacroCollision(toScope, id, filePath);
+await warnOnMacroCollision(toScope, id, filePath);
 ```
 
 Add the helper in `macros.ts`:
@@ -388,7 +396,7 @@ Add `listLocalMacros` to the imports from `./listing.js`. In `listAllAssets`, ad
 local loop:
 
 ```ts
-    all.push(...(await listLocalMacros(scope)));
+all.push(...(await listLocalMacros(scope)));
 ```
 
 Add `'macro'` to the beacon type list:
@@ -476,15 +484,15 @@ skills.
 Change `pushDeleteMacroOnCoordinator`:
 
 ```ts
-  function pushDeleteMacroOnCoordinator(existing: Macro | undefined): void {
-    if (!existing) return;
-    const client = getCoordinatorClient();
-    if (client) {
-      client.deleteMacro(existing.id).catch(err => {
-        logger.warn(`Failed to delete macro from coordinator: ${err}`);
-      });
-    }
+function pushDeleteMacroOnCoordinator(existing: Macro | undefined): void {
+  if (!existing) return;
+  const client = getCoordinatorClient();
+  if (client) {
+    client.deleteMacro(existing.id).catch(err => {
+      logger.warn(`Failed to delete macro from coordinator: ${err}`);
+    });
   }
+}
 ```
 
 The old guard was `if (!existing || existing.scope !== 'local') return;`.
@@ -496,15 +504,15 @@ The old guard was `if (!existing || existing.scope !== 'local') return;`.
 Change `pushDeleteOnCoordinator`:
 
 ```ts
-  function pushDeleteOnCoordinator(existing: Skill | undefined): void {
-    if (!existing || existing.personaId) return;
-    const client = getCoordinatorClient();
-    if (client) {
-      client.deleteSkill(existing.id).catch(err => {
-        logger.warn(`Failed to delete skill from coordinator: ${err}`);
-      });
-    }
+function pushDeleteOnCoordinator(existing: Skill | undefined): void {
+  if (!existing || existing.personaId) return;
+  const client = getCoordinatorClient();
+  if (client) {
+    client.deleteSkill(existing.id).catch(err => {
+      logger.warn(`Failed to delete skill from coordinator: ${err}`);
+    });
   }
+}
 ```
 
 The old guard was `if (!existing || existing.personaId || existing.scope !== 'local') return;`.
@@ -517,14 +525,14 @@ The `personaId` guard stays. An owned skill never syncs.
 In the DELETE handler, change:
 
 ```ts
-      if (existing) {
-        const client = getCoordinatorClient();
-        if (client) {
-          client.deletePersona(request.params.id).catch(err => {
-            logger.warn(`Failed to delete persona from coordinator: ${err}`);
-          });
-        }
-      }
+if (existing) {
+  const client = getCoordinatorClient();
+  if (client) {
+    client.deletePersona(request.params.id).catch(err => {
+      logger.warn(`Failed to delete persona from coordinator: ${err}`);
+    });
+  }
+}
 ```
 
 The old condition was `if (existing?.scope === 'local')`. Update the comment above it. Remove
@@ -714,3 +722,42 @@ All of these must pass.
 
 **vault**: `decisions/286-migrate-macro-asset-type.md` (new stub), `decisions/index.md`,
 `concepts/local-to-swarm-migration.md`, `log.md`.
+
+---
+
+## Execution summary (2026-12-01, branch `feat/swarm-shared-macros`)
+
+**Status: COMPLETE.** All 23 steps executed; all validation criteria pass.
+
+Phases 1-2 (code) were already present on disk at session start and were committed as `c1bd4773`.
+This session finished Phases 3-5.
+
+- **Phase 3 (tests):**
+  - `drone-agent/test/migration.test.ts` - added a `createMacroFile` helper; a mock branch returning
+    HTTP 400 `Macro id "exit" is reserved` for `POST /macros {id:'exit'}`; and 10 macro cases
+    (list project macro; list user macro; promote project->beacon with a `{id, body}` payload; promote
+    user->beacon; promote->coordinator; pull with no frontmatter; batch promote two; absent-macro error;
+    server-message surfacing; id-from-body `deploy.macro`->`ship`). 36/36 pass.
+  - `drone-beacon/test/macros-routes.test.ts` - split the old "does not push a coordinator-scoped macro":
+    kept the PUT assertion (`pushMacro` not called) and added "propagates a coordinator-scoped macro
+    delete" (`deleteMacro` called with the id). Added a `seedCoordinatorMacro` helper.
+  - `drone-beacon/test/persona-owned-skill-routes.test.ts` - 3 new cases: coordinator-scoped global
+    skill delete calls `deleteSkill`; owned-skill delete does NOT call `deleteSkill`; coordinator-scoped
+    persona delete calls `deletePersona`.
+  - **Step 19 regression proof** (no `git stash`): copied `drone-beacon/src/routes/macros.ts` to
+    `/tmp/macros-guard-backup.ts`; reverted the guard to `!existing || existing.scope !== 'local'`;
+    ran the beacon macro suite -> the new DELETE test FAILED (1 failed / 11 passed); restored the guard
+    (`!existing`); suite green (12/12); file byte-identical to the backup.
+- **Phase 4 (docs):** new `docs/adr/286-migrate-macro-asset-type.md`; row added to `docs/adr/index.md`;
+  ADR 284 + ADR 020 updated; `docs/agents/swarm-plugin.md` "Shared macros" gained the migration-CLI
+  sentence. Vault: new pointer stub `decisions/286-migrate-macro-asset-type.md`; `decisions/index.md`
+  row + count 285->286; `index.md` count + Latest; `concepts/local-to-swarm-migration.md` macro entry +
+  `--type macro` usage example; `log.md` entry.
+- **Phase 5 (validation):** LSP clean; `pnpm -r run build` OK; `pnpm typecheck` OK; `pnpm run lint` OK;
+  `pnpm test` **4860 passed / 19 skipped**; `pnpm --filter drone-beacon test` **575 passed**.
+  No-model-exposure checked: no prompt fragment mentions a macro and no macro tool is registered (the
+  swarm plugin's `DroneMacrosCapability`/`registerMacroProviders` wiring is capability plumbing, not a
+  fragment).
+
+**Notable:** the plan's `--list` O(number of macro files) parse note (D2) holds. No coordinator changes
+were needed. Commit: `c1bd4773` (Phase 1/2) + the Phase 3-5 commit on `feat/swarm-shared-macros`.

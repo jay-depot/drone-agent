@@ -190,6 +190,10 @@ never sees a macro and cannot invoke one; a human types it. See ADR 284.
   `BUILT_IN_SLASH_COMMANDS` (12 commands). The agent-side plugin skips a
   reserved macro and warns; the beacon and coordinator servers reject one with
   HTTP 400.
+- **Migration CLI.** A macro is a first-class migration asset type:
+  `drone-migrate --type macro --id <id> --to coordinator` promotes a local
+  `.macro` file to the swarm (and `--pull` demotes it back). The macro id comes
+  from the parsed command in the file body, not the file name. See ADR 286.
 
 The engine's slash-command registry is runtime-mutable
 (`unregisterSlashCommand` and `listSlashCommands` on

@@ -26,7 +26,9 @@ export type LocalMacro = {
 };
 
 /** Read every valid `*.macro` file in a local scope. Dedupe by command, first wins. */
-export async function scanLocalMacros(scope: LocalScope): Promise<LocalMacro[]> {
+export async function scanLocalMacros(
+  scope: LocalScope
+): Promise<LocalMacro[]> {
   const dir = getMacroDir(scope);
   let entries: string[];
   try {

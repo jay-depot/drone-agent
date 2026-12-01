@@ -177,21 +177,24 @@ describe('Beacon macro routes', () => {
     expect(deleteMacro).toHaveBeenCalledWith('deploy');
   });
 
-  it('does not push a coordinator-scoped macro', async () => {
-    const pushMacro = vi.fn().mockResolvedValue(undefined);
-    const deleteMacro = vi.fn().mockResolvedValue(undefined);
-    setCoordinatorClient(
-      makeFakeClient({ pushMacro, deleteMacro } as unknown as CoordinatorClient)
-    );
-
+  function seedCoordinatorMacro(id: string): void {
     upsertMacroFromCoordinator({
-      id: 'remote',
+      id,
       description: 'Remote',
-      body: BODY('remote'),
+      body: BODY(id),
       scope: 'coordinator',
       createdAt: 1,
       updatedAt: 1,
     });
+  }
+
+  it('does not push a coordinator-scoped macro update', async () => {
+    const pushMacro = vi.fn().mockResolvedValue(undefined);
+    setCoordinatorClient(
+      makeFakeClient({ pushMacro } as unknown as CoordinatorClient)
+    );
+
+    seedCoordinatorMacro('remote');
 
     await app.inject({
       method: 'PUT',
@@ -199,8 +202,17 @@ describe('Beacon macro routes', () => {
       payload: { body: BODY('remote', 'Updated') },
     });
     expect(pushMacro).not.toHaveBeenCalled();
+  });
+
+  it('propagates a coordinator-scoped macro delete to the coordinator', async () => {
+    const deleteMacro = vi.fn().mockResolvedValue(undefined);
+    setCoordinatorClient(
+      makeFakeClient({ deleteMacro } as unknown as CoordinatorClient)
+    );
+
+    seedCoordinatorMacro('remote');
 
     await app.inject({ method: 'DELETE', url: '/macros/remote' });
-    expect(deleteMacro).not.toHaveBeenCalled();
+    expect(deleteMacro).toHaveBeenCalledWith('remote');
   });
 });

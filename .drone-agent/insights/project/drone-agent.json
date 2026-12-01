@@ -1604,5 +1604,13 @@
   {
     "timestamp": "2026-12-01T00:07:07.026Z",
     "insight": "Pull-direction tooling has a latent scope bug that the push direction hides. `drone-migrate --pull --move --scope coordinator` writes the local copy, then calls beacon `DELETE /macros/:id`, which deletes only the beacon mirror and reports 200 — because every beacon push-delete guard tests `scope === 'local'`. The coordinator copy survives and the next 5-minute sync re-upserts it, so `--move` silently half-works for every coordinator-scoped asset (macros, skills, personas). Pre-existing and uniform across asset types. Any `--move`/`--pull` feature plan must ask \"does the delete actually propagate to the authoritative store?\" before claiming success; the swarm's mirror-of-a-mirror topology makes delete propagation a separate decision from create propagation."
+  },
+  {
+    "timestamp": "2026-12-01T01:01:47.270Z",
+    "insight": "The migration CLI's macro id must come from the parsed body command, not the file name: the macros loader keys by `definition.command` and ignores the filename, and the server `buildMacroRow` requires `id === command`. Deriving id from the filename breaks promotion for any file whose name differs from its command. `scanLocalMacros` (drone-agent/src/runtime/migration/macros.ts) is the single home of this rule; demote writes `<id>.macro`."
+  },
+  {
+    "timestamp": "2026-12-01T01:01:47.281Z",
+    "insight": "Beacon delete-push guards must not test row scope. Before ADR 286, the beacon pushed a delete to the coordinator only when the row scope was `local`, so deleting a coordinator-scoped row (macro, skill, or persona) never propagated and the next 5-minute sync restored it — `drone-migrate --pull --move --scope coordinator` silently half-worked. Create-push and update-push guards may still test scope; delete-push must propagate for any existing row. Keep the `personaId` guard in skills (owned skills are private)."
   }
 ]

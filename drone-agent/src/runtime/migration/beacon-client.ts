@@ -84,7 +84,10 @@ export async function postBeaconAsset(
     if (!res.ok) return { ok: false, error: await readErrorMessage(res) };
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
   }
 }
 
@@ -111,7 +114,10 @@ export async function putBeaconAsset(
     if (!res.ok) return { ok: false, error: await readErrorMessage(res) };
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
   }
 }
 
@@ -135,6 +141,9 @@ export async function deleteBeaconAsset(
     if (!res.ok) return { ok: false, error: await readErrorMessage(res) };
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
   }
 }

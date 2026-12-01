@@ -3,12 +3,7 @@
  */
 
 export type AssetType =
-  | 'persona'
-  | 'skill'
-  | 'insight'
-  | 'principle'
-  | 'wiki'
-  | 'macro';
+  'persona' | 'skill' | 'insight' | 'principle' | 'wiki' | 'macro';
 
 export type LocalScope = 'project' | 'user';
 export type SwarmScope = 'beacon' | 'coordinator';

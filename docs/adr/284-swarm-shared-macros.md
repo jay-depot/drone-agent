@@ -149,6 +149,8 @@ swarm providers and re-registers the per-macro slash commands.
 
 ## Consequences
 
+- A macro is now also promotable and demotable with `drone-migrate`
+  (`--type macro`); see ADR [286](286-migrate-macro-asset-type.md).
 - A macro authored in the coordinator UI is available to every connected agent
   after the next connect or session recycle. Distribution is pull-only; there
   is no live push to a running agent, matching skills.
