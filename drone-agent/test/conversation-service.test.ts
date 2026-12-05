@@ -1523,18 +1523,22 @@ describe('createConversationService — prompt fragment phase ordering', () => {
 
     const headerIndex = contents.indexOf('header-fragment');
     const userIndex = contents.indexOf('hello');
-    const footerIndex = contents.findIndex(c => c.includes('footer-fragment'));
-    const reminderIndex = contents.findIndex(c =>
-      c.includes('queued-reminder')
-    );
 
     expect(headerIndex).toBeGreaterThanOrEqual(0);
     expect(userIndex).toBeGreaterThanOrEqual(0);
-    expect(footerIndex).toBeGreaterThanOrEqual(0);
-    expect(reminderIndex).toBeGreaterThanOrEqual(0);
-
     expect(headerIndex).toBeLessThan(userIndex);
-    expect(userIndex).toBeLessThan(footerIndex);
+
+    // Footer content and the drained reminder are folded into ONE trailing
+    // user message wrapped in a single `<system-reminder>` tag pair. The
+    // footer content comes first, the reminder last.
+    const trailing = request.messages[request.messages.length - 1];
+    expect(trailing.role).toBe('user');
+    expect(trailing.content.startsWith('<system-reminder>')).toBe(true);
+    expect(trailing.content.endsWith('</system-reminder>')).toBe(true);
+    expect(trailing.content).toContain('footer-fragment');
+    expect(trailing.content).toContain('queued-reminder');
+    const footerIndex = trailing.content.indexOf('footer-fragment');
+    const reminderIndex = trailing.content.indexOf('queued-reminder');
     expect(footerIndex).toBeLessThan(reminderIndex);
   });
 });

@@ -584,7 +584,7 @@ describe('createDronePluginEngine', () => {
     );
     expect(footerRendered).toContain('Current Time');
   });
-  it('merges multiple footer fragments into a single trailing system message', async () => {
+  it('renders footer fragments by phase and owns no footer builder', async () => {
     const plugins: DronePlugin[] = [
       createTestPlugin({
         id: 'frag',
@@ -610,7 +610,12 @@ describe('createDronePluginEngine', () => {
     });
     await engine.initialize();
 
+    const footers = await engine.renderPromptFragmentsByPhase('footer');
+    expect(footers).toEqual(['# Fragment One', '# Fragment Two']);
+
     const footerMessages = await engine.buildFooterMessages?.();
+    // The engine does not own a fallback footer builder anymore; host code
+    // must provide the canonical budget-system implementation instead.
     expect(footerMessages).toBeUndefined();
   });
 

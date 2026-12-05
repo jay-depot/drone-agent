@@ -30,6 +30,7 @@ import type {
   DroneToolExecutionContext,
 } from 'drone-core';
 import { coerceOrphanToolMessages } from '../shared/tool-message-integrity.js';
+import { buildSystemReminderMessage } from '../shared/system-reminder-envelope.js';
 import {
   DEFAULT_RETRY_CONFIG,
   isContextWindowExceeded,
@@ -57,6 +58,11 @@ export type { DroneConversationEvent as ConversationEvent } from 'drone-core';
  * is cancelled via `cancelCurrentRequest()`.
  */
 export const CANCEL_SENTINEL = '__CANCELLED__';
+
+const IDENTICAL_CALL_NUDGE =
+  'You appear to be stuck in a loop, making the same tool call repeatedly. Try a different approach, use different arguments, or explain why you cannot proceed differently.';
+const BROKEN_RESPONSE_HINT =
+  'Your last response was empty (no text and no tool calls). Please respond to the user. If you have nothing to say, provide a brief acknowledgment.';
 
 export type ConversationService = {
   sendUserMessage: (
@@ -1108,27 +1114,15 @@ export function createConversationService({
               const base: DroneChatMessage[] = [
                 ...systemMessages,
                 ...sessionManager.getMessages(),
-                ...footerMessages,
               ];
-              if (identicalCallNudgeActive) {
-                base.push({
-                  role: 'system',
-                  content:
-                    'You appear to be stuck in a loop, making the same tool call repeatedly. Try a different approach, use different arguments, or explain why you cannot proceed differently.',
-                });
-              }
-              if (brokenResponseHintActive) {
-                base.push({
-                  role: 'system',
-                  content:
-                    'Your last response was empty (no text and no tool calls). Please respond to the user. If you have nothing to say, provide a brief acknowledgment.',
-                });
-              }
-              for (const reminder of engine.drainSystemReminders()) {
-                base.push({
-                  role: 'user',
-                  content: `<system-reminder>\n\n${reminder}\n\n</system-reminder>`,
-                });
+              const trailing = buildSystemReminderMessage([
+                ...footerMessages.map(message => message.content),
+                ...(identicalCallNudgeActive ? [IDENTICAL_CALL_NUDGE] : []),
+                ...(brokenResponseHintActive ? [BROKEN_RESPONSE_HINT] : []),
+                ...engine.drainSystemReminders(),
+              ]);
+              if (trailing) {
+                base.push(trailing);
               }
               // Lazy description (D3): when a non-vision model is about to
               // receive an undescribed image, describe it now (once-cached into
