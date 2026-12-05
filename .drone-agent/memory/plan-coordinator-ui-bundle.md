@@ -43,7 +43,10 @@ function resolveUiDistPath(): string {
   if (existsSync(bundledPath)) {
     return bundledPath;
   }
-  const monorepoPath = path.resolve(__dirname, '../../drone-coordinator-ui/dist');
+  const monorepoPath = path.resolve(
+    __dirname,
+    '../../drone-coordinator-ui/dist'
+  );
   // keep the existing branches below this point
 }
 ```

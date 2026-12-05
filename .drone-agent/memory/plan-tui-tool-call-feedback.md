@@ -53,19 +53,32 @@ Use the reserved singular `toolResult` event. Give it the same fields as one ent
 ```ts
 const rawResults = await Promise.all(
   toolCalls.map(toolCall =>
-    executeToolSafely(toolCall.name, toolCall.arguments, chunk => {
-      emit({ kind: 'toolProgress', name: toolCall.name, callId: toolCall.id, content: chunk });
-    }, { stopLoop: () => { shouldStopLoop = true; } })
-      .then(toolResult => {
+    executeToolSafely(
+      toolCall.name,
+      toolCall.arguments,
+      chunk => {
         emit({
-          kind: 'toolResult',
-          callId: toolCall.id,
+          kind: 'toolProgress',
           name: toolCall.name,
-          arguments: toolCall.arguments,
-          content: toolResult.content,
+          callId: toolCall.id,
+          content: chunk,
         });
-        return { name: toolCall.name, toolResult, toolCallId: toolCall.id };
-      })
+      },
+      {
+        stopLoop: () => {
+          shouldStopLoop = true;
+        },
+      }
+    ).then(toolResult => {
+      emit({
+        kind: 'toolResult',
+        callId: toolCall.id,
+        name: toolCall.name,
+        arguments: toolCall.arguments,
+        content: toolResult.content,
+      });
+      return { name: toolCall.name, toolResult, toolCallId: toolCall.id };
+    })
   )
 );
 ```
@@ -122,3 +135,35 @@ Open `drone-agent/src/tui/components/SubagentDispatchBlock.tsx`. The block shows
 - This plan changes a shared type in drone-core. Sweep every implementer and every test mock. Use LSP find-references. Grep for `toolProgress` and `toolResultBatch`.
 - The TUI test mocks may need the new `toolResult` case. Check `drone-agent/test/tui.test.tsx`.
 - Keep the `toolResultBatch` event. Other consumers use it. Do not remove it.
+
+## Completion Summary (2026-12-05)
+
+Executed all 7 steps on branch `fix/tui-tool-call-feedback`. All validation criteria pass (LSP clean, lint, `pnpm -r run build`, `pnpm run test` 4878 passed).
+
+### Plan gap found and filled
+
+Steps 4 and 5 need a `callId`→tail-item correlation at item-creation time, but the `toolCallBatch` event carried no id. Also, `DroneToolCall.id` is optional (Ollama omits it), so `callId: toolCall.id` could be `undefined`. Fix:
+
+- `drone-core/src/session-types.ts`: added `callId: string` to the `toolCallBatch` entries (and to `toolResult`/`toolProgress`), plus `elapsedMs?: number` on `ToolRenderState`.
+- `drone-agent/src/runtime/conversation-service.ts`: after dedup, normalize every call to a `ResolvedToolCall` with `id: tc.id ?? randomUUID()`. The session message, the batch event, the per-call progress, and the per-call result all share that id. Threaded a `ResolvedToolCall` type through `executeToolCalls` and narrowed `toolCallId` to `string`.
+
+### Step results
+
+- Step 1: `toolProgress` and `toolResult` gained `callId`.
+- Step 2: `Promise.all` now emits a per-call `toolResult` as soon as each call resolves; the `toolResultBatch` is kept.
+- Step 3: rebuilt drone-core.
+- Step 4: `app.tsx` added `case 'toolResult'`, which commits the tail item at once via a shared `applyToolResult` helper. `toolResultBatch` is a fallback (matches leftover tail items by tool name).
+- Step 5: `toolProgressRef` is a `Map` keyed by call id (dropped the parallel `currentToolCallIds` array; the map preserves order).
+- Step 6: removed the drop-when-no-render path; the default `ToolCallProgress` is used and now accepts `outputLines`.
+- Step 7: `SubagentDispatchBlock` shows the last 5 action lines and an elapsed-time indicator (fed from `ToolRenderState.elapsedMs`).
+
+### Consumer sweep (the shared-type risk)
+
+- `interactive.ts` (3 switches) and `output-handlers.ts`: stopped flattening `toolResultBatch` (the per-call `toolResult` already covers each result; flattening both would double-emit).
+- `drone-coordinator/src/chat-feed.ts`: added `'toolResult'` to `NOISE_EVENT_KINDS` (the feed renders results from the batch; the singular events would duplicate).
+- Test mocks updated: `macros.test.ts`, `memory-trigger.test.ts`, `memory-window.test.ts`, `app-commit-flow.test.tsx`, and one assertion in `conversation-service.test.ts` that asserted the old "no singular toolResult" behaviour.
+- New regression tests in `conversation-service-events.test.ts`: (a) the fast call's result event precedes the slow call's and the batch; (b) parallel calls to the same tool get distinct ids; (c) an id is assigned when the provider omits one. New tests in `subagent-dispatch-block.test.tsx` for the multi-line window and elapsed indicator.
+
+### Validation 5/6
+
+The two manual checks (live TUI, live subagent dispatch) were replaced by the automated regression tests above, which fail under the old batch-only emission and pass under the new per-call emission.

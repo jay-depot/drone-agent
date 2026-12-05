@@ -79,9 +79,9 @@ export const cronPlugin: DronePlugin = {
   },
   register(registration) {
     registration.offer({ readCrontab, hasEntry, ensureEntry, removeEntry });
-    registration.registerTool({ /* cron__list */ });
-    registration.registerTool({ /* cron__ensure */ });
-    registration.registerTool({ /* cron__remove */ });
+    registration.registerTool({/* cron__list */});
+    registration.registerTool({/* cron__ensure */});
+    registration.registerTool({/* cron__remove */});
   },
 };
 ```

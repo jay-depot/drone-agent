@@ -32,13 +32,13 @@ The two bash script templates. They are the only memory-ingest-specific parts. T
 
 The install tool must use general tools for each step:
 
-| Step | General tool |
-| --- | --- |
-| Write the hook script | `file__write` |
-| Write the catch-up script | `file__write` |
-| Install the cron entry | the `cron` plugin |
+| Step                           | General tool                            |
+| ------------------------------ | --------------------------------------- |
+| Write the hook script          | `file__write`                           |
+| Write the catch-up script      | `file__write`                           |
+| Install the cron entry         | the `cron` plugin                       |
 | Merge the `sessionEnd` trigger | `mergeConfig` from `drone-swarm-common` |
-| Restart the server | the agent, with `exec` |
+| Restart the server             | the agent, with `exec`                  |
 
 ## The tool
 
