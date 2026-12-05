@@ -9,6 +9,7 @@ import type {
   ConversationEvent,
   ConversationEventHandler,
 } from './runtime/conversation-service.js';
+import { CANCEL_SENTINEL } from './runtime/conversation-service.js';
 import type { DronePortableContextExport } from 'drone-core';
 import { DRONE_PORTABLE_CONTEXT_CAPABILITY_ID } from 'drone-core';
 import type { DronePortableContextCapability } from 'drone-core';
@@ -99,6 +100,39 @@ export function installSignalHandlers(onSignal: () => void): () => void {
   return () => {
     process.removeListener('SIGTERM', onSignal);
     process.removeListener('SIGINT', onSignal);
+  };
+}
+
+export const ABORT_BACKSTOP_MS = 3000;
+
+/**
+ * A backstop for a cancelled turn. The signal handler calls `trigger()`.
+ * If the turn does not settle inside `timeoutMs`, `race()` resolves to
+ * CANCEL_SENTINEL, so the run mode unwinds and onShutdown can run.
+ * It never calls process.exit.
+ */
+export function createAbortBackstop(timeoutMs: number = ABORT_BACKSTOP_MS): {
+  trigger: () => void;
+  race: <T>(work: Promise<T>) => Promise<T | string>;
+  disarm: () => void;
+} {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let resolveSentinel: ((value: string) => void) | undefined;
+  const sentinel = new Promise<string>(resolve => {
+    resolveSentinel = resolve;
+  });
+  let armed = false;
+  return {
+    trigger: () => {
+      if (armed) return;
+      armed = true;
+      timer = setTimeout(() => resolveSentinel?.(CANCEL_SENTINEL), timeoutMs);
+      timer.unref();
+    },
+    race: <T>(work: Promise<T>) => Promise.race([work, sentinel]),
+    disarm: () => {
+      if (timer) clearTimeout(timer);
+    },
   };
 }
 
@@ -209,15 +243,20 @@ export async function runJsonMode(
   }>('runtime');
   const subagentId = runtime?.subagentId;
 
-  // A SIGTERM or SIGINT cancels the in-flight turn. The turn then settles as an
-  // error, so control returns to main(), which runs onShutdown one time.
-  const removeSignalHandlers = installSignalHandlers(() =>
-    runtime?.cancelCurrentRequest?.()
-  );
+  // A SIGTERM or SIGINT cancels the in-flight turn. If the turn does not
+  // settle inside the backstop window, the race resolves to CANCEL_SENTINEL
+  // so control returns to main(), which runs onShutdown one time.
+  const backstop = createAbortBackstop();
+  const removeSignalHandlers = installSignalHandlers(() => {
+    runtime?.cancelCurrentRequest?.();
+    backstop.trigger();
+  });
 
   let response: string;
   try {
-    response = await conversation.sendUserMessage(task, conversationHandler);
+    response = await backstop.race(
+      conversation.sendUserMessage(task, conversationHandler)
+    );
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     ndjsonHandler({ kind: 'error', message });
@@ -226,6 +265,19 @@ export async function runJsonMode(
     return;
   } finally {
     removeSignalHandlers();
+    backstop.disarm();
+  }
+
+  if (response === CANCEL_SENTINEL) {
+    ndjsonHandler({ kind: 'error', message: 'turn cancelled' });
+    ndjsonHandler({
+      kind: 'return',
+      result: '',
+      error: 'cancelled',
+      subagentId,
+    });
+    process.exitCode = 1;
+    return;
   }
 
   // Output the final assistant message
@@ -279,8 +331,10 @@ export async function runJsonListenMode(
   const runtime = engine.getCapability<{
     cancelCurrentRequest?: () => void;
   }>('runtime');
+  const backstop = createAbortBackstop();
   const onSignal = () => {
     runtime?.cancelCurrentRequest?.();
+    backstop.trigger();
     rl.close();
   };
   const removeSignalHandlers = installSignalHandlers(onSignal);
@@ -423,13 +477,13 @@ export async function runJsonListenMode(
         }
       };
 
-      const response = await conversation.sendUserMessage(
-        message,
-        conversationHandler
+      const response = await backstop.race(
+        conversation.sendUserMessage(message, conversationHandler)
       );
 
-      // Output the final assistant message
-      ndjsonHandler({ kind: 'assistantMessage', content: response });
+      if (response !== CANCEL_SENTINEL) {
+        ndjsonHandler({ kind: 'assistantMessage', content: response });
+      }
 
       // Signal that this turn is complete
       ndjsonHandler({ kind: 'turnComplete' });
@@ -525,6 +579,9 @@ export async function runSwarmListenMode(
 
   // Hoisted above the try so the finally block can remove the listeners.
   let removeSignalHandlers: (() => void) | undefined;
+  const runtime = engine.getCapability<{
+    cancelCurrentRequest?: () => void;
+  }>('runtime');
   try {
     // Keep the process alive until the beacon asks us to exit. Two triggers
     // resolve the same deferred: an OS signal (SIGTERM/SIGINT from the
@@ -538,7 +595,10 @@ export async function runSwarmListenMode(
         settled = true;
         resolve();
       };
-      removeSignalHandlers = installSignalHandlers(settle);
+      removeSignalHandlers = installSignalHandlers(() => {
+        runtime?.cancelCurrentRequest?.();
+        settle();
+      });
       if (shutdownSignal) shutdownSignal.current = settle;
     });
   } finally {
@@ -574,8 +634,10 @@ export async function runInteractiveLoop(
   const runtime = engine.getCapability<{
     cancelCurrentRequest?: () => void;
   }>('runtime');
+  const backstop = createAbortBackstop();
   const onSignal = () => {
     runtime?.cancelCurrentRequest?.();
+    backstop.trigger();
     rl.close();
   };
   const removeSignalHandlers = installSignalHandlers(onSignal);
@@ -657,11 +719,12 @@ export async function runInteractiveLoop(
       await engine.runHooks('onBeforePrompt');
       // The global listener above renders the assistant reply and tool
       // events; pass no per-call handler to avoid double-rendering.
-      await conversation.sendUserMessage(line);
+      await backstop.race(conversation.sendUserMessage(line));
       await engine.runHooks('onAfterToolCall');
     }
   } finally {
     removeSignalHandlers();
+    backstop.disarm();
     unregisterConversationEvents?.();
     rl.close();
   }

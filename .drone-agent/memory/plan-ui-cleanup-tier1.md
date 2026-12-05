@@ -98,15 +98,19 @@ The file `drone-coordinator-ui/src/pages/trust.test.tsx` tests no page named "tr
 
 - Step 4 and Step 5 remove dependencies. A dependency may have a hidden use. Grep for each package name before you remove it.
 - The `dist/` removal in Step 3 can break a running dev server. Stop the server first.
+
 ---
+
 key: plan-ui-cleanup-tier1
 tags:
-  - plan
-  - beta
-  - ui
-  - coordinator-ui
-created: 2026-12-05T19:05:43.388Z
-updated: 2026-12-05T19:05:43.388Z
+
+- plan
+- beta
+- ui
+- coordinator-ui
+  created: 2026-12-05T19:05:43.388Z
+  updated: 2026-12-05T19:05:43.388Z
+
 ---
 
 # Plan: Coordinator UI Cleanup (Tier 1)

@@ -30,19 +30,20 @@ The first beta release has one goal: a new user can install the software and use
 
 Publish these packages in the first beta:
 
-| Package | Note |
-| --- | --- |
-| drone-core | No internal dependencies. |
-| drone-common | Remove `private: true`. |
-| drone-swarm-common | Remove `private: true`. |
-| drone-agent | |
-| drone-beacon | |
-| drone-coordinator | |
-| drone-gateway | |
+| Package            | Note                      |
+| ------------------ | ------------------------- |
+| drone-core         | No internal dependencies. |
+| drone-common       | Remove `private: true`.   |
+| drone-swarm-common | Remove `private: true`.   |
+| drone-agent        |                           |
+| drone-beacon       |                           |
+| drone-coordinator  |                           |
+| drone-gateway      |                           |
 
 Do not publish these packages in the first beta: `drone-swarm-project`, `mcp-swarm`, `drone-swarm`, `drone-extension-ui-types`.
 
 Do not publish `drone-coordinator-ui`. Bundle its build output into the `drone-coordinator` package. See Workstream 2.
+
 ## Release settings
 
 - Version of every published package: `0.1.0`

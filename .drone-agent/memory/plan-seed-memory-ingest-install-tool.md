@@ -32,13 +32,13 @@ The two bash script templates. They are the only memory-ingest-specific parts. T
 
 The install tool must use general tools for each step:
 
-| Step | General tool |
-| --- | --- |
-| Write the hook script | `file__write` |
-| Write the catch-up script | `file__write` |
-| Install the cron entry | the `cron` plugin |
+| Step                           | General tool                            |
+| ------------------------------ | --------------------------------------- |
+| Write the hook script          | `file__write`                           |
+| Write the catch-up script      | `file__write`                           |
+| Install the cron entry         | the `cron` plugin                       |
 | Merge the `sessionEnd` trigger | `mergeConfig` from `drone-swarm-common` |
-| Restart the server | the agent, with `exec` |
+| Restart the server             | the agent, with `exec`                  |
 
 ## The tool
 
@@ -75,16 +75,20 @@ No code in `drone-agent/src` reads `DRONE_COORDINATOR_WEB_URL`. Confirm this bef
 - `plan-cron-plugin`.
 - `plan-seed-bootstrap-kb-and-playbooks`.
 - Wiki page `swarm-memory-pipeline`.
+
 ---
+
 key: plan-seed-memory-ingest-install-tool
 tags:
-  - plan-seed
-  - beta
-  - bootstrap
-  - memory-ingest
-  - cron
-created: 2026-12-05T19:06:04.339Z
-updated: 2026-12-05T19:06:04.339Z
+
+- plan-seed
+- beta
+- bootstrap
+- memory-ingest
+- cron
+  created: 2026-12-05T19:06:04.339Z
+  updated: 2026-12-05T19:06:04.339Z
+
 ---
 
 # Plan Seed: Memory-Ingest Install Tool

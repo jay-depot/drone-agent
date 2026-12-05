@@ -1021,6 +1021,120 @@ describe('createConversationService — message queue', () => {
   });
 });
 
+describe('createConversationService — abort-induced cancel', () => {
+  it('returns CANCEL_SENTINEL when the in-flight chat rejects after cancelCurrentRequest', async () => {
+    const engine = createMockEngine({
+      tools: [],
+      executeToolImpl: async () => 'ok',
+    });
+
+    let rejectChat: ((err: Error) => void) | undefined;
+    const chatMock = vi.fn(
+      () =>
+        new Promise<DroneChatResponse>((_resolve, reject) => {
+          rejectChat = reject;
+        })
+    );
+    const provider: DroneLlmProvider = {
+      chat: chatMock,
+      getContextWindowInfo: async () =>
+        ({
+          model: 'fake',
+          contextWindowTokens: 1_000_000,
+          source: 'config',
+        }) satisfies DroneContextWindowInfo,
+    };
+
+    const config = createDefaultAgentConfig();
+    const sessionManager = createSessionManager();
+    const budgetService = makeBudgetService(provider);
+    const conversation = createConversationService({
+      engine: engine as unknown as DronePluginEngine,
+      config,
+      logger: silentLogger(),
+      sessionManager,
+      budgetService,
+    });
+    (engine as { getCapability: (id: string) => unknown }).getCapability = (
+      id: string
+    ) => (id === 'llm' ? makeLlmCapability(provider) : undefined);
+
+    const pending = conversation.sendUserMessage('go');
+
+    const deadline = Date.now() + 2000;
+    while (!rejectChat && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    expect(rejectChat).toBeTypeOf('function');
+
+    conversation.cancelCurrentRequest();
+    rejectChat!(new Error('socket hang up'));
+
+    await expect(pending).resolves.toBe(CANCEL_SENTINEL);
+  });
+
+  it('does not leak the cancel flag into the next sendUserMessage after an abort', async () => {
+    const engine = createMockEngine({
+      tools: [],
+      executeToolImpl: async () => 'ok',
+    });
+
+    let rejectFirstChat: ((err: Error) => void) | undefined;
+    let chatCallCount = 0;
+    const chatMock = vi.fn(() => {
+      chatCallCount += 1;
+      if (chatCallCount === 1) {
+        return new Promise<DroneChatResponse>((_resolve, reject) => {
+          rejectFirstChat = reject;
+        });
+      }
+      return Promise.resolve({ message: 'second-answer' });
+    });
+    const provider: DroneLlmProvider = {
+      chat: chatMock,
+      getContextWindowInfo: async () =>
+        ({
+          model: 'fake',
+          contextWindowTokens: 1_000_000,
+          source: 'config',
+        }) satisfies DroneContextWindowInfo,
+    };
+
+    const config = createDefaultAgentConfig();
+    const sessionManager = createSessionManager();
+    const budgetService = makeBudgetService(provider);
+    const conversation = createConversationService({
+      engine: engine as unknown as DronePluginEngine,
+      config,
+      logger: silentLogger(),
+      sessionManager,
+      budgetService,
+    });
+    (engine as { getCapability: (id: string) => unknown }).getCapability = (
+      id: string
+    ) => (id === 'llm' ? makeLlmCapability(provider) : undefined);
+
+    const firstTurn = conversation.sendUserMessage('first');
+
+    const deadline = Date.now() + 2000;
+    while (!rejectFirstChat && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    expect(rejectFirstChat).toBeTypeOf('function');
+
+    conversation.cancelCurrentRequest();
+    rejectFirstChat!(new Error('socket hang up'));
+
+    await expect(firstTurn).resolves.toBe(CANCEL_SENTINEL);
+    expect(chatMock).toHaveBeenCalledTimes(1);
+
+    await expect(conversation.sendUserMessage('second')).resolves.toBe(
+      'second-answer'
+    );
+    expect(chatMock).toHaveBeenCalledTimes(2);
+  });
+});
+
 // ── Tool result truncation ─────────────────────────────────────────────
 
 describe('tool result truncation', () => {

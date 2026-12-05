@@ -184,16 +184,20 @@ Add `.github/workflows/release.yml`. Use the `changesets/action`. Use npm OIDC t
 
 - The native dependencies (`better-sqlite3`, `node-pty`, `sqlite-vec`, `tree-sitter-*`, `@huggingface/transformers`) need a build tool or a prebuilt binary at install time. Check the install on a clean machine.
 - `pnpm -r publish` runs `prepublishOnly` for each package. Confirm the build order with a dry run first.
+
 ---
+
 key: plan-npm-publish-readiness
 tags:
-  - plan
-  - beta
-  - packaging
-  - npm
-  - release
-created: 2026-12-05T19:05:13.612Z
-updated: 2026-12-05T19:05:13.612Z
+
+- plan
+- beta
+- packaging
+- npm
+- release
+  created: 2026-12-05T19:05:13.612Z
+  updated: 2026-12-05T19:05:13.612Z
+
 ---
 
 # Plan: Publish the First Beta to npm

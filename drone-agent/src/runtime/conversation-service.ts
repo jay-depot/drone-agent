@@ -325,6 +325,7 @@ export function createConversationService({
   // current round, not deferred to a round boundary.
   const steeringMessages: string[] = [];
   let cancelled = false;
+  let activeTurnAbort: AbortController | undefined;
   // True while a sendUserMessage turn is actively processing. Used by the
   // concurrency-safe submitUserMessage path to decide queue-vs-send.
   let turnInFlight = false;
@@ -667,6 +668,7 @@ export function createConversationService({
       // NOT set when cancelled (CANCEL_SENTINEL) or on a thrown error — the
       // finally drain only runs for normally-completed turns (Q10).
       let completedNormally = false;
+      const turnAbort = new AbortController();
       try {
         hasWarnedAboutSafetyTrim = false;
 
@@ -678,6 +680,7 @@ export function createConversationService({
         await drainPendingEntries('append');
 
         turnInFlight = true;
+        activeTurnAbort = turnAbort;
 
         const expandedPrompt = await expandAndAppend(prompt);
 
@@ -1131,6 +1134,7 @@ export function createConversationService({
             (await llm.hasVision?.(currentModel)) ?? false;
           const chatRequest: DroneChatRequest = {
             model: currentModel,
+            signal: turnAbort.signal,
             messages: await (async () => {
               const base: DroneChatMessage[] = [
                 ...systemMessages,
@@ -1487,8 +1491,17 @@ export function createConversationService({
           completedNormally = true;
           return assistantMessage;
         }
+      } catch (err) {
+        // An abort-induced failure is a cancellation, not an error. This is the
+        // same result as a between-rounds cancel.
+        if (turnAbort.signal.aborted) {
+          return CANCEL_SENTINEL;
+        }
+        throw err;
       } finally {
         turnInFlight = false;
+        cancelled = false;
+        activeTurnAbort = undefined;
         // Any steering messages that never reached a loop boundary targeted a
         // round that is now over. Discard them and tell the user. The local
         // `emit` is out of scope here, so use the engine hook directly (same
@@ -1627,6 +1640,7 @@ export function createConversationService({
     },
     cancelCurrentRequest: () => {
       cancelled = true;
+      activeTurnAbort?.abort();
     },
     steerMessage: async (content: string) => {
       if (turnInFlight) {

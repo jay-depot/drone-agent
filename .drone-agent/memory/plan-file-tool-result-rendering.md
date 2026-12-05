@@ -108,15 +108,19 @@ Add the line-numbered red/green diff snippet. Show the `-` and `+` lines with co
 
 - The `===` marker in the read block may be redundant after the change. Decide if it stays.
 - The diff parse must handle multiple hunks and a `\ No newline at end of file` marker.
+
 ---
+
 key: plan-file-tool-result-rendering
 tags:
-  - plan
-  - beta
-  - tui
-  - file-plugin
-created: 2026-12-05T19:05:43.388Z
-updated: 2026-12-05T19:05:43.388Z
+
+- plan
+- beta
+- tui
+- file-plugin
+  created: 2026-12-05T19:05:43.388Z
+  updated: 2026-12-05T19:05:43.388Z
+
 ---
 
 # Plan: File Tool Result Rendering
