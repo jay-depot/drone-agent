@@ -337,8 +337,9 @@ describe('createConversationService — tool error handling', () => {
 
     expect(events).toContain('error');
     expect(events).toContain('toolCallBatch');
-    // toolResultBatch IS emitted (contains error content), but individual toolResult is not.
-    expect(events).not.toContain('toolResult');
+    // The per-call toolResult is emitted as soon as the call resolves, and
+    // the batch is emitted afterwards as a fallback for other consumers.
+    expect(events).toContain('toolResult');
     expect(events).toContain('toolResultBatch');
   });
 

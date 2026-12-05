@@ -193,16 +193,8 @@ export async function runJsonMode(
         });
         break;
       case 'toolResultBatch':
-        // Flatten batch into individual events for NDJSON consumers
-        if (event.results) {
-          for (const result of event.results) {
-            ndjsonHandler({
-              kind: 'toolResult',
-              name: result.name,
-              result: result.content,
-            });
-          }
-        }
+        // No-op: the per-call `toolResult` events already cover every result,
+        // so flattening the batch here would double-emit.
         break;
       case 'error':
         ndjsonHandler({ kind: 'error', message: event.message });
@@ -422,16 +414,8 @@ export async function runJsonListenMode(
             });
             break;
           case 'toolResultBatch':
-            // Flatten batch into individual events for NDJSON consumers
-            if (convEvent.results) {
-              for (const result of convEvent.results) {
-                ndjsonHandler({
-                  kind: 'toolResult',
-                  name: result.name,
-                  result: result.content,
-                });
-              }
-            }
+            // No-op: the per-call `toolResult` events already cover every
+            // result, so flattening the batch here would double-emit.
             break;
           case 'error':
             ndjsonHandler({ kind: 'error', message: convEvent.message });
@@ -515,15 +499,8 @@ export async function runSwarmListenMode(
           });
           break;
         case 'toolResultBatch':
-          if (event.results) {
-            for (const result of event.results) {
-              ndjsonHandler({
-                kind: 'toolResult',
-                name: result.name,
-                result: result.content,
-              });
-            }
-          }
+          // No-op: the per-call `toolResult` events already cover every
+          // result, so flattening the batch here would double-emit.
           break;
         case 'error':
           ndjsonHandler({ kind: 'error', message: event.message });

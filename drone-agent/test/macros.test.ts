@@ -751,6 +751,7 @@ describe('macrosPlugin', () => {
             });
             await engine.runConversationEventHooks({
               kind: 'toolResult',
+              callId: 'call-1',
               name: 'file__read',
               content: 'file contents',
               arguments: { path: '/test.txt' },

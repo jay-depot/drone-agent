@@ -43,6 +43,31 @@ Publish these packages in the first beta:
 Do not publish these packages in the first beta: `drone-swarm-project`, `mcp-swarm`, `drone-swarm`, `drone-extension-ui-types`.
 
 Do not publish `drone-coordinator-ui`. Bundle its build output into the `drone-coordinator` package. See Workstream 2.
+## Release settings
+
+- Version of every published package: `0.1.0`
+- npm dist-tag: `beta`
+- Version and changelog tool: changesets
+- First publish: manual, from a developer machine
+- Later publishes: CI, after the first publish is stable
+
+## Packages
+
+Publish these packages in the first beta:
+
+| Package            | Note                      |
+| ------------------ | ------------------------- |
+| drone-core         | No internal dependencies. |
+| drone-common       | Remove `private: true`.   |
+| drone-swarm-common | Remove `private: true`.   |
+| drone-agent        |                           |
+| drone-beacon       |                           |
+| drone-coordinator  |                           |
+| drone-gateway      |                           |
+
+Do not publish these packages in the first beta: `drone-swarm-project`, `mcp-swarm`, `drone-swarm`, `drone-extension-ui-types`.
+
+Do not publish `drone-coordinator-ui`. Bundle its build output into the `drone-coordinator` package. See Workstream 2.
 
 ---
 
@@ -243,4 +268,5 @@ Before the beta release, all items must pass:
 
 ---
 
+_Last updated: 2026-12-05. Rewritten from the phase roadmap. Completed phases removed. Purpose changed to the first-beta blocker map. Open roadmap items expanded into action items. Sources: read-only audits of packaging, coordinator UI, networking, and the bootstrap plugin, plus a planning session with the user._
 _Last updated: 2026-12-05. Rewritten from the phase roadmap. Completed phases removed. Purpose changed to the first-beta blocker map. Open roadmap items expanded into action items. Sources: read-only audits of packaging, coordinator UI, networking, and the bootstrap plugin, plus a planning session with the user._

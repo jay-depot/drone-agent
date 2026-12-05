@@ -241,16 +241,24 @@ export function App(opts: DroneTuiOptions): React.JSX.Element {
   // ── Tail item tracking refs (for event listener) ────────────────────
   const currentReasoningId = useRef<string | null>(null);
   const currentReasoningText = useRef<string>('');
-  const currentToolCallIds = useRef<string[]>([]);
   const currentMessageId = useRef<string | null>(null);
   const currentMessageText = useRef<string>('');
   const currentCompactionId = useRef<string | null>(null);
 
   // Accumulates streaming output lines per in-flight tool call.
-  // Keyed by tool canonical name; value holds the tail item id and
+  // Keyed by tool call id; value holds the tail item id, tool name, and
   // accumulated lines so the render component can show streaming output.
   const toolProgressRef = useRef<
-    Map<string, { id: string; lines: string[]; args: Record<string, unknown> }>
+    Map<
+      string,
+      {
+        id: string;
+        name: string;
+        lines: string[];
+        args: Record<string, unknown>;
+        startedAt: number;
+      }
+    >
   >(new Map());
 
   // ── Conversation event listener ─────────────────────────────────────
@@ -291,6 +299,63 @@ export function App(opts: DroneTuiOptions): React.JSX.Element {
         clearTail: clearTailRef.current,
       };
 
+      // Apply a finished tool result to its tail item and commit it to the
+      // static zone at once. Keyed by call id, so parallel calls never
+      // collide. A missing tail item (e.g. a consumer that only sees the
+      // batch) is a no-op.
+      const applyToolResult = (
+        callId: string,
+        name: string,
+        args: Record<string, unknown>,
+        content: string
+      ): void => {
+        const entry = toolProgressRef.current.get(callId);
+        if (!entry || !entry.id) return;
+        const isError = content.startsWith(name + ' failed');
+        const toolDef = opts.engine.getTool(name);
+        const customRender = toolDef?.renderComponent;
+        const outputLines = entry.lines;
+        const component = customRender ? (
+          (customRender({
+            name,
+            arguments: args,
+            result: content,
+            status: isError ? ('error' as const) : ('done' as const),
+            scheme: s as unknown,
+            outputLines,
+            elapsedMs: Date.now() - entry.startedAt,
+            syntaxColors: syntaxColorsRef.current,
+            codeBackground: codeBackgroundRef.current,
+            columns: columnsRef.current,
+          }) as React.ReactNode)
+        ) : (
+          <ToolCallProgress
+            name={name}
+            args={args}
+            result={content}
+            status={isError ? 'error' : 'done'}
+            scheme={s}
+            outputLines={outputLines}
+          />
+        );
+        const scrollbackText = isError
+          ? content
+          : preview(content, PREVIEW_MAX);
+        updateFn(entry.id, component, () => ({
+          text: isError
+            ? `✗ ${name}: ${content}`
+            : `← ${name}: ${scrollbackText}`,
+          kind: isError ? 'error' : 'toolResult',
+        }));
+        try {
+          const committed = commitFn(entry.id);
+          appendFn(committed);
+        } catch {
+          // Item may have been already committed; skip.
+        }
+        toolProgressRef.current.delete(callId);
+      };
+
       switch (event.kind) {
         case 'reasoning': {
           const trimmed = event.content.trim();
@@ -319,22 +384,32 @@ export function App(opts: DroneTuiOptions): React.JSX.Element {
           break;
         }
         case 'toolProgress': {
-          const entry = toolProgressRef.current.get(event.name);
+          const entry = toolProgressRef.current.get(event.callId);
           if (!entry || !entry.id) break;
           entry.lines.push(event.content);
           const toolDef = opts.engine.getTool(event.name);
           const customRender = toolDef?.renderComponent;
-          if (!customRender) break;
-          const component = customRender({
-            name: event.name,
-            arguments: entry.args,
-            status: 'running' as const,
-            scheme: s as unknown,
-            outputLines: [...entry.lines],
-            syntaxColors: syntaxColorsRef.current,
-            codeBackground: codeBackgroundRef.current,
-            columns: columnsRef.current,
-          }) as React.ReactNode;
+          const component = customRender ? (
+            (customRender({
+              name: event.name,
+              arguments: entry.args,
+              status: 'running' as const,
+              scheme: s as unknown,
+              outputLines: [...entry.lines],
+              elapsedMs: Date.now() - entry.startedAt,
+              syntaxColors: syntaxColorsRef.current,
+              codeBackground: codeBackgroundRef.current,
+              columns: columnsRef.current,
+            }) as React.ReactNode)
+          ) : (
+            <ToolCallProgress
+              name={event.name}
+              args={entry.args}
+              status="running"
+              scheme={s}
+              outputLines={[...entry.lines]}
+            />
+          );
           updateItem(entry.id, component, () => ({
             text: `→ ${event.name}`,
             kind: 'toolCall' as const,
@@ -351,11 +426,13 @@ export function App(opts: DroneTuiOptions): React.JSX.Element {
           break;
         }
         case 'toolCallBatch': {
-          currentToolCallIds.current = event.toolCalls.map(tc => {
-            toolProgressRef.current.set(tc.name, {
+          for (const tc of event.toolCalls) {
+            toolProgressRef.current.set(tc.callId, {
               id: '',
+              name: tc.name,
               lines: [],
               args: tc.arguments,
+              startedAt: Date.now(),
             });
             // Look up custom render component if registered
             const toolDef = opts.engine.getTool(tc.name);
@@ -366,6 +443,7 @@ export function App(opts: DroneTuiOptions): React.JSX.Element {
                 arguments: tc.arguments,
                 status: 'running' as const,
                 scheme: s as unknown,
+                elapsedMs: 0,
                 syntaxColors: syntaxColorsRef.current,
                 codeBackground: codeBackgroundRef.current,
                 columns: columnsRef.current,
@@ -383,76 +461,41 @@ export function App(opts: DroneTuiOptions): React.JSX.Element {
               text: `→ ${tc.name}(${preview(JSON.stringify(tc.arguments), PREVIEW_MAX)})`,
               kind: 'toolCall',
             }));
-            const entry = toolProgressRef.current.get(tc.name);
+            const entry = toolProgressRef.current.get(tc.callId);
             if (entry) entry.id = id;
-            return id;
-          });
+          }
+          break;
+        }
+        case 'toolResult': {
+          applyToolResult(
+            event.callId,
+            event.name,
+            event.arguments,
+            event.content
+          );
           break;
         }
         case 'toolResultBatch': {
-          const ids = currentToolCallIds.current;
-          // Update each tool call with its result
-          for (let i = 0; i < event.results.length; i++) {
-            const result = event.results[i];
-            const id = ids[i];
-            if (id) {
-              const isError = result.content.startsWith(
-                result.name + ' failed'
+          // Fallback for consumers that only observe the batch: the per-call
+          // `toolResult` events normally commit each item as it finishes, so
+          // this only handles items still in the tail. The batch carries no
+          // call id, so match remaining tail items by tool name.
+          const consumed = new Set<string>();
+          for (const result of event.results) {
+            const match = [...toolProgressRef.current.entries()].find(
+              ([callId, entry]) =>
+                !consumed.has(callId) && entry.name === result.name && entry.id
+            );
+            if (match) {
+              consumed.add(match[0]);
+              applyToolResult(
+                match[0],
+                result.name,
+                result.arguments,
+                result.content
               );
-              const toolDef = opts.engine.getTool(result.name);
-              const customRender = toolDef?.renderComponent;
-
-              const outputLines =
-                toolProgressRef.current.get(result.name)?.lines ?? [];
-
-              // Build the live component (custom or default)
-              const component = customRender ? (
-                (customRender({
-                  name: result.name,
-                  arguments: result.arguments,
-                  result: result.content,
-                  status: isError ? ('error' as const) : ('done' as const),
-                  scheme: s as unknown,
-                  outputLines,
-                  syntaxColors: syntaxColorsRef.current,
-                  codeBackground: codeBackgroundRef.current,
-                  columns: columnsRef.current,
-                }) as React.ReactNode)
-              ) : (
-                <ToolCallProgress
-                  name={result.name}
-                  args={result.arguments}
-                  result={result.content}
-                  status={isError ? 'error' : 'done'}
-                  scheme={s}
-                />
-              );
-
-              // Build a plain-text fallback for the entry (used only if the
-              // node fails to render). Truncation is preserved for scrollback.
-              const scrollbackText = isError
-                ? result.content
-                : preview(result.content, PREVIEW_MAX);
-
-              updateFn(id, component, () => ({
-                text: isError
-                  ? `✗ ${result.name}: ${result.content}`
-                  : `← ${result.name}: ${scrollbackText}`,
-                kind: isError ? 'error' : 'toolResult',
-              }));
             }
           }
-          // Commit all tool calls in order
-          for (const id of ids) {
-            try {
-              const entry = commitFn(id);
-              appendFn(entry);
-            } catch {
-              // Item may have been already committed; skip
-            }
-          }
-          currentToolCallIds.current = [];
-          toolProgressRef.current.clear();
           break;
         }
         case 'assistantMessage': {
@@ -548,7 +591,6 @@ export function App(opts: DroneTuiOptions): React.JSX.Element {
           clearFn();
           currentReasoningId.current = null;
           currentReasoningText.current = '';
-          currentToolCallIds.current = [];
           toolProgressRef.current.clear();
           currentMessageId.current = null;
           currentMessageText.current = '';
