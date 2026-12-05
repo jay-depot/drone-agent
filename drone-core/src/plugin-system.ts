@@ -183,6 +183,10 @@ export type DronePluginRegistration = {
    * from enabled plugins are dispatched.
    */
   registerSlashCommand: (command: DroneSlashCommand) => void;
+  /** Unregister one slash command of this plugin. Returns true when removed. */
+  unregisterSlashCommand?: (command: string) => boolean;
+  /** List every registered slash command (built-in and plugin). */
+  listSlashCommands?: () => DroneSlashCommand[];
   hooks: DronePluginHooks;
   /**
    * Emit a conversation event into the engine's shared event stream — the same

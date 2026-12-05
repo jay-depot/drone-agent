@@ -13,6 +13,7 @@ import {
 } from './paths.js';
 import { extractFrontmatterField } from './frontmatter.js';
 import { postBeaconAsset } from './beacon-client.js';
+import { findLocalMacro } from './macros.js';
 import { backupAsset } from './backup.js';
 import type {
   AssetType,
@@ -47,6 +48,19 @@ export async function promoteAsset(
       filePath = path.join(getInsightsDir(fromScope), id);
     } else if (type === 'principle') {
       filePath = path.join(getPrinciplesDir(fromScope), id);
+    } else if (type === 'macro') {
+      const found = await findLocalMacro(fromScope, id);
+      if (!found) {
+        return {
+          success: false,
+          assetType: type,
+          assetId: id,
+          fromScope,
+          toScope,
+          error: `Local macro not found: ${id}`,
+        };
+      }
+      filePath = found.filePath;
     } else {
       return {
         success: false,
@@ -110,7 +124,7 @@ export async function promoteAsset(
         };
       }
       for (const insight of insights) {
-        const ok = await postBeaconAsset(
+        const result = await postBeaconAsset(
           type,
           {
             targetType: insight.targetType ?? 'project',
@@ -121,14 +135,14 @@ export async function promoteAsset(
           options.beaconHost,
           options.beaconPort
         );
-        if (!ok) {
+        if (!result.ok) {
           return {
             success: false,
             assetType: type,
             assetId: id,
             fromScope,
             toScope,
-            error: `Failed to post insight to ${toScope}`,
+            error: `Failed to post insight to ${toScope}: ${result.error}`,
           };
         }
       }
@@ -147,7 +161,7 @@ export async function promoteAsset(
         };
       }
       for (const principle of principles) {
-        const ok = await postBeaconAsset(
+        const result = await postBeaconAsset(
           type,
           {
             targetType: principle.targetType ?? 'project',
@@ -159,36 +173,38 @@ export async function promoteAsset(
           options.beaconHost,
           options.beaconPort
         );
-        if (!ok) {
+        if (!result.ok) {
           return {
             success: false,
             assetType: type,
             assetId: id,
             fromScope,
             toScope,
-            error: `Failed to post principle to ${toScope}`,
+            error: `Failed to post principle to ${toScope}: ${result.error}`,
           };
         }
       }
+    } else if (type === 'macro') {
+      payload = { id, body: content };
     }
 
-    // For persona/skill, POST to beacon
-    if (type === 'persona' || type === 'skill') {
-      const ok = await postBeaconAsset(
+    // For persona/skill/macro, POST to beacon
+    if (type === 'persona' || type === 'skill' || type === 'macro') {
+      const result = await postBeaconAsset(
         type,
         payload,
         toScope,
         options.beaconHost,
         options.beaconPort
       );
-      if (!ok) {
+      if (!result.ok) {
         return {
           success: false,
           assetType: type,
           assetId: id,
           fromScope,
           toScope,
-          error: `Failed to post ${type} to ${toScope}`,
+          error: `Failed to post ${type} to ${toScope}: ${result.error}`,
         };
       }
     }

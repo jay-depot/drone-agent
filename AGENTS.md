@@ -45,7 +45,7 @@ Key source directories within `drone-agent/`:
 | ------------------------ | ----------------------------------- |
 | `pnpm build`             | Compile all packages                |
 | `pnpm typecheck`         | Type-check all packages             |
-| `pnpm test`              | Run all tests (vitest)              |
+| `pnpm test`              | Run all tests (vitest), repo root   |
 | `pnpm test:watch`        | Watch mode                          |
 | `pnpm test:coverage`     | Run tests with coverage             |
 | `pnpm test:integration`  | Run integration tests               |
@@ -53,6 +53,8 @@ Key source directories within `drone-agent/`:
 | `pnpm clean`             | Remove all dist/ directories        |
 | `pnpm docker:build`      | Build Docker images for smoke test  |
 | `pnpm docker:smoke-test` | Run full smoke test suite in Docker |
+
+`pnpm test` runs the whole suite from the repository root. To run one package, use `pnpm --filter <package> test`. Every package with tests has a `vitest.config.ts` that imports the shared alias map, so a package-local run resolves modules the same way the root run does. See `docs/agents/testing.md`.
 
 ## Architecture Overview
 
@@ -147,6 +149,7 @@ The following subsystems have dedicated documentation in `docs/agents/`:
 - **Embedding Providers** (`docs/agents/embedding-providers.md`) — The beacon's ONNX (default) and Ollama embedding backends, the `embedding` config block, the model registry, and the index fingerprint (ADR 259)
 - **Session Import** (`docs/agents/session-import.md`) — The `/swarm-session` import command
 - **Import Conventions** (`docs/agents/import-conventions.md`) — Monorepo build/type gotchas (e.g. `.js` imports for `.tsx` siblings)
+- **Testing** (`docs/agents/testing.md`) — How to run the suite, the per-package `vitest.config.ts` rule, the shared alias map and its ordering rule, and the module-identity invariant (ADR 285)
 
 ## Working on the Project
 

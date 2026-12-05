@@ -130,6 +130,7 @@ export async function connectToBeacon(ctx: SwarmContext): Promise<boolean> {
     return false;
   }
   await reloadFromBeacon(ctx);
+  await ctx.macrosCap?.reloadMacros();
   await registerSwarmSession(ctx, ctx.interactive);
   void refreshSwarmInfo(ctx.swarmInfo, ctx.baseUrl, ctx.registration.logger);
   connectWebSocket(ctx);

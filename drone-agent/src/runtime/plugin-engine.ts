@@ -902,6 +902,19 @@ export function createDronePluginEngine({
         existing.push(command);
         slashCommands.set(plugin.metadata.id, existing);
       },
+      unregisterSlashCommand: (command: string) => {
+        const existing = slashCommands.get(plugin.metadata.id);
+        if (!existing) return false;
+        const idx = existing.findIndex(cmd => cmd.command === command);
+        if (idx === -1) return false;
+        existing.splice(idx, 1);
+        if (existing.length === 0) slashCommands.delete(plugin.metadata.id);
+        return true;
+      },
+      listSlashCommands: () => [
+        ...[...slashCommands.values()].flat(),
+        ...builtInSlashCommands,
+      ],
       hooks: {
         onPluginsLoaded: callback => hookBuckets.onPluginsLoaded.push(callback),
         onSessionStart: callback => hookBuckets.onSessionStart.push(callback),

@@ -151,7 +151,7 @@ export async function runMigrate(
     'Usage: drone-migrate <options>\n\n' +
       'Options:\n' +
       '  --list                          List all migratable assets\n' +
-      '  --type <type>                   Asset type (persona|skill|insight|principle|wiki)\n' +
+      '  --type <type>                   Asset type (persona|skill|insight|principle|wiki|macro)\n' +
       '  --id <id>                       Specific asset id to migrate\n' +
       '  --from <scope>                  Source scope (project|user|beacon|coordinator)\n' +
       '  --to <scope>                    Target scope (beacon|coordinator|project|user)\n' +
@@ -167,7 +167,8 @@ export async function runMigrate(
       '  drone-migrate --type skill --id deploy-helm --to coordinator\n' +
       '  drone-migrate --type persona --from user --to beacon\n' +
       '  drone-migrate --pull --type persona --scope coordinator --to user\n' +
-      '  drone-migrate --type wiki --id my-page --to coordinator\n'
+      '  drone-migrate --type wiki --id my-page --to coordinator\n' +
+      '  drone-migrate --type macro --id plan --to coordinator\n'
   );
   process.exitCode = 1;
 }

@@ -125,6 +125,20 @@ export interface CreateSkillRequest {
   personaId?: string | null;
 }
 
+export interface Macro {
+  id: string;
+  description: string;
+  body: string;
+  scope: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface CreateMacroRequest {
+  id: string;
+  body: string;
+}
+
 export interface CoordinatorConfigEntry {
   key: string;
   value: string;

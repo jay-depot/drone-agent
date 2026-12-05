@@ -83,8 +83,8 @@ export default function personaRoutes(app: FastifyInstance) {
         return reply.code(404).send({ error: 'Persona not found' });
       }
 
-      // Sync delete to coordinator (only local scope)
-      if (existing?.scope === 'local') {
+      // Sync delete to coordinator so a mirrored copy is removed too.
+      if (existing) {
         const client = getCoordinatorClient();
         if (client) {
           client.deletePersona(request.params.id).catch(err => {

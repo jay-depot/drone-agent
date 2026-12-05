@@ -15,6 +15,7 @@ import type {
   DronePluginRegistration,
   DroneSkillDefinition,
 } from 'drone-core';
+import type { DroneMacroDefinition, DroneMacrosCapability } from 'drone-core';
 
 /** A single buffered conversation event awaiting push to the coordinator. */
 export interface BufferedEvent {
@@ -57,6 +58,10 @@ export interface SwarmContext {
   coordinatorPersonas: Map<string, DronePersonaDefinition>;
   beaconSkills: Map<string, DroneSkillDefinition>;
   coordinatorSkills: Map<string, DroneSkillDefinition>;
+  beaconMacros: Map<string, DroneMacroDefinition>;
+  coordinatorMacros: Map<string, DroneMacroDefinition>;
+  /** The macros broker capability, when the macros plugin is enabled. */
+  macrosCap?: DroneMacrosCapability;
   eventBuffer: BufferedEvent[];
   currentCorrelationId: string | null;
   ws: WebSocket | null;
@@ -111,6 +116,8 @@ export function createSwarmContext(
     coordinatorPersonas: new Map(),
     beaconSkills: new Map(),
     coordinatorSkills: new Map(),
+    beaconMacros: new Map(),
+    coordinatorMacros: new Map(),
     eventBuffer: [],
     currentCorrelationId: null,
     ws: null,

@@ -1,4 +1,4 @@
-import type { DroneMacroDefinition, DroneMacroStep } from './types.js';
+import type { DroneMacroDefinition, DroneMacroStep } from './macro-types.js';
 
 /**
  * Regex to match positional argument placeholders in a macro line.
@@ -47,7 +47,7 @@ export function parseMacroFile(
   }
 
   const declLine = lines[declLineIndex].trim();
-  const declMatch = declLine.match(/^#!\s+\/(\S+)\s*(.*)$/);
+  const declMatch = declLine.match(/^#!\s+\/(\S+)(.*)$/);
   if (!declMatch) {
     throw new Error(
       `Invalid macro file "${filePath}": first non-empty line must be "#! /<command> [description]", got "${declLine}".`
