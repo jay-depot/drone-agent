@@ -29,6 +29,7 @@ import type {
   DroneToolDescriptor,
   DroneToolExecutionContext,
 } from 'drone-core';
+import { randomUUID } from 'node:crypto';
 import { coerceOrphanToolMessages } from '../shared/tool-message-integrity.js';
 import { buildSystemReminderMessage } from '../shared/system-reminder-envelope.js';
 import {
@@ -58,6 +59,14 @@ export type { DroneConversationEvent as ConversationEvent } from 'drone-core';
  * is cancelled via `cancelCurrentRequest()`.
  */
 export const CANCEL_SENTINEL = '__CANCELLED__';
+
+/**
+ * A tool call whose `id` is guaranteed to be set. Providers may omit the id,
+ * so the conversation service assigns one (via `randomUUID`) before executing,
+ * emitting, or persisting the call. The batch event, the per-call events, and
+ * the session all correlate on this id.
+ */
+type ResolvedToolCall = DroneToolCall & { id: string };
 
 const IDENTICAL_CALL_NUDGE =
   'You appear to be stuck in a loop, making the same tool call repeatedly. Try a different approach, use different arguments, or explain why you cannot proceed differently.';
@@ -812,11 +821,13 @@ export function createConversationService({
         // structured images. Returns the buffered results plus stuck-detector
         // info so the caller can make its own loop decisions (iteration limit,
         // stop, throw).
-        async function executeToolCalls(toolCalls: DroneToolCall[]): Promise<{
+        async function executeToolCalls(
+          toolCalls: ResolvedToolCall[]
+        ): Promise<{
           bufferedResults: Array<{
             name: string;
             content: string;
-            toolCallId: string | undefined;
+            toolCallId: string;
             images?: DroneImageContent[];
           }>;
           allErrors: boolean;
@@ -835,6 +846,7 @@ export function createConversationService({
                 (chunk: string) => {
                   emit({
                     kind: 'toolProgress',
+                    callId: toolCall.id,
                     name: toolCall.name,
                     content: chunk,
                   });
@@ -844,11 +856,20 @@ export function createConversationService({
                     shouldStopLoop = true;
                   },
                 }
-              ).then(toolResult => ({
-                name: toolCall.name,
-                toolResult,
-                toolCallId: toolCall.id,
-              }))
+              ).then(toolResult => {
+                emit({
+                  kind: 'toolResult',
+                  callId: toolCall.id,
+                  name: toolCall.name,
+                  arguments: toolCall.arguments,
+                  content: toolResult.content,
+                });
+                return {
+                  name: toolCall.name,
+                  toolResult,
+                  toolCallId: toolCall.id,
+                };
+              })
             )
           );
 
@@ -887,7 +908,7 @@ export function createConversationService({
           const bufferedResults: Array<{
             name: string;
             content: string;
-            toolCallId: string | undefined;
+            toolCallId: string;
             images?: DroneImageContent[];
           }> = [];
           for (const result of rawResults) {
@@ -1168,6 +1189,14 @@ export function createConversationService({
             toolCalls = deduped;
           }
 
+          // Guarantee a stable, non-empty id for every tool call. Providers may
+          // omit the id (e.g. Ollama), but the session, the batch event, and the
+          // TUI all correlate tool calls by this id, so it must always be set.
+          const resolvedToolCalls: ResolvedToolCall[] = toolCalls.map(tc => ({
+            ...tc,
+            id: tc.id ?? randomUUID(),
+          }));
+
           const assistantText = response.message ?? '';
           const isBrokenResponse =
             toolCalls.length === 0 && assistantText.length === 0;
@@ -1392,14 +1421,15 @@ export function createConversationService({
           // Every assistant message is its own turn.
           sessionManager.appendAssistantMessage(
             response.message ?? '',
-            toolCalls.length > 0 ? toolCalls : undefined
+            resolvedToolCalls.length > 0 ? resolvedToolCalls : undefined
           );
 
-          if (toolCalls.length > 0) {
+          if (resolvedToolCalls.length > 0) {
             // Emit the batch start so the TUI can create one TailItem per tool call.
             emit({
               kind: 'toolCallBatch',
-              toolCalls: toolCalls.map(tc => ({
+              toolCalls: resolvedToolCalls.map(tc => ({
+                callId: tc.id,
                 name: tc.name,
                 arguments: tc.arguments,
               })),
@@ -1407,7 +1437,7 @@ export function createConversationService({
 
             // Execute all tool calls through the shared pipeline.
             const { firstErrorSignature, allSameSignature, allErrors } =
-              await executeToolCalls(toolCalls);
+              await executeToolCalls(resolvedToolCalls);
 
             if (
               firstErrorSignature &&

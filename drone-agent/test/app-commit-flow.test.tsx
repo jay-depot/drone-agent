@@ -126,7 +126,9 @@ describe('App commit flow', () => {
     // Tool call + result
     fire!({
       kind: 'toolCallBatch',
-      toolCalls: [{ name: 'tool-a', arguments: { q: 'find me' } }],
+      toolCalls: [
+        { callId: 'call-1', name: 'tool-a', arguments: { q: 'find me' } },
+      ],
     });
     await tick();
     fire!({

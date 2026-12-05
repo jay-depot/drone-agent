@@ -6,14 +6,13 @@ import { Markdown } from './Markdown.js';
 
 const DIVIDER = '\n\n─────────────────────────────────────\n\n';
 
-function parseLastAction(
-  outputLines?: string[]
-): { kind: string; content: string } | null {
-  if (!outputLines || outputLines.length === 0) return null;
-  const last = outputLines[outputLines.length - 1];
-  const colonIdx = last.indexOf(':');
-  if (colonIdx === -1) return { kind: 'unknown', content: last };
-  return { kind: last.slice(0, colonIdx), content: last.slice(colonIdx + 1) };
+/** How many recent activity lines to show while the subagent runs. */
+const MAX_ACTION_LINES = 5;
+
+function parseAction(line: string): { kind: string; content: string } {
+  const colonIdx = line.indexOf(':');
+  if (colonIdx === -1) return { kind: 'unknown', content: line };
+  return { kind: line.slice(0, colonIdx), content: line.slice(colonIdx + 1) };
 }
 
 function extractResult(json: string): string {
@@ -27,39 +26,56 @@ function extractResult(json: string): string {
   }
 }
 
-function renderLastAction(
+function formatElapsed(ms: number): string {
+  const totalSeconds = Math.floor(ms / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  if (minutes === 0) return `${seconds}s`;
+  return `${minutes}m ${seconds}s`;
+}
+
+function renderAction(
   action: { kind: string; content: string },
-  scheme: DroneColorScheme
+  scheme: DroneColorScheme,
+  key: number
 ): ReactNode {
   switch (action.kind) {
     case 'reasoning':
       return (
-        <Text color={scheme.reasoning} wrap="wrap">
+        <Text key={key} color={scheme.reasoning} wrap="wrap">
           {action.content}
         </Text>
       );
     case 'tool':
       return (
-        <Text color={scheme.toolCall} wrap="wrap">
+        <Text key={key} color={scheme.toolCall} wrap="wrap">
           ⚡ {action.content}
         </Text>
       );
     case 'msg':
       return (
-        <Text color={scheme.info} wrap="wrap">
+        <Text key={key} color={scheme.info} wrap="wrap">
           {action.content}
         </Text>
       );
     case 'done':
-      return <Markdown color={scheme.info}>{action.content}</Markdown>;
+      return (
+        <Markdown key={key} color={scheme.info}>
+          {action.content}
+        </Markdown>
+      );
     case 'error':
       return (
-        <Text color={scheme.error} wrap="wrap">
+        <Text key={key} color={scheme.error} wrap="wrap">
           ✗ {action.content}
         </Text>
       );
     default:
-      return <Text wrap="wrap">{action.content}</Text>;
+      return (
+        <Text key={key} wrap="wrap">
+          {action.content}
+        </Text>
+      );
   }
 }
 
@@ -75,23 +91,31 @@ export function SubagentDispatchBlock({
       : undefined;
   const task =
     typeof state.arguments.task === 'string' ? state.arguments.task : '';
-  const lastAction = parseLastAction(state.outputLines);
+
+  const elapsed =
+    state.status === 'running' && typeof state.elapsedMs === 'number'
+      ? ` (${formatElapsed(state.elapsedMs)})`
+      : '';
 
   const indicator =
     state.status === 'running' ? '…' : state.status === 'error' ? '✗' : '✓';
   const headerColor = state.status === 'error' ? scheme.error : scheme.info;
   const header = `subagent__dispatch${persona ? ` - ${persona}` : ''}`;
 
+  const recentActions = (state.outputLines ?? [])
+    .slice(-MAX_ACTION_LINES)
+    .map(parseAction);
+
   return (
     <>
       <Text color={headerColor} wrap="wrap">
         {indicator} {header}
+        {elapsed}
       </Text>
       <Markdown color={scheme.info}>{task}</Markdown>
       <Text>{DIVIDER}</Text>
       {state.status === 'running' &&
-        lastAction &&
-        renderLastAction(lastAction, scheme)}
+        recentActions.map((action, i) => renderAction(action, scheme, i))}
       {state.status === 'done' && (
         <Markdown color={scheme.info}>
           {extractResult(state.result ?? '')}

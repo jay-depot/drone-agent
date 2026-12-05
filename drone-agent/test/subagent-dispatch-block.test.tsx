@@ -188,9 +188,50 @@ describe('SubagentDispatchBlock', () => {
     });
     const { lastFrame } = render(<SubagentDispatchBlock state={state} />);
     const frame = lastFrame();
-    // Should show the most recent (last) action
+    // Should show the most recent activity, including the last action.
     expect(frame).toContain('Found 10 TODO comments. Now analyzing...');
-    expect(frame).not.toContain('First, I will search for patterns...');
+    // Recent activity is shown as a short window, not just the last line.
+    expect(frame).toContain('First, I will search for patterns...');
+  });
+
+  it('shows a bounded window of recent actions while running', () => {
+    const state = makeState({
+      name: 'subagent__dispatch',
+      arguments: { task: 'Long run' },
+      status: 'running',
+      outputLines: Array.from({ length: 10 }, (_, i) => `msg:action ${i}`),
+    });
+    const { lastFrame } = render(<SubagentDispatchBlock state={state} />);
+    const frame = lastFrame();
+    // The last few lines are shown; the earliest are dropped.
+    expect(frame).toContain('action 9');
+    expect(frame).toContain('action 5');
+    expect(frame).not.toContain('action 0');
+  });
+
+  it('shows an elapsed-time indicator while running', () => {
+    const state = makeState({
+      name: 'subagent__dispatch',
+      arguments: { task: 'Wait for it' },
+      status: 'running',
+      elapsedMs: 65_000,
+    });
+    const { lastFrame } = render(<SubagentDispatchBlock state={state} />);
+    const frame = lastFrame();
+    expect(frame).toContain('1m 5s');
+  });
+
+  it('does not show an elapsed-time indicator when done', () => {
+    const state = makeState({
+      name: 'subagent__dispatch',
+      arguments: { task: 'Finished' },
+      status: 'done',
+      elapsedMs: 65_000,
+      result: JSON.stringify({ result: 'all done' }),
+    });
+    const { lastFrame } = render(<SubagentDispatchBlock state={state} />);
+    const frame = lastFrame();
+    expect(frame).not.toContain('1m 5s');
   });
 
   it('shows error as last action while running', () => {
