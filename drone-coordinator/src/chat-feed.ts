@@ -15,6 +15,9 @@ export const NOISE_EVENT_KINDS = new Set([
   'reasoningComplete',
   'assistantMessageComplete',
   'toolProgress',
+  // Per-call tool results are emitted alongside the batch; the feed renders
+  // results from the batch, so the singular events would duplicate them.
+  'toolResult',
 ]);
 
 export interface ChatFeedItem {

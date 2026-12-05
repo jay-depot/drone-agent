@@ -247,6 +247,8 @@ export type ToolRenderState = {
   scheme: unknown;
   /** Accumulated streaming output lines emitted via onProgress during execution. */
   outputLines?: string[];
+  /** Milliseconds elapsed since the call started, for wait indicators. */
+  elapsedMs?: number;
   /** User-configured syntax highlighting colors (from tui.syntaxHighlighting.colors). */
   syntaxColors?: Record<string, string>;
   /** User-configured code background color (from tui.syntaxHighlighting.codeBackground). */
@@ -265,10 +267,15 @@ export type DroneConversationEvent =
   | { kind: 'toolCall'; name: string; arguments: Record<string, unknown> }
   | {
       kind: 'toolCallBatch';
-      toolCalls: Array<{ name: string; arguments: Record<string, unknown> }>;
+      toolCalls: Array<{
+        callId: string;
+        name: string;
+        arguments: Record<string, unknown>;
+      }>;
     }
   | {
       kind: 'toolResult';
+      callId: string;
       name: string;
       content: string;
       arguments: Record<string, unknown>;
@@ -281,7 +288,7 @@ export type DroneConversationEvent =
         arguments: Record<string, unknown>;
       }>;
     }
-  | { kind: 'toolProgress'; name: string; content: string }
+  | { kind: 'toolProgress'; callId: string; name: string; content: string }
   | { kind: 'error'; message: string }
   | {
       kind: 'compaction';

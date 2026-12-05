@@ -1624,5 +1624,17 @@
   {
     "timestamp": "2026-12-01T01:01:47.281Z",
     "insight": "Beacon delete-push guards must not test row scope. Before ADR 286, the beacon pushed a delete to the coordinator only when the row scope was `local`, so deleting a coordinator-scoped row (macro, skill, or persona) never propagated and the next 5-minute sync restored it — `drone-migrate --pull --move --scope coordinator` silently half-worked. Create-push and update-push guards may still test scope; delete-push must propagate for any existing row. Keep the `personaId` guard in skills (owned skills are private)."
+  },
+  {
+    "timestamp": "2026-12-05T19:54:09.701Z",
+    "insight": "The TUI commits a finished tool call to the static zone on the per-call `toolResult` event (emitted as soon as each parallel call resolves), not on `toolResultBatch`. Both events are still emitted; `toolResultBatch` remains the fallback and is the one the coordinator transcript/feed render from. The per-call identity is `DroneToolCall.id`, normalized in conversation-service via randomUUID when the provider omits it. `toolCallBatch` entries now carry `callId` so the TUI can correlate at item-creation time. `drone-coordinator/src/chat-feed.ts` treats the singular `toolResult` as noise to avoid duplicate feed items."
+  },
+  {
+    "timestamp": "2026-12-05T20:21:33.231Z",
+    "insight": "`file__apply_diff` cannot apply an insertion-only hunk whose surrounding context is generic (e.g. `properties: {` + a repeated argument block). It reports \"Ambiguous insertion point (N candidates)\" and lists reworked hunks that are still ambiguous because it matches on context alone. The reliable fix: include at least one line of the code being inserted next to as a `-` line so the anchor is unique — i.e. convert the pure insertion into a replace of the neighbouring real line. Adding more trailing context does NOT disambiguate when the two candidate blocks are textually identical."
+  },
+  {
+    "timestamp": "2026-12-05T21:03:26.496Z",
+    "insight": "The ollama SDK (0.6.3) honours an AbortSignal only when the call is STREAMED: non-streaming client.chat() drops the signal entirely (post() passes no signal), while streaming wires an AbortController and exposes AbortableAsyncIterator.abort(). Consequence: any plan to make an ollama call abortable MUST stream the driver and accumulate chunks back into one response — \"thread an AbortSignal end-to-end\" alone does nothing for ollama. The openai/anthropic drivers use plain fetch() and can take a signal directly."
   }
 ]
