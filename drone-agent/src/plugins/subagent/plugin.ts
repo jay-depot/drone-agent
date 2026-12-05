@@ -109,6 +109,12 @@ export const subagentPlugin: DronePlugin = {
         inputSchema: {
           type: 'object',
           properties: {
+            title: {
+              type: 'string',
+              description:
+                'A short, one-line summary of the task for the TUI header. ' +
+                'Keep it under 60 characters. Always send this.',
+            },
             task: {
               type: 'string',
               description: 'The prompt to send to subagent',

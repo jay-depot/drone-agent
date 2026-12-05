@@ -1628,5 +1628,9 @@
   {
     "timestamp": "2026-12-05T19:54:09.701Z",
     "insight": "The TUI commits a finished tool call to the static zone on the per-call `toolResult` event (emitted as soon as each parallel call resolves), not on `toolResultBatch`. Both events are still emitted; `toolResultBatch` remains the fallback and is the one the coordinator transcript/feed render from. The per-call identity is `DroneToolCall.id`, normalized in conversation-service via randomUUID when the provider omits it. `toolCallBatch` entries now carry `callId` so the TUI can correlate at item-creation time. `drone-coordinator/src/chat-feed.ts` treats the singular `toolResult` as noise to avoid duplicate feed items."
+  },
+  {
+    "timestamp": "2026-12-05T20:21:33.231Z",
+    "insight": "`file__apply_diff` cannot apply an insertion-only hunk whose surrounding context is generic (e.g. `properties: {` + a repeated argument block). It reports \"Ambiguous insertion point (N candidates)\" and lists reworked hunks that are still ambiguous because it matches on context alone. The reliable fix: include at least one line of the code being inserted next to as a `-` line so the anchor is unique — i.e. convert the pure insertion into a replace of the neighbouring real line. Adding more trailing context does NOT disambiguate when the two candidate blocks are textually identical."
   }
 ]

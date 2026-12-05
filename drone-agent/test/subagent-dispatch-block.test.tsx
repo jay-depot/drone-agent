@@ -4,7 +4,10 @@
 
 import { describe, expect, it } from 'vitest';
 import { render } from 'ink-testing-library';
-import { SubagentDispatchBlock } from '../src/tui/components/SubagentDispatchBlock.js';
+import {
+  SubagentDispatchBlock,
+  deriveHeaderTitle,
+} from '../src/tui/components/SubagentDispatchBlock.js';
 import { DEFAULT_GRAYSCALE_SCHEME } from '../src/tui/theme.js';
 import type { ToolRenderState } from 'drone-core';
 
@@ -35,7 +38,6 @@ describe('SubagentDispatchBlock', () => {
     expect(frame).toContain('…');
     expect(frame).toContain('subagent__dispatch - explore');
     expect(frame).toContain('Search the codebase for TODO comments');
-    expect(frame).toContain('─────────────────────────────────────');
   });
 
   it('shows running state with task and no persona', () => {
@@ -248,5 +250,81 @@ describe('SubagentDispatchBlock', () => {
     const frame = lastFrame();
     expect(frame).toContain('✗');
     expect(frame).toContain('LLM API quota exceeded');
+  });
+
+  it('shows the title argument instead of the task while running', () => {
+    const state = makeState({
+      arguments: {
+        title: 'Find TODOs',
+        task: 'Search the codebase for TODO comments',
+      },
+      status: 'running',
+    });
+    const { lastFrame } = render(<SubagentDispatchBlock state={state} />);
+    const frame = lastFrame();
+    expect(frame).toContain('· Find TODOs');
+    expect(frame).not.toContain('Search the codebase');
+  });
+
+  it('falls back to the first task line when no title is given', () => {
+    const state = makeState({
+      arguments: {
+        task: 'Short first line\nanother line that the block must not show',
+      },
+      status: 'running',
+    });
+    const { lastFrame } = render(<SubagentDispatchBlock state={state} />);
+    const frame = lastFrame();
+    expect(frame).toContain('Short first line');
+    expect(frame).not.toContain('another line');
+  });
+
+  it('shows the rule only in the terminal states', () => {
+    const running = makeState({
+      arguments: { task: 'Do it' },
+      status: 'running',
+    });
+    const runningFrame = render(
+      <SubagentDispatchBlock state={running} />
+    ).lastFrame();
+    expect(runningFrame).not.toContain('─────');
+
+    const done = makeState({
+      arguments: { task: 'Do it' },
+      status: 'done',
+      result: JSON.stringify({ result: 'done' }),
+    });
+    const doneFrame = render(
+      <SubagentDispatchBlock state={done} />
+    ).lastFrame();
+    expect(doneFrame).toContain('─────');
+  });
+});
+
+describe('deriveHeaderTitle', () => {
+  it('prefers the title argument', () => {
+    expect(deriveHeaderTitle({ title: 'Find TODOs', task: 'x' })).toBe(
+      'Find TODOs'
+    );
+  });
+
+  it('falls back to the first task line', () => {
+    expect(deriveHeaderTitle({ task: 'line one\nline two' })).toBe('line one');
+  });
+
+  it('uses the task when the title is empty', () => {
+    expect(deriveHeaderTitle({ title: '  ', task: 'line one' })).toBe(
+      'line one'
+    );
+  });
+
+  it('caps the title at 80 characters', () => {
+    expect(deriveHeaderTitle({ title: 'a'.repeat(80) + 'ZZZ' })).toBe(
+      'a'.repeat(80) + '…'
+    );
+  });
+
+  it('returns an empty string when no title or task is given', () => {
+    expect(deriveHeaderTitle({})).toBe('');
   });
 });

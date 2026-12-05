@@ -3,11 +3,15 @@ import type { ReactNode } from 'react';
 import type { DroneColorScheme } from '../theme.js';
 import type { ToolRenderState } from 'drone-core';
 import { Markdown } from './Markdown.js';
+import { preview } from '../shared/format.js';
 
 const DIVIDER = '\n\n─────────────────────────────────────\n\n';
 
 /** How many recent activity lines to show while the subagent runs. */
 const MAX_ACTION_LINES = 5;
+
+/** Maximum characters shown in the block header title. */
+const HEADER_MAX = 80;
 
 function parseAction(line: string): { kind: string; content: string } {
   const colonIdx = line.indexOf(':');
@@ -32,6 +36,20 @@ function formatElapsed(ms: number): string {
   const seconds = totalSeconds % 60;
   if (minutes === 0) return `${seconds}s`;
   return `${minutes}m ${seconds}s`;
+}
+
+/**
+ * Pick the header text: the `title` argument if the model sent one, else the
+ * first line of the `task`, capped to one short header line.
+ */
+export function deriveHeaderTitle(args: Record<string, unknown>): string {
+  const raw =
+    typeof args.title === 'string' && args.title.trim()
+      ? args.title
+      : typeof args.task === 'string'
+        ? args.task.split('\n')[0]
+        : '';
+  return preview(raw, HEADER_MAX);
 }
 
 function renderAction(
@@ -89,8 +107,7 @@ export function SubagentDispatchBlock({
     typeof state.arguments.persona === 'string'
       ? state.arguments.persona
       : undefined;
-  const task =
-    typeof state.arguments.task === 'string' ? state.arguments.task : '';
+  const title = deriveHeaderTitle(state.arguments);
 
   const elapsed =
     state.status === 'running' && typeof state.elapsedMs === 'number'
@@ -100,7 +117,9 @@ export function SubagentDispatchBlock({
   const indicator =
     state.status === 'running' ? '…' : state.status === 'error' ? '✗' : '✓';
   const headerColor = state.status === 'error' ? scheme.error : scheme.info;
-  const header = `subagent__dispatch${persona ? ` - ${persona}` : ''}`;
+  const header = `subagent__dispatch${persona ? ` - ${persona}` : ''}${
+    title ? ` · ${title}` : ''
+  }`;
 
   const recentActions = (state.outputLines ?? [])
     .slice(-MAX_ACTION_LINES)
@@ -112,8 +131,7 @@ export function SubagentDispatchBlock({
         {indicator} {header}
         {elapsed}
       </Text>
-      <Markdown color={scheme.info}>{task}</Markdown>
-      <Text>{DIVIDER}</Text>
+      {state.status !== 'running' && <Text>{DIVIDER}</Text>}
       {state.status === 'running' &&
         recentActions.map((action, i) => renderAction(action, scheme, i))}
       {state.status === 'done' && (

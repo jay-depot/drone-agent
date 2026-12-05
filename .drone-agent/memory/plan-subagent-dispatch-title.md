@@ -8,7 +8,7 @@ tags:
   - renderComponent
   - pending
 created: 2026-12-05T20:15:10.561Z
-updated: 2026-12-05T20:15:10.561Z
+updated: 2026-12-05T20:21:36.242Z
 ---
 
 # Plan: subagent__dispatch title header in the TUI
@@ -319,3 +319,15 @@ All checks must pass.
 - **The scrollback text fallback is unchanged.** `app.tsx` builds the scrollback text with `preview(JSON.stringify(tc.arguments))`. This text now includes the `title`. This text is a fallback only, because the live component node goes to the scrollback. Leave it.
 - **Out of scope.** `swarm_spawn`, and any spawn display in the beacon, the coordinator, or the gateway. The roadmap Workstream 4 item 3 work. The `task` that the child receives.
 - **Current branch.** `fix/tui-tool-call-feedback`. The working tree is clean. This plan is adjacent to roadmap Workstream 4 item 3.
+
+## 8. Execution summary (completed 2026-12-05)
+
+All steps executed as written on branch `fix/tui-tool-call-feedback`.
+
+- **Step 1** — `drone-agent/src/plugins/subagent/plugin.ts`: added the optional `title` property at the top of the `dispatch` tool `properties` (description: "A short, one-line summary of the task for the TUI header. Keep it under 60 characters. Always send this."). `required` stays `['task']`.
+- **Step 2** — `drone-agent/src/tui/components/SubagentDispatchBlock.tsx`: imported `preview` from `../shared/format.js`; added `HEADER_MAX = 80`; added and exported the pure helper `deriveHeaderTitle(args)`; removed the `task` constant; header is now `subagent__dispatch[ - <persona>][ · <title>]`; removed the `<Markdown>{task}</Markdown>` line; the rule renders only when `state.status !== 'running'`.
+- **Step 3** — `drone-agent/test/subagent-dispatch-block.test.tsx`: removed the rule assertion from the "running state with task and persona" test; added render tests for the explicit title, the first-line fallback, and the rule position; added five pure tests for `deriveHeaderTitle`. File now has 22 tests, all pass.
+- **Step 4** — new `docs/adr/289-subagent-dispatch-title-header.md` (corrects ADR 080, section "SubagentDispatchBlock Component"); added the 289 row to `docs/adr/index.md`, directly above the 288 row.
+- **Step 5** — all validation criteria pass: LSP clean (no errors/warnings); `pnpm run lint` clean (no reformat needed); `pnpm -r run build` clean; `pnpm run test` 4886 passed / 19 skipped (375 files); the target test file 22/22. Behavioral checks: rule shown only in done/error, title shown when present, first-line fallback when absent, 80-char cap, task block absent in all states, `required: ['task']` unchanged, and the child still receives the full `task` (`task: input.task` at plugin.ts:215, written to the child's stdin).
+
+Assumption that turned out wrong: the first insertion-only `apply_diff` hunk for Step 1 was rejected as ambiguous (two identical `properties: {` preambles in `plugin.ts`). Fixed by anchoring on the existing `task` property with a `-`/`+` replace. Logged as a project and persona insight.
