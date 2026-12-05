@@ -1560,5 +1560,57 @@
   {
     "timestamp": "2026-11-26T21:09:53.690Z",
     "insight": "A markdown table that is badly mis-formatted can hide a latent defect: prettier BAILS on the broken table and leaves bare `|` characters inside inline code spans alone. Once the table is repaired into valid form, prettier's table writer activates, splits cells on the first unescaped `|`, and MANGLES those code-span pipes. So `docs/adr/index.md` was prettier-stable before the repair (accidentally) and prettier-UNSTABLE after it. The fix is to escape in-cell pipes as `\\|` (the file's own existing convention for 3 rows) before formatting. Rule: after repairing a bulk-generated markdown table, run prettier and re-verify integrity — and when a cell contains a literal `|` (including inside code spans), escape it. This also fixes GFM rendering: an unescaped pipe splits the row into extra columns."
+  },
+  {
+    "timestamp": "2026-11-29T20:48:47.397Z",
+    "insight": "The macros plugin registers one slash command per macro at register() time, and the engine's slash-command registry is append-only (no unregister anywhere in the repo). So /macro reload re-reads the .macro files but cannot register a newly added macro — a .macro file added after startup is not invokable. Any feature that adds macros at runtime (swarm-synced macros, dynamic reload) must first add register+unregister to DronePluginRegistration. Also: the per-plugin duplicate check means a macro CAN shadow a built-in (plugin commands resolve before built-ins), so a reserved-name guard is required."
+  },
+  {
+    "timestamp": "2026-11-29T20:48:47.409Z",
+    "insight": "The MacrosCapability offered by the macros plugin ({getMacros, reloadMacros}) has zero consumers in the repo — a producer with no reader. It is the kind of \"capability that nothing reads\" the project principles warn about. If swarm-shared macros are not built, consider deleting it or wiring it; a documented capability that nothing consumes reads as fact but is dead."
+  },
+  {
+    "timestamp": "2026-11-29T21:49:16.944Z",
+    "insight": "Adding a capability method that a plugin requests (e.g. swarm's `client.fetchMacros()` in triggerCoordinatorSync) breaks every test mock of that capability even though the plan lists none of them. Two fake coordinator-client mocks had to gain `fetchMacros`/`hooks` (drone-beacon/test/secret-distribution.test.ts, drone-agent/test/reference-expansion-integration.test.ts) or unrelated suites regressed. When adding a method to a shared interface, grep the test tree for the interface/mock, not just src implementers — the plan's file list will not name them."
+  },
+  {
+    "timestamp": "2026-11-29T21:49:16.949Z",
+    "insight": "Moving a module out of a package (macros/parser.ts -> drone-core) leaves the connected TypeScript LSP holding a stale program: it kept reporting \"File './parser.js' is not listed within the file list of tsconfig.json\" for loader.ts even though on-disk line 6 was `import { parseMacroFile } from 'drone-core'`, the old file was deleted, and grep found zero './parser' references. tsc -b and pnpm typecheck both passed throughout. The LSP never received a didChange because the tools write to disk, not through the LSP client. Fix: `rm <pkg>/tsconfig.tsbuildinfo && touch` the affected files; the diagnostic cleared immediately. Compiler is truth; LSP is convenience — do not chase a diagnostic the compiler contradicts."
+  },
+  {
+    "timestamp": "2026-11-29T22:08:33.577Z",
+    "insight": "A plan-execution session that includes a documentation phase (writing the ADR + the wiki decision stub/concept page) leaves the memory-wiki ingest only HALF done: the checkpoint in the vault's meta.json stays at the prior commit (deliberately, to avoid committing mid-branch), and no module-page coverage is written (the doc phase only owns the decision + concept page). A later reflect pass must reconcile by (a) verifying the checkpoint delta is exactly the feature commit, (b) adding the module-page rows for every touched package, and (c) advancing meta.json last_commit + the log.md entry header. The vault log's own entry text (\"no commit — parallel phases on the same branch\") is the tell that bookkeeping is outstanding."
+  },
+  {
+    "timestamp": "2026-11-29T22:58:46.719Z",
+    "insight": "The root `vitest.config.ts` carried alias entries for `drone-swarm-common/wiki-storage`, `/tls`, and `/spawner` that NEVER matched: vitest/vite resolves an alias by prefix and uses the FIRST match, and the base `drone-swarm-common` entry was listed first, so it swallowed every subpath. Verified 2026-11-29: `await import('drone-swarm-common/wiki-storage')` throws ERR_MODULE_NOT_FOUND under the root config even though the alias is declared. This is a \"gate that covers nothing\": the config reads as if subpath imports resolve, but they do not. Fix: list SUBPATH entries BEFORE their base-package entry. With subpaths-first, base and subpath share one module instance. ADR 189 documented the symptom for route tests (they were switched to the base import); the dead aliases stayed in the config for months. Anyone touching these aliases must preserve subpath-before-base order."
+  },
+  {
+    "timestamp": "2026-11-29T22:58:46.722Z",
+    "insight": "Package `test` scripts are inconsistent and this hides whether a package's tests even run package-locally: 6 packages (`drone-core`, `drone-swarm-common`, `drone-beacon`, `drone-coordinator`, `drone-gateway`, `drone-agent`) have `\"test\": \"vitest run\"`; `drone-coordinator-ui` has `NODE_ENV=test vitest run`; `drone-swarm`, `mcp-swarm`, `drone-swarm-project` have echo no-op stubs that exit 0 with a message; `drone-common` has NO `test` script and no vitest devDep. Consequence: `pnpm --filter <pkg> test` silently does nothing for 3 packages and errors for 1. Also, `pnpm -r run test` aborts at the first failing package (hit the pre-existing flaky `drone-coordinator-ui` suite). The reliable fast-suite entrypoint is the root `pnpm test`. Any plan or doc that says \"run pnpm -r run test\" is wrong."
+  },
+  {
+    "timestamp": "2026-11-29T23:10:09.187Z",
+    "insight": "Two plan-authorship traps in the vitest-config plan (plan-unify-vitest-package-local-configs), both caught only by `tsc`, not by the LSP — the LSP reported clean the whole time. (1) vitest 5's `vitest/config` does NOT export a type named `UserConfig`. It re-exports vite's config type under the alias `ViteUserConfig` (`export { ..., UserConfig as ViteUserConfig, ... } from 'vite'`). A plan/code sample that writes `import { defineConfig, type UserConfig } from 'vitest/config'` fails typecheck with TS2305. Use `ViteUserConfig`. (2) A TypeScript module specifier that contains a query string (e.g. `import('../src/foo.js?second-instance')`) is a literal string to TS and fails to resolve → TS2307, even though vitest resolves it fine at runtime. To force a distinct module instance in a test AND keep tsc happy, bind the specifier to a `const` first (`const spec = '../src/foo.js?second-instance'; await import(spec)`) so TS types the dynamic import as `any`. General lesson: for new files, run `tsc -p <project>` — the compiler is the gate; the LSP is a convenience that can stay silent on these."
+  },
+  {
+    "timestamp": "2026-11-29T23:10:09.190Z",
+    "insight": "In drone-swarm-common, module-global mutable state is duplicated across at least three modules and all are latent instances of the same \"two module instances diverge\" class that caused the knowledge-base/ test pollution: `wiki-storage.ts` (kbDir — fixed 2026-11-29 by moving the value onto globalThis under Symbol.for('drone-swarm-common.knowledgeBaseDir')), `spawner.ts` (spawnerConfig, spawnDb), and `tls.ts` (logger). ADR 285 (docs/adr/285-unified-vitest-workspace-aliases.md) fixes the alias/instance split for tests, and the globalThis store is the general remedy when two module instances must still agree. The spawner and tls globals are NOT yet treated — they are follow-ups. Any test that sets one of these via a relative import while a route reads it via a bare import will silently diverge the same way."
+  },
+  {
+    "timestamp": "2026-12-01T00:07:07.019Z",
+    "insight": "When a feature adds a new member to a shared enumeration (e.g. `AssetType` in `drone-agent/src/runtime/migration/types.ts`), do not trust that the enumeration's consumers stay in sync. The migration CLI enumerates asset types in at least six places (`types.ts` union, `getBeaconEndpoint` switch, `promote.ts`/`demote.ts` if-else chains, `listing.ts` listers, `public-api.ts` local loop + beacon list + batch switch, `migrate.ts` help text). ADR 284 shipped macro CRUD on the beacon and coordinator but missed every one of these, so `drone-migrate --type macro` silently fell through to \"Unsupported asset type\". Grep every switch/union/if-chain on the enum when a new member lands, not just the type declaration. Same class as the \"capability that nothing reads\" principle, but for enumerations: a type union that one consumer lacks is a capability that half-exists."
+  },
+  {
+    "timestamp": "2026-12-01T00:07:07.026Z",
+    "insight": "Pull-direction tooling has a latent scope bug that the push direction hides. `drone-migrate --pull --move --scope coordinator` writes the local copy, then calls beacon `DELETE /macros/:id`, which deletes only the beacon mirror and reports 200 — because every beacon push-delete guard tests `scope === 'local'`. The coordinator copy survives and the next 5-minute sync re-upserts it, so `--move` silently half-works for every coordinator-scoped asset (macros, skills, personas). Pre-existing and uniform across asset types. Any `--move`/`--pull` feature plan must ask \"does the delete actually propagate to the authoritative store?\" before claiming success; the swarm's mirror-of-a-mirror topology makes delete propagation a separate decision from create propagation."
+  },
+  {
+    "timestamp": "2026-12-01T01:01:47.270Z",
+    "insight": "The migration CLI's macro id must come from the parsed body command, not the file name: the macros loader keys by `definition.command` and ignores the filename, and the server `buildMacroRow` requires `id === command`. Deriving id from the filename breaks promotion for any file whose name differs from its command. `scanLocalMacros` (drone-agent/src/runtime/migration/macros.ts) is the single home of this rule; demote writes `<id>.macro`."
+  },
+  {
+    "timestamp": "2026-12-01T01:01:47.281Z",
+    "insight": "Beacon delete-push guards must not test row scope. Before ADR 286, the beacon pushed a delete to the coordinator only when the row scope was `local`, so deleting a coordinator-scoped row (macro, skill, or persona) never propagated and the next 5-minute sync restored it — `drone-migrate --pull --move --scope coordinator` silently half-worked. Create-push and update-push guards may still test scope; delete-push must propagate for any existing row. Keep the `personaId` guard in skills (owned skills are private)."
   }
 ]

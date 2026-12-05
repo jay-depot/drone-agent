@@ -108,6 +108,21 @@ async function createPrincipleFile(
   return filePath;
 }
 
+async function createMacroFile(
+  baseDir: string,
+  id: string,
+  description?: string,
+  command?: string
+): Promise<string> {
+  const macrosDir = path.join(baseDir, '.drone-agent', 'macros');
+  await mkdir(macrosDir, { recursive: true });
+  const cmd = command ?? id;
+  const content = `#! /${cmd} ${description ?? `Macro ${id}`}\n/help\n`;
+  const filePath = path.join(macrosDir, `${id}.macro`);
+  await writeFile(filePath, content, 'utf-8');
+  return filePath;
+}
+
 // ── Mock fetch ─────────────────────────────────────────────────────────
 
 const mockServerData = new Map<string, Record<string, unknown>[]>();
@@ -156,6 +171,12 @@ function setupMockFetch() {
       if (method === 'POST' && pathParts.length === 1) {
         const type = pathParts[0];
         const body = options?.body ? JSON.parse(options.body as string) : {};
+        if (type === 'macros' && body.id === 'exit') {
+          return new Response(
+            JSON.stringify({ error: 'Macro id "exit" is reserved' }),
+            { status: 400 }
+          );
+        }
         if (!mockServerData.has(type)) {
           mockServerData.set(type, []);
         }
@@ -693,6 +714,178 @@ describe('Migration Service', () => {
 
     const addr = resolveBeaconAddress(config);
     expect(addr).toBeNull();
+  });
+
+  // ── Macros ─────────────────────────────────────────────────────────
+
+  it('should list a local project macro with the command as its id', async () => {
+    await createMacroFile(projectDir, 'deploy', 'Deploy things');
+
+    const assets = await listAllAssets('localhost', 9999);
+
+    const macros = assets.filter(a => a.type === 'macro');
+    expect(macros).toHaveLength(1);
+    expect(macros[0].id).toBe('deploy');
+    expect(macros[0].name).toBe('/deploy');
+  });
+
+  it('should list a local user macro', async () => {
+    await createMacroFile(userDir, 'shipit', 'Ship it');
+
+    const assets = await listAllAssets('localhost', 9999);
+
+    const macros = assets.filter(a => a.type === 'macro');
+    expect(macros).toHaveLength(1);
+    expect(macros[0].id).toBe('shipit');
+    expect(macros[0].scope).toBe('user');
+  });
+
+  it('should promote a macro from project to beacon with a body payload', async () => {
+    await createMacroFile(projectDir, 'deploy', 'Deploy things');
+
+    const result = await migrateAsset({
+      type: 'macro',
+      id: 'deploy',
+      from: 'project',
+      to: 'beacon',
+      beaconHost: 'localhost',
+      beaconPort: 9999,
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.assetType).toBe('macro');
+    expect(result.toScope).toBe('beacon');
+
+    const stored = (mockServerData.get('macros') ?? []).find(
+      m => m.id === 'deploy'
+    );
+    expect(stored).toBeDefined();
+    expect(String(stored!.body)).toContain('#! /deploy');
+  });
+
+  it('should promote a macro from user to beacon', async () => {
+    await createMacroFile(userDir, 'shipit', 'Ship it');
+
+    const result = await migrateAsset({
+      type: 'macro',
+      id: 'shipit',
+      from: 'user',
+      to: 'beacon',
+      beaconHost: 'localhost',
+      beaconPort: 9999,
+    });
+
+    expect(result.success).toBe(true);
+    const stored = mockServerData.get('macros') ?? [];
+    expect(stored.some(m => m.id === 'shipit')).toBe(true);
+  });
+
+  it('should promote a macro to coordinator scope', async () => {
+    await createMacroFile(projectDir, 'deploy', 'Deploy things');
+
+    const result = await migrateAsset({
+      type: 'macro',
+      id: 'deploy',
+      from: 'project',
+      to: 'coordinator',
+      beaconHost: 'localhost',
+      beaconPort: 9999,
+    });
+
+    expect(result.success).toBe(true);
+    expect(result.toScope).toBe('coordinator');
+  });
+
+  it('should pull a macro from beacon to project without frontmatter', async () => {
+    mockServerData.set('macros', [
+      {
+        id: 'remote',
+        description: 'Remote macro',
+        body: '#! /remote Remote\n/help\n',
+        scope: 'beacon',
+      },
+    ]);
+
+    const result = await migrateAsset({
+      type: 'macro',
+      id: 'remote',
+      pull: true,
+      scope: 'beacon',
+      to: 'project',
+      beaconHost: 'localhost',
+      beaconPort: 9999,
+    });
+
+    expect(result.success).toBe(true);
+    const filePath = path.join(
+      projectDir,
+      '.drone-agent',
+      'macros',
+      'remote.macro'
+    );
+    const content = await readFile(filePath, 'utf-8');
+    expect(content).toContain('#! /remote');
+    expect(content.startsWith('---')).toBe(false);
+  });
+
+  it('should batch promote two macros from project to beacon', async () => {
+    await createMacroFile(projectDir, 'deploy', 'Deploy things');
+    await createMacroFile(projectDir, 'shipit', 'Ship it');
+
+    const results = await batchMigrate({
+      type: 'macro',
+      from: 'project',
+      to: 'beacon',
+      beaconHost: 'localhost',
+      beaconPort: 9999,
+    });
+
+    expect(results).toHaveLength(2);
+    expect(results.every(r => r.success)).toBe(true);
+    const stored = mockServerData.get('macros') ?? [];
+    expect(stored.some(m => m.id === 'deploy')).toBe(true);
+    expect(stored.some(m => m.id === 'shipit')).toBe(true);
+  });
+
+  it('should return error when the local macro is absent', async () => {
+    const result = await migrateAsset({
+      type: 'macro',
+      id: 'missing',
+      from: 'project',
+      to: 'beacon',
+      beaconHost: 'localhost',
+      beaconPort: 9999,
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('not found');
+  });
+
+  it('should surface the server message when macro promotion is rejected', async () => {
+    await createMacroFile(projectDir, 'exit', 'Reserved name');
+
+    const result = await migrateAsset({
+      type: 'macro',
+      id: 'exit',
+      from: 'project',
+      to: 'beacon',
+      beaconHost: 'localhost',
+      beaconPort: 9999,
+    });
+
+    expect(result.success).toBe(false);
+    expect(result.error).toContain('reserved');
+  });
+
+  it('should derive the macro id from the body, not the file name', async () => {
+    await createMacroFile(projectDir, 'deploy', 'Ship the build', 'ship');
+
+    const assets = await listAllAssets('localhost', 9999);
+
+    const macros = assets.filter(a => a.type === 'macro');
+    expect(macros).toHaveLength(1);
+    expect(macros[0].id).toBe('ship');
+    expect(macros.some(m => m.id === 'deploy')).toBe(false);
   });
 });
 

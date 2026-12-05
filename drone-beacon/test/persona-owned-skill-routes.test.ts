@@ -4,6 +4,10 @@ import { buildTestApp } from './app-helper.js';
 import type { FastifyInstance } from 'fastify';
 import { setCoordinatorClient } from '../src/routes/context.js';
 import type { CoordinatorClient } from '../src/coordinator-client.js';
+import {
+  upsertPersonaFromCoordinator,
+  upsertSkillFromCoordinator,
+} from '../src/db/index.js';
 
 vi.mock('../src/ws-server.js', () => ({
   isLocalConnection: vi.fn().mockReturnValue(true),
@@ -174,5 +178,70 @@ describe('Beacon persona-owned skill routes', () => {
     expect(global.statusCode).toBe(200);
     expect(JSON.parse(global.body).personaId).toBeNull();
     expect(JSON.parse(global.body).name).toBe('Deploy');
+  });
+
+  it('propagates a coordinator-scoped global skill delete to the coordinator', async () => {
+    const deleteSkill = vi.fn().mockResolvedValue(undefined);
+    setCoordinatorClient(
+      makeFakeClient({ deleteSkill } as unknown as CoordinatorClient)
+    );
+
+    upsertSkillFromCoordinator({
+      key: 'deploy',
+      id: 'deploy',
+      name: 'Deploy',
+      description: 'Deploy things',
+      trigger: 'deploy',
+      body: '# Deploy',
+      scope: 'coordinator',
+      personaId: null,
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    const del = await app.inject({ method: 'DELETE', url: '/skills/deploy' });
+    expect(del.statusCode).toBe(200);
+    expect(deleteSkill).toHaveBeenCalledWith('deploy');
+  });
+
+  it('does NOT propagate an owned skill delete to the coordinator', async () => {
+    const deleteSkill = vi.fn().mockResolvedValue(undefined);
+    setCoordinatorClient(
+      makeFakeClient({ deleteSkill } as unknown as CoordinatorClient)
+    );
+    await app.inject({ method: 'POST', url: '/personas', payload: PERSONA });
+    await app.inject({
+      method: 'POST',
+      url: '/personas/alice/skills',
+      payload: SKILL,
+    });
+
+    const del = await app.inject({
+      method: 'DELETE',
+      url: '/personas/alice/skills/deploy',
+    });
+    expect(del.statusCode).toBe(200);
+    expect(deleteSkill).not.toHaveBeenCalled();
+  });
+
+  it('propagates a coordinator-scoped persona delete to the coordinator', async () => {
+    const deletePersona = vi.fn().mockResolvedValue(undefined);
+    setCoordinatorClient(
+      makeFakeClient({ deletePersona } as unknown as CoordinatorClient)
+    );
+
+    upsertPersonaFromCoordinator({
+      id: 'alice',
+      name: 'Alice',
+      description: 'A persona',
+      systemPrompt: '# Alice',
+      scope: 'coordinator',
+      createdAt: 1,
+      updatedAt: 1,
+    });
+
+    const del = await app.inject({ method: 'DELETE', url: '/personas/alice' });
+    expect(del.statusCode).toBe(200);
+    expect(deletePersona).toHaveBeenCalledWith('alice');
   });
 });

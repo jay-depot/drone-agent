@@ -2,8 +2,10 @@
 export type {
   Persona,
   Skill,
+  Macro,
   CreatePersonaRequest,
   CreateSkillRequest,
+  CreateMacroRequest,
 } from 'drone-core';
 
 // === Coordinator-specific types ===

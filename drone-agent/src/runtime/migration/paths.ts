@@ -54,6 +54,18 @@ export function getInsightsDir(scope: 'project' | 'user'): string {
   return path.join(getLocalBaseDir(scope), CONFIG_DIR, INSIGHTS_DIR);
 }
 
+const MACRO_DIR = 'macros';
 export function getPrinciplesDir(scope: 'project' | 'user'): string {
   return path.join(getLocalBaseDir(scope), CONFIG_DIR, PRINCIPLES_DIR);
+}
+
+export function getMacroDir(scope: 'project' | 'user'): string {
+  return path.join(getLocalBaseDir(scope), CONFIG_DIR, MACRO_DIR);
+}
+
+export function getMacroFilePath(
+  scope: 'project' | 'user',
+  id: string
+): string {
+  return path.join(getMacroDir(scope), `${id}.macro`);
 }

@@ -156,8 +156,20 @@ export type {
   Skill,
   CreatePersonaRequest,
   CreateSkillRequest,
+  Macro,
+  CreateMacroRequest,
 } from './domain-types.js';
 export { skillStorageKey } from './skill-key.js';
+
+// ── Macro types ─────────────────────────────────────────────────────
+
+export type { DroneMacroStep, DroneMacroDefinition } from './macro-types.js';
+export {
+  RESERVED_MACRO_COMMANDS,
+  macroCommandName,
+  macroId,
+} from './macro-types.js';
+export { parseMacroFile, substituteMacroArgs } from './macro-parser.js';
 
 // ── LSP types ───────────────────────────────────────────────────────
 
@@ -197,6 +209,7 @@ export type {
   DronePersonaWriter,
   DroneSkillWriter,
   DroneOwnedSkillWriter,
+  DroneMacroProvider,
   DroneLlmProvider,
   DroneChatRequest,
   DroneLlmProviderRegistration,
@@ -248,6 +261,7 @@ export type {
   DroneSwarmCapability,
   DroneSessionImportCapability,
   DroneCheckpointCapability,
+  DroneMacrosCapability,
 } from './capabilities.js';
 
 // ── Embedding model registry ─────────────────────────────────────────

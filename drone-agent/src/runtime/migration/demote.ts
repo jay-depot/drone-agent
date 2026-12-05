@@ -10,8 +10,10 @@ import {
   getPersonaSkillFilePath,
   getInsightsDir,
   getPrinciplesDir,
+  getMacroFilePath,
 } from './paths.js';
 import { fetchBeaconAsset, deleteBeaconAsset } from './beacon-client.js';
+import { warnOnMacroCollision } from './macros.js';
 import type {
   AssetType,
   LocalScope,
@@ -75,6 +77,9 @@ export async function demoteAsset(
     } else if (type === 'principle') {
       filePath = path.join(getPrinciplesDir(toScope), `${id}.json`);
       content = JSON.stringify(data, null, 2);
+    } else if (type === 'macro') {
+      filePath = getMacroFilePath(toScope, id);
+      content = String(data.body ?? '');
     } else {
       return {
         success: false,
@@ -98,23 +103,27 @@ export async function demoteAsset(
     await mkdir(dir, { recursive: true });
     await writeFile(filePath, content, 'utf-8');
 
+    if (type === 'macro') {
+      await warnOnMacroCollision(toScope, id, filePath);
+    }
+
     // Move: delete from server
     if (options.move) {
-      const ok = await deleteBeaconAsset(
+      const result = await deleteBeaconAsset(
         type,
         id,
         fromScope,
         options.beaconHost,
         options.beaconPort
       );
-      if (!ok) {
+      if (!result.ok) {
         return {
           success: false,
           assetType: type,
           assetId: id,
           fromScope,
           toScope,
-          error: `Failed to delete from ${fromScope}`,
+          error: `Failed to delete from ${fromScope}: ${result.error}`,
         };
       }
     }
