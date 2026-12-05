@@ -106,16 +106,20 @@ The design is close to the skills system. This is correct.
 - The `roadmap` memory, Workstream 6.
 - `plan-cron-plugin` — the playbooks drive the tools this plugin adds.
 - `plan-seed-memory-ingest-install-tool` — the memory-ingest playbook drives that tool.
+
 ---
+
 key: plan-seed-bootstrap-kb-and-playbooks
 tags:
-  - plan-seed
-  - beta
-  - bootstrap
-  - knowledge-base
-  - playbooks
-created: 2026-12-05T19:06:04.339Z
-updated: 2026-12-05T19:06:04.339Z
+
+- plan-seed
+- beta
+- bootstrap
+- knowledge-base
+- playbooks
+  created: 2026-12-05T19:06:04.339Z
+  updated: 2026-12-05T19:06:04.339Z
+
 ---
 
 # Plan Seed: Bootstrap Knowledge Base and Playbooks

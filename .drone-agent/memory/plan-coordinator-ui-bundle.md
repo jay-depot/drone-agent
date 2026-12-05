@@ -43,7 +43,10 @@ function resolveUiDistPath(): string {
   if (existsSync(bundledPath)) {
     return bundledPath;
   }
-  const monorepoPath = path.resolve(__dirname, '../../drone-coordinator-ui/dist');
+  const monorepoPath = path.resolve(
+    __dirname,
+    '../../drone-coordinator-ui/dist'
+  );
   // keep the existing branches below this point
 }
 ```
@@ -111,15 +114,16 @@ Open `docker/drone-coordinator.Dockerfile`. The runtime stage copies a dangling 
 
 - The build order matters. The UI package must build before the coordinator copies its output. The root `pnpm -r build` is topological. Confirm this.
 - The `dist/ui` copy must survive `tsc -b`. Confirm the copy runs after the TypeScript build.---
-key: plan-coordinator-ui-bundle
-tags:
+  key: plan-coordinator-ui-bundle
+  tags:
   - plan
   - beta
   - packaging
   - coordinator
   - ui
-created: 2026-12-05T19:05:13.612Z
-updated: 2026-12-05T19:05:13.612Z
+    created: 2026-12-05T19:05:13.612Z
+    updated: 2026-12-05T19:05:13.612Z
+
 ---
 
 # Plan: Bundle the Coordinator Web UI into the Coordinator Package

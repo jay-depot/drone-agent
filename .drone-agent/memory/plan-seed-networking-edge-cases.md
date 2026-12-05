@@ -118,16 +118,20 @@ This item is roadmap item 3.8. It is IN scope for the beta.
 
 - The `roadmap` memory, Workstream 5.
 - Wiki page `swarm-memory-pipeline` — the coordinator URL is now `DRONE_COORDINATOR_WEB_URL`. This is a live bug in the memory-ingest scripts. See `plan-seed-memory-ingest-install-tool`.
+
 ---
+
 key: plan-seed-networking-edge-cases
 tags:
-  - plan-seed
-  - beta
-  - networking
-  - tls
-  - swarm
-created: 2026-12-05T19:06:04.339Z
-updated: 2026-12-05T19:06:04.339Z
+
+- plan-seed
+- beta
+- networking
+- tls
+- swarm
+  created: 2026-12-05T19:06:04.339Z
+  updated: 2026-12-05T19:06:04.339Z
+
 ---
 
 # Plan Seed: Networking Edge Cases

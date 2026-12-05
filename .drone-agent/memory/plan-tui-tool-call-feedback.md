@@ -53,19 +53,32 @@ Use the reserved singular `toolResult` event. Give it the same fields as one ent
 ```ts
 const rawResults = await Promise.all(
   toolCalls.map(toolCall =>
-    executeToolSafely(toolCall.name, toolCall.arguments, chunk => {
-      emit({ kind: 'toolProgress', name: toolCall.name, callId: toolCall.id, content: chunk });
-    }, { stopLoop: () => { shouldStopLoop = true; } })
-      .then(toolResult => {
+    executeToolSafely(
+      toolCall.name,
+      toolCall.arguments,
+      chunk => {
         emit({
-          kind: 'toolResult',
-          callId: toolCall.id,
+          kind: 'toolProgress',
           name: toolCall.name,
-          arguments: toolCall.arguments,
-          content: toolResult.content,
+          callId: toolCall.id,
+          content: chunk,
         });
-        return { name: toolCall.name, toolResult, toolCallId: toolCall.id };
-      })
+      },
+      {
+        stopLoop: () => {
+          shouldStopLoop = true;
+        },
+      }
+    ).then(toolResult => {
+      emit({
+        kind: 'toolResult',
+        callId: toolCall.id,
+        name: toolCall.name,
+        arguments: toolCall.arguments,
+        content: toolResult.content,
+      });
+      return { name: toolCall.name, toolResult, toolCallId: toolCall.id };
+    })
   )
 );
 ```

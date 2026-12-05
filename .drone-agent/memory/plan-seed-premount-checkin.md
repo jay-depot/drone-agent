@@ -59,15 +59,19 @@ The roadmap notes this item needs real-world observation. Do not decide the poli
 
 - The `roadmap` memory, Workstream 7, item 3.
 - Roadmap item 5.8.
+
 ---
+
 key: plan-seed-premount-checkin
 tags:
-  - plan-seed
-  - beta
-  - tools
-  - personas
-created: 2026-12-05T19:06:04.340Z
-updated: 2026-12-05T19:06:04.340Z
+
+- plan-seed
+- beta
+- tools
+- personas
+  created: 2026-12-05T19:06:04.340Z
+  updated: 2026-12-05T19:06:04.340Z
+
 ---
 
 # Plan Seed: Tool Pre-Mount Check-In

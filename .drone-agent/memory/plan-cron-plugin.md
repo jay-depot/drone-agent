@@ -79,9 +79,9 @@ export const cronPlugin: DronePlugin = {
   },
   register(registration) {
     registration.offer({ readCrontab, hasEntry, ensureEntry, removeEntry });
-    registration.registerTool({ /* cron__list */ });
-    registration.registerTool({ /* cron__ensure */ });
-    registration.registerTool({ /* cron__remove */ });
+    registration.registerTool({/* cron__list */});
+    registration.registerTool({/* cron__ensure */});
+    registration.registerTool({/* cron__remove */});
   },
 };
 ```
@@ -135,15 +135,19 @@ Mock the `crontab` binary. Do not write to the real crontab in a test.
 ## Related
 
 - `plan-seed-memory-ingest-install-tool` uses this plugin.
+
 ---
+
 key: plan-cron-plugin
 tags:
-  - plan
-  - beta
-  - plugin
-  - cron
-created: 2026-12-05T19:05:43.388Z
-updated: 2026-12-05T19:05:43.388Z
+
+- plan
+- beta
+- plugin
+- cron
+  created: 2026-12-05T19:05:43.388Z
+  updated: 2026-12-05T19:05:43.388Z
+
 ---
 
 # Plan: Add the Cron Plugin

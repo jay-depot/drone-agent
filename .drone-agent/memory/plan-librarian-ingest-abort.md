@@ -11,16 +11,32 @@ tags:
   - streaming
   - librarian
   - ingest
+  - done
 created: 2026-12-05T21:03:12.819Z
-updated: 2026-12-05T21:03:12.819Z
+updated: 2026-12-05T22:09:03.445Z
 ---
 
 # Plan: Abortable LLM Calls — Break the Librarian Ingest Loop
 
 ## Status
 
-READY for execution. Plan written 2026-12-05. Branch: `fix/tui-tool-call-feedback`.
+DONE 2026-12-05. Executed on branch `fix/librarian-ingest-abort`.
 Card: `c_59b9ea4e-bd19-4f7e-92d9-f444b0357430` on the "Swarm Memory Management" board.
+
+All 8 steps delivered. Gates: `pnpm -r run build` 0, `pnpm run lint` 0,
+`pnpm run test` 0 (4896 pass / 19 skip), LSP clean. ADR 290 written.
+
+A strict review (Step 8) found one BLOCKER the plan did not anticipate: the abort
+path returned CANCEL_SENTINEL from the `catch` without reaching the loop-top flag
+reset, so `cancelled` leaked across turns and the NEXT sendUserMessage was silently
+swallowed (regressed TUI ESC/`/cancel` and swarm steer; the `--once` target path was
+unaffected). Fixed by resetting `cancelled = false; activeTurnAbort = undefined;` in
+`sendUserMessage`'s `finally`, with a discriminating regression test ("does not leak
+the cancel flag into the next sendUserMessage after an abort"). Also fixed: ollama
+`stream: true` is now asserted by a test + `accumulateOllamaStream` has unit tests;
+openai/anthropic now fail fast on `signal?.aborted` before wrapping in DroneLlmError
+(avoids a spurious error event / retry prompt on cancel); dropped the `unknown[]` cast
+in the ollama normalization by typing with the SDK `ToolCall`; ADR 290 wording corrected.
 
 ## What this feature is
 

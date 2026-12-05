@@ -71,6 +71,7 @@ export function createAnthropicProvider(
       extra,
       maxOutputTokens,
       hasVision,
+      signal,
     }) => {
       if (!config.apiKey) {
         throw new DroneLlmError(
@@ -110,8 +111,12 @@ export function createAnthropicProvider(
             ...config.headers,
           },
           body: JSON.stringify(body),
+          signal,
         });
       } catch (error) {
+        if (signal?.aborted) {
+          throw error;
+        }
         const message = error instanceof Error ? error.message : String(error);
         throw new DroneLlmError(
           `Anthropic request failed for model ${model}: ${message}`,

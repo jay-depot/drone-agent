@@ -145,6 +145,11 @@ export type DroneChatRequest = {
   maxOutputTokens?: number;
   /** Resolved vision capability for this model. */
   hasVision?: boolean;
+  /**
+   * Abort signal for the in-flight request. Optional and additive.
+   * The conversation service aborts it when the host cancels the turn.
+   */
+  signal?: AbortSignal;
 };
 
 export type DroneLlmProvider = {
