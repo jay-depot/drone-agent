@@ -1632,5 +1632,9 @@
   {
     "timestamp": "2026-12-05T20:21:33.231Z",
     "insight": "`file__apply_diff` cannot apply an insertion-only hunk whose surrounding context is generic (e.g. `properties: {` + a repeated argument block). It reports \"Ambiguous insertion point (N candidates)\" and lists reworked hunks that are still ambiguous because it matches on context alone. The reliable fix: include at least one line of the code being inserted next to as a `-` line so the anchor is unique — i.e. convert the pure insertion into a replace of the neighbouring real line. Adding more trailing context does NOT disambiguate when the two candidate blocks are textually identical."
+  },
+  {
+    "timestamp": "2026-12-05T21:03:26.496Z",
+    "insight": "The ollama SDK (0.6.3) honours an AbortSignal only when the call is STREAMED: non-streaming client.chat() drops the signal entirely (post() passes no signal), while streaming wires an AbortController and exposes AbortableAsyncIterator.abort(). Consequence: any plan to make an ollama call abortable MUST stream the driver and accumulate chunks back into one response — \"thread an AbortSignal end-to-end\" alone does nothing for ollama. The openai/anthropic drivers use plain fetch() and can take a signal directly."
   }
 ]
