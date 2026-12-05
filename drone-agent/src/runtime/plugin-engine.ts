@@ -158,12 +158,12 @@ export type DronePluginEngine = {
   getRuntimeFlags: () => RuntimeFlagRegistry;
   /** Build header system messages from the host-provided override, if any. */
   buildSystemMessages?: () => Promise<DroneChatMessage[]>;
-  /** Build footer system messages from the host-provided override, if any. */
+  /** Build footer messages from the host-provided override, if any. */
   buildFooterMessages?: () => Promise<DroneChatMessage[]>;
   /**
    * Drain queued one-shot system reminders for inclusion in the next LLM
-   * call as non-persisted system messages. The conversation service calls
-   * this when assembling outgoing messages.
+   * call as non-persisted content in a single trailing user message. The
+   * conversation service calls this when assembling outgoing messages.
    */
   drainSystemReminders: () => string[];
   /**

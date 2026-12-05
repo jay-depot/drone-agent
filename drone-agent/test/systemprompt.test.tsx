@@ -91,7 +91,7 @@ function makeOptions(
             lines.push(msg.content);
           }
           lines.push('');
-          lines.push('Footer System Messages:');
+          lines.push('Footer Messages:');
           for (const msg of footerMessages) {
             lines.push('────────────────────────────────────────');
             lines.push(msg.content);
@@ -158,7 +158,7 @@ describe('App — /systemprompt', () => {
     expect(frame).toContain('Fragment header content');
     expect(frame).toContain('Fragment footer content');
     expect(frame).toContain('Header System Messages:');
-    expect(frame).toContain('Footer System Messages:');
+    expect(frame).toContain('Footer Messages:');
   });
 
   it('works when no prompt fragments are registered', async () => {
@@ -207,7 +207,7 @@ describe('App — /systemprompt', () => {
               lines.push(msg.content);
             }
             lines.push('');
-            lines.push('Footer System Messages:');
+            lines.push('Footer Messages:');
             for (const msg of footerMessages) {
               lines.push('────────────────────────────────────────');
               lines.push(msg.content);

@@ -253,7 +253,7 @@ describe('conversation service — new batch events', () => {
 // ---------------------------------------------------------------------------
 
 describe('conversation service — system reminders', () => {
-  it('delivers a queued reminder exactly once as a synthetic user-tail message', async () => {
+  it('delivers a queued reminder exactly once, folded into the single trailing user message', async () => {
     const engine = createMockEngine({
       tools: [],
       executeToolImpl: async () => '',
@@ -265,7 +265,17 @@ describe('conversation service — system reminders', () => {
 
     const config = createDefaultAgentConfig();
     const sessionManager = createSessionManager();
-    const budgetService = makeBudgetService(provider);
+    // A footer fragment is present so we can prove footer content and the
+    // drained reminder share ONE trailing user message rather than being
+    // delivered as two separate turns.
+    const budgetService = createContextBudgetService({
+      config,
+      renderPromptFragments: async () => [],
+      renderPromptFragmentsByPhase: async phase =>
+        phase === 'footer' ? ['# Footer Clock'] : [],
+      getProvider: () => provider,
+      getModel: () => 'fake',
+    });
     const conversation = createConversationService({
       engine: engine as unknown as DronePluginEngine,
       config,
@@ -285,12 +295,23 @@ describe('conversation service — system reminders', () => {
     await conversation.sendUserMessage('hello one', () => {});
     const firstCallMessages = provider.__chatMock.mock.calls[0][0]
       .messages as DroneChatMessage[];
-    const reminderUserTurns = firstCallMessages.filter(
-      message =>
-        message.role === 'user' &&
-        message.content.includes('approaching the compaction threshold')
+    const trailing = firstCallMessages[firstCallMessages.length - 1];
+    expect(trailing.role).toBe('user');
+    expect(trailing.content.startsWith('<system-reminder>')).toBe(true);
+    expect(trailing.content.endsWith('</system-reminder>')).toBe(true);
+    expect(trailing.content).toContain('# Footer Clock');
+    expect(trailing.content).toContain('approaching the compaction threshold');
+    expect(trailing.content.indexOf('# Footer Clock')).toBeLessThan(
+      trailing.content.indexOf('approaching the compaction threshold')
     );
-    expect(reminderUserTurns).toHaveLength(1);
+    // Exactly one reminder-bearing user message — not two.
+    expect(
+      firstCallMessages.filter(
+        message =>
+          message.role === 'user' &&
+          message.content.includes('approaching the compaction threshold')
+      )
+    ).toHaveLength(1);
 
     // One-shot: the reminder must not appear in the next call, and it must
     // never enter session history.

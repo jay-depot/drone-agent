@@ -77,6 +77,35 @@ function makeBudgetService(
   });
 }
 
+function makeBudgetServiceWithFooter(
+  provider: DroneLlmProvider
+): ContextBudgetService {
+  return createContextBudgetService({
+    config: createDefaultAgentConfig(),
+    renderPromptFragments: async () => [],
+    renderPromptFragmentsByPhase: async phase =>
+      phase === 'header' ? ['header-fragment'] : ['footer-fragment'],
+    getProvider: () => provider,
+    getModel: () => 'fake',
+  });
+}
+
+function findEnvelopeRequest(
+  provider: DroneLlmProvider & { __chatMock: ReturnType<typeof vi.fn> },
+  needle: string
+): Array<{ role: string; content: string }> {
+  for (const call of provider.__chatMock.mock.calls) {
+    const request = call[0] as {
+      messages: Array<{ role: string; content: string }>;
+    };
+    const last = request.messages[request.messages.length - 1];
+    if (last?.role === 'user' && last.content.includes(needle)) {
+      return request.messages;
+    }
+  }
+  throw new Error(`no captured request carried the envelope text: ${needle}`);
+}
+
 const defaultGuardrail: DroneGuardrailConfig = {
   brokenResponses: { hintAfter: 2, maxHints: 2 },
   reasoningOnlyResponses: { hintAfter: 4, maxHints: 2 },
@@ -898,5 +927,156 @@ describe('createConversationService — malformed tool-call arguments guardrail'
       'Degenerate response (malformed tool-call arguments), retrying (1/2)',
       'Degenerate response (malformed tool-call arguments), retrying (1/2)',
     ]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// System-reminder envelope delivery
+// ---------------------------------------------------------------------------
+
+describe('createConversationService — system-reminder envelope delivery', () => {
+  async function runGuardrailLoop(options: {
+    provider: ReturnType<typeof makeProvider>;
+    budgetService: ContextBudgetService;
+    configure?: (config: ReturnType<typeof createDefaultAgentConfig>) => void;
+  }): Promise<void> {
+    const engine = createMockEngine({
+      tools: [
+        {
+          name: 'file__read',
+          description: 'read a file',
+          inputSchema: {
+            type: 'object',
+            properties: { path: { type: 'string' } },
+          },
+        },
+      ],
+      executeToolImpl: async () => 'content',
+    });
+    const llm = makeLlmCapability(options.provider);
+    const config = createDefaultAgentConfig();
+    options.configure?.(config);
+    const sessionManager = createSessionManager();
+    const conversation = createConversationService({
+      engine: engine as unknown as DronePluginEngine,
+      config,
+      logger: silentLogger(),
+      sessionManager,
+      budgetService: options.budgetService,
+    });
+    (engine as { getCapability: (id: string) => unknown }).getCapability = (
+      id: string
+    ) => (id === 'llm' ? llm : undefined);
+
+    await conversation.sendUserMessage('test');
+  }
+
+  const identicalCallResponses: DroneChatResponse[] = [
+    {
+      toolCalls: [
+        { id: 'call-1', name: 'file__read', arguments: { path: '/a' } },
+      ],
+    },
+    {
+      toolCalls: [
+        { id: 'call-2', name: 'file__read', arguments: { path: '/a' } },
+      ],
+    },
+    {
+      toolCalls: [
+        { id: 'call-3', name: 'file__read', arguments: { path: '/a' } },
+      ],
+    },
+    { message: 'Final answer' },
+  ];
+
+  it('delivers the identical-call nudge inside the trailing user envelope', async () => {
+    const provider = makeProvider([...identicalCallResponses]);
+    const budgetService = makeBudgetServiceWithFooter(provider);
+    await runGuardrailLoop({
+      provider,
+      budgetService,
+      configure: config => {
+        config.session.guardrail = {
+          ...defaultGuardrail,
+          identicalToolCalls: { hintAfter: 2, maxHints: 3 },
+        };
+      },
+    });
+
+    const messages = findEnvelopeRequest(
+      provider,
+      'You appear to be stuck in a loop'
+    );
+    const trailing = messages[messages.length - 1];
+    expect(trailing.role).toBe('user');
+    expect(trailing.content.startsWith('<system-reminder>')).toBe(true);
+    expect(trailing.content.endsWith('</system-reminder>')).toBe(true);
+    expect(trailing.content.includes('You appear to be stuck in a loop')).toBe(
+      true
+    );
+    // Footer content folds into the SAME envelope as the nudge.
+    expect(trailing.content.includes('footer-fragment')).toBe(true);
+  });
+
+  it('delivers the broken-response hint inside the trailing user envelope', async () => {
+    const provider = makeProvider([
+      { message: '' },
+      { message: '' },
+      { message: '' },
+      { message: 'recovered' },
+    ]);
+    const budgetService = makeBudgetService(provider);
+    await runGuardrailLoop({
+      provider,
+      budgetService,
+      configure: config => {
+        config.session.guardrail = {
+          ...defaultGuardrail,
+          brokenResponses: { hintAfter: 2, maxHints: 2 },
+        };
+      },
+    });
+
+    const messages = findEnvelopeRequest(
+      provider,
+      'Your last response was empty'
+    );
+    const trailing = messages[messages.length - 1];
+    expect(trailing.role).toBe('user');
+    expect(trailing.content.startsWith('<system-reminder>')).toBe(true);
+    expect(trailing.content.endsWith('</system-reminder>')).toBe(true);
+    expect(trailing.content.includes('Your last response was empty')).toBe(
+      true
+    );
+  });
+
+  it('keeps every system message in the leading header block, after the session turns none follow', async () => {
+    const provider = makeProvider([...identicalCallResponses]);
+    const budgetService = makeBudgetServiceWithFooter(provider);
+    await runGuardrailLoop({
+      provider,
+      budgetService,
+      configure: config => {
+        config.session.guardrail = {
+          ...defaultGuardrail,
+          identicalToolCalls: { hintAfter: 2, maxHints: 3 },
+        };
+      },
+    });
+
+    const messages = findEnvelopeRequest(
+      provider,
+      'You appear to be stuck in a loop'
+    );
+    const firstSessionIndex = messages.findIndex(
+      message => message.role === 'user' || message.role === 'assistant'
+    );
+    expect(firstSessionIndex).toBeGreaterThanOrEqual(0);
+    const lastSystemIndex = messages.reduce(
+      (last, message, index) => (message.role === 'system' ? index : last),
+      -1
+    );
+    expect(lastSystemIndex).toBeLessThan(firstSessionIndex);
   });
 });
