@@ -3,7 +3,7 @@ key: roadmap
 tags:
   - roadmap
 created: 2026-06-24T01:49:32.293Z
-updated: 2026-10-08T21:06:00.000Z
+updated: 2026-12-05T18:01:55.000Z
 ---
 
 # Swarm Roadmap
@@ -75,9 +75,11 @@ A **swarm** is a personal AI workforce - multiple agents working in concert for 
 **Full package set.** The four layers above are drawn from `drone-gateway`, `drone-coordinator`, `drone-beacon`, and `drone-agent`. Supporting packages not shown in the diagram:
 
 - `drone-core` — shared types, contracts, config defaults, token estimation (used by every package)
+- `drone-common` — dependency-free shared code that runs in a browser and in node (e.g. `transformOutsideCodeRegions`)
 - `drone-swarm-common` — shared beacon/coordinator utilities (TLS, wiki storage, spawner, verification, config-file loader, search primitives)
 - `drone-coordinator-ui` — the coordinator's React/Vite web dashboard
 - `drone-swarm` — a standalone REST CLI for the session pipeline and wiki
+- `drone-swarm-project` — kanban board swarm extension: projects, columns, cards, transition automations, a paced spawn queue, and injected card tools
 - `mcp-swarm` — reference swarm extension: a beacon exposing swarm functions to MCP clients over stdio
 - `drone-extension-ui-types` — types-only package for the coordinator UI extension-bundle contract
 
@@ -95,7 +97,7 @@ A **swarm** is a personal AI workforce - multiple agents working in concert for 
 
 The drone-agent swarm includes a **self-improving architecture** that enables continuous learning across all your agents.
 
-> **Status (2026-09-26):** the _plumbing_ exists — full session lifecycle with `ended` detection, `command|spawn` session-end triggers, a proven end-to-end auto pipeline (session end → headless librarian agent → **wiki** ingest, shipped as `bootstrap__swarm-memory`), insight/principle storage with prompt-fragment injection and swarm HTTP storage engines, and per-turn hook seams. The _learning semantics_ do not: there is no per-turn background review, no automatic session→insight extraction, no automatic insight→principle derivation, and no session-reviewing persona. See Phase 5.2.
+> **Status (re-verified 2026-12-05; unchanged since 2026-09-26):** the _plumbing_ exists
 
 ### Components
 
@@ -197,8 +199,8 @@ The standalone coding agent - your AI assistant, whether solo or as part of your
 - Plain text output mode
 - Plugin system with dynamic enabling
   - External plugin loading with trust management (`~/.drone-agent/plugins/`, `<project>/.drone-agent/plugins/`)
-- Built-in plugins (**38** as of 2026-09-26): skills, persona, memory, lsp, mcp, git, **compaction**, bootstrap, subagent, terminal, macros, lightpanda, log (session logging), focus, notepad, prompt-file, utils (calculator + string ops), todo, echo, llm (provider broker), anthropic, openai, openrouter, ollama, config, exec, file, fetch, search, startup, wakelock, beancounter, self-improvement, swarm, and the four broker providers (skill-provider-project/-user, persona-provider-project/-user)
-  - **Correction:** the plugin id is `compaction`, not `compact`; and the list above is the complete registration set (`drone-agent/src/plugins/index.ts`) — earlier revisions of this document omitted about fourteen plugins.
+- Built-in plugins (**41** as of 2026-12-05): 37 in `staticBuiltInPlugins` (notepad, checkpoint, subagent, extensions, startup, terminal, config, exec, echo, lightpanda, todo, focus, wakelock, fetch, utils, macros, llm, beancounter, lsp, mcp, ollama, anthropic, openai, openrouter, file, search, git, bootstrap, persona, persona-provider-project, persona-provider-user, skills, skill-provider-project, skill-provider-user, self-improvement, memory, prompt-file) plus 4 appended by `createBuiltInPlugins()` (swarm, herdr, compaction, log).
+  - **Correction (2026-12-05):** the plugin id is `compaction`, not `compact`; and the list above is the complete registration set (`drone-agent/src/plugins/index.ts`). The previous count of 38 (2026-09-26) omitted `checkpoint`, `extensions`, and `herdr`.
 - Config system with cascade (Project > User > Default, plus Beacon/Coordinator underlays — see below)
   - First-run setup wizard (LLM provider probing)
 - Session management (disposable workers)
@@ -213,7 +215,7 @@ The standalone coding agent - your AI assistant, whether solo or as part of your
 - **Swarm plugin** for connecting to beacon
 - Migration system (promote/demote skills and personas between scopes) — `drone-agent/src/migrate.ts`, bin `drone-migrate`
 
-**Config cascade (full):** default → coordinator underlay (precedence 50) → beacon underlay (precedence 75) → user/project files (precedence 100). When the swarm plugin is active, the beacon supplies the merged underlay via the `DroneConfigInjector` capability rather than the file-based loader.
+**Config cascade (full):** default → beacon underlay (precedence 75) → user/project files (precedence 100). When the swarm plugin is active, the beacon supplies the merged underlay via the `DroneConfigInjector` capability rather than the file-based loader. There is no separate coordinator underlay injector: the coordinator's config rides this single beacon injector at precedence 75 (`drone-agent/src/plugins/swarm/config.ts:103`; registered at `plugins/swarm/index.ts:368`).
 
 **Key Files:**
 
@@ -238,6 +240,7 @@ Local coordination layer for YOUR swarm on one machine.
 - Fastify HTTP server (port 3457 by default)
 - SQLite database (better-sqlite3) with tables for personas, skills, agent sessions, memory, events, wiki, insights, principles
   - Also: messages (with 24h cleanup), spawns (lifecycle tracking), beacon_config, knowledge_cache, outbox, fragments, search_* (sqlite-vec)
+  - Full table set is 26 (`drone-beacon/src/db/init.ts`); the summary above omits `macros` and `embedding_meta`.
   - Memory TTL with periodic cleanup
 - REST API endpoints for all CRUD operations
   - Wiki CRUD + search + lint
@@ -314,6 +317,7 @@ Personal control plane for YOUR swarm across machines.
   2. `useHttps` in `--config-file` is declared and allowlisted by `drone-swarm-common/src/config-file.ts` but **ignored** by both servers (neither reads `merged.useHttps`).
   3. Env-var asymmetry — the beacon honors `BEACON_HTTPS`; the coordinator honors none.
   4. No doc states that the two servers differ.
+  5. **Re-verified 2026-12-05 (unchanged):** coordinator `useHttps: true` (`drone-coordinator/src/index.ts:126`; both `--https` and `--no-https` flags present, `:162`/`:164`), beacon `useHttps: process.env.BEACON_HTTPS === 'true'` (`drone-beacon/src/index.ts:153`). `merged.useHttps` → 0 hits repo-wide: the `--config-file` key is declared/allowlisted (`drone-swarm-common/src/config-file.ts:111,127,384`) but read by no consumer. Each README states only its own default; no doc names the divergence.
 
 #### ✅ 3.9 Inter-Beacon Spawn Routing — Complete
 
@@ -347,6 +351,7 @@ Personal control plane for YOUR swarm across machines.
 Implemented 2026-09-26 (plan `plan-swarm-console-control-surface`, commit `5fdc520b`, ADR 003): a gateway-side `swarm-console` control surface that parses dot-notation `swarm.<ns>.<cmd>` commands and maps each onto an existing coordinator REST endpoint. Direct REST, no LLM/agent. Optional per-conversation `allowedSenders` gate enforced by the engine. Engine-level surface registry extracted — surface types are now registered factories (`persona-assignment`, `discard`, `swarm-console`), replacing the hardcoded `switch`. v1 command set: `swarm.help`, `swarm.broadcast`, `swarm.persona.{list,create,update,delete}`, `swarm.skill.{list,create,update,delete}`, `swarm.session.{list,get}`, `swarm.beacon.{list,status,spawn}`, `swarm.agent.{status,terminate,inject,persona}`. Live-swarm manual acceptance not yet performed (no coordinator/Matrix adapter available at implementation time).
 
 Deferred (need new coordinator endpoints; tracked separately, see `followup-swarm-console-unbacked-commands`): `swarm.agent.focus`, `swarm.agent.interrupt`, `swarm.beacon.policy`, `swarm.session.search`, `swarm.session.delete`.
+Re-verified 2026-12-05: `drone-gateway/src/surfaces/swarm-console.ts` exists, registered in `src/surfaces/builtins.ts:9`, and listed in `src/surfaces/requirements.ts:15`.
 
 #### ✅ Gateway Spawn Targeting — Complete (2026-09-26, ADR 004; per-surface 2026-10-08, ADR 238)
 
@@ -359,6 +364,7 @@ Coordinator-mode spawns target a configurable beacon instead of the unreachable 
 #### ⏳ 4.7 Slack Service Adapter — Not started
 
 **Current gateway inventory (2026-09-26):** 3 control surfaces implemented (`persona-assignment`, `discard`, `swarm-console`), 1 service adapter implemented (Matrix), configurable per-conversation spawn targeting (ADR 004). `telegram`, `slack`, and `mention-router` appear only in type comments, the glossary, and ADRs — never in executable code.
+**Re-verified 2026-12-05 (unchanged):** still 3 control surfaces (`src/surfaces/persona-assignment.ts`, `discard.ts`, `swarm-console.ts`, all registered in `src/surfaces/builtins.ts`) and 1 adapter (`src/adapters/matrix.ts`). No `mention-router`, no `telegram.ts`, no `slack.ts`, no Telegram/Slack SDK dependency.
 
 ---
 
@@ -369,12 +375,15 @@ Coordinator-mode spawns target a configurable beacon instead of the unreachable 
 #### 5.1 Conversation Log Migration — Not started
 
 No conversation/session-log migration code or CLI exists. (`drone-agent/src/migrate.ts` handles skill/persona scope promotion only. `/swarm-session import` recreates an _old swarm session's context_ into the current session — related but distinct.)
+Re-verified 2026-12-05: the migration `AssetType` union is now `'persona' | 'skill' | 'insight' | 'principle' | 'wiki' | 'macro'` (`drone-agent/src/runtime/migration/types.ts:5`) — a `macro` type was added, but there is still no `conversation`/`session`/`log`.
 
 #### 5.2 Automated Learning Loop — Aspirational; plumbing present, semantics missing
 
 What exists (reusable substrate): full session lifecycle with `ended` detection; `command|spawn` session-end triggers at beacon and coordinator; the `bootstrap__swarm-memory` end-to-end pipeline (session end → headless librarian → **wiki** ingest, with self-ingest guard, catch-up cron, atomic config writes, smoke test); insight/principle storage with prompt-fragment injection and swarm HTTP storage engines; per-turn hook seams (`onAfterToolCall`, `onConversationEvent`); a `reflect` persona premounting `insight`/`principle`/`mark_examined`.
 
 What is missing (the actual feature): per-turn background review; automatic session→insight extraction (insights are recorded only by explicit tool calls); automatic insight→principle derivation; a _session-reviewing_ persona (the librarian writes wiki pages only; `review` is a code reviewer; `reflect` is manual); cross-beacon session search; a periodic swarm-wide review task on the coordinator.
+
+Re-verified 2026-12-05 (unchanged): the `self-improvement` plugin holds no `onAfterToolCall`/`onConversationEvent` hooks, so nothing learns automatically. The closest session-review surface remains the `reflect` persona (`config-library/personas/reflect/persona.md`), which reviews session logs into project memory and is manual.
 
 #### ✅ 5.3 Model Provider Plugin System — Complete
 
@@ -384,6 +393,8 @@ What is missing (the actual feature): per-turn background review; automatic sess
 - **Deterministic spawn/message routing IS implemented:** inter-beacon spawn routing (3.9) and cross-beacon message relay.
 - **Still missing:** an _intelligent_ task-routing layer (e.g. route a task to the node with the best model for the job). That remains aspirational.
 
+Re-verified 2026-12-05 (unchanged): retrieval lives in `drone-agent/src/plugins/swarm/memory-retrieval.ts`, with workspace-folder RAG fan-out via `search.paths[].ragSource` (`plugins/swarm/index.ts`). The only task-routing text is still aspirational (`design-draft.md:167`).
+
 #### ✅ 5.5 Web UI Management Console — Complete
 
 Topology, Beacons, Sessions, Personas (+editor), Skills (+editor), Wiki (+detail/editor/tag/graph), **Config** (+secrets), Login. The `/config` page is a real CRUD surface over `GET/PUT/DELETE /api/config/:key` with secret masking and stored-secret management (ADRs 209, 212).
@@ -392,6 +403,7 @@ Topology, Beacons, Sessions, Personas (+editor), Skills (+editor), Wiki (+detail
 
 - **`bootstrap__swarm-memory` IS implemented** (`drone-agent/src/plugins/bootstrap/swarm-memory.ts`, ADR 180): writes `session-end-ingest.sh` + `catch-up-ingest.sh` into `~/.drone-swarm-memory/bin/`, merges the `sessionEnd` command trigger into the coordinator (and optionally beacon) config, installs an hourly catch-up cron, restarts ask-first, and runs a confirm-first smoke test.
 - **Still missing:** the general `bootstrap__swarm` setup workflow (docs/agents/bootstrap-plugin.md still lists it under future workflows). Registered bootstrap workflows today: `bootstrap__project`, `bootstrap__user`, `bootstrap__swarm-memory`.
+  - Re-verified 2026-12-05 (unchanged): `drone-agent/src/plugins/bootstrap/index.ts` registers exactly `project` (`:220`), `user` (`:603`), `swarm-memory` (`:605`). No general `bootstrap__swarm`.
 
 #### 5.7 MCP Server Description Cache Invalidation
 
@@ -408,6 +420,8 @@ The description is now actually consumed: it is surfaced to the LLM by the `# MC
 
 **Dependencies:** None (can be done independently)
 
+Re-verified 2026-12-05 (unchanged, still PARTIAL): `mcp/server-description.ts` carries `PROMPT_VERSION = 2` and the version-mismatch cache-miss branch; no `toolHash`, no TTL, and no manual refresh (only `server_status`, a state lister, not a cache buster).
+
 #### 5.8 List/Mount Pre-mounting Check-in
 
 **Status:** Not started — deferred from tool reduction follow-up plan (2026-07-12)
@@ -416,6 +430,8 @@ The pre-mount _mechanism_ now exists: every tool starts unmounted in the runtime
 
 **Dependencies:** Tool reduction follow-up plan must be executed first
 
+Re-verified 2026-12-05 (unchanged): the list/mount mechanism and `premountedTools` exist (`persona/index.ts:77-148`), but no pre-mount "check-in"/confirm step exists anywhere.
+
 #### ✅ 5.9 LSP Ergonomics for LLM — COMPLETE (label corrected 2026-09-26)
 
 - All position-sensitive LSP tools accept `symbol` / `text` / `surroundingText` (anchor-based resolution): `go_to`, `find_references`, `inspect`, `completion`, `call_hierarchy`, `code_action`, `rename`. The remaining three (`get_diagnostics`, `symbols`, `formatting`) are position-less by nature.
@@ -423,6 +439,7 @@ The pre-mount _mechanism_ now exists: every tool starts unmounted in the runtime
 - Deferral is handled by the **runtime-level list/mount** pattern (`ToolRegistry` + `runtime__*` meta-tools); the plugin itself registers its tools directly and holds no cache.
 - A header-phase `lsp-usage` prompt fragment teaches symbol-over-text and `surroundingText` disambiguation.
 - **Open concern (unchanged):** LSP tools are still not used as often as expected. Evaluate alongside 5.8 before further changes.
+  - Re-verified 2026-12-05: the 10 registered tools are `get_diagnostics`, `inspect`, `go_to`, `find_references`, `symbols`, `completion`, `code_action`, `rename`, `call_hierarchy`, `formatting` (`lsp/plugin.ts:111-122`); all position-sensitive ones accept `text`/`symbol`/`surroundingText`; the `lsp-usage` fragment is present.
 
 #### 5.10 Multi-Language LSP Support — 5.10.1 COMPLETE; 5.10.2 NOT STARTED
 
@@ -431,6 +448,7 @@ The pre-mount _mechanism_ now exists: every tool starts unmounted in the runtime
 **5.10.2 LLM-assisted server suggestion — NOT STARTED.** No suggest/LLM path exists. Note the roadmap's own earlier hint holds up: a macro template or slash command the user can customize may be a better fit than a complex built-in system.
 
 **Detection today:** root-marker eager detection + extension-based lazy start on file touch. No LLM involvement.
+Re-verified 2026-12-05 (unchanged): 14 specs in `lsp/known-servers.ts:15`; install types `npm | github-release | cargo | pip | go` (`lsp/installer.ts:260-269`); no LLM-suggest path (5.10.2 still NOT STARTED).
 
 ---
 
@@ -471,12 +489,12 @@ Phase 5 (Advanced)
 
 ## Open Questions
 
-- Recovery: Does agent `git commit` before every tool call?
+- Recovery: Does agent `git commit` before every tool call? — **No (re-verified 2026-12-05).** No pre-tool-call commit hook exists (repo-wide grep for `onBeforeToolCall`/`beforeTool` = 0); only a user-invoked git commit tool UI.
 - Cross-beacon file access: "Don't support it, use git for merge coordination"
 - Default experience: Ephemeral vs persistent (persona as default)
-- **Hot-reload: PARTIAL.** Skills and personas can be reloaded explicitly (`/skills reload`, `skills__list{reload:true}`, `reloadPersonas()` capability, wizard paths reload after writes), but there is no automatic watcher or per-turn re-read — a disk edit is not picked up "on the next LLM turn" by default.
+- **Hot-reload: PARTIAL (re-verified 2026-12-05).** Skills and personas can be reloaded explicitly (`/skills reload`, `skills__list{reload:true}`, `reloadPersonas()` capability, wizard paths reload after writes), but there is no automatic watcher or per-turn re-read — a disk edit is not picked up "on the next LLM turn" by default. Repo-wide grep for `fs.watch`/`chokidar`/`FSWatcher` = 0.
 - Sync vs independence: Beacon down → your agent works with cached state (eventually consistent)
-- **Coordinator maintenance: documented, not enforced.** "The coordinator must always have a beacon on the same host" is a deployment convention (README + design draft); no runtime check exists — the coordinator boots and serves fine with zero beacons. The only coupling is that self-maintenance (spawn) and coordinator session-end `spawn` triggers require a beacon.
+- **Coordinator maintenance: documented, not enforced (re-verified 2026-12-05).** "The coordinator must always have a beacon on the same host" is a deployment convention (README + design draft); no runtime check exists — the coordinator boots and serves fine with zero beacons. The only coupling is that self-maintenance (spawn) and coordinator session-end `spawn` triggers require a beacon. Related code is local-beacon auto-approval (`drone-coordinator/src/db/beacon-trust.ts:110-124`).
 - How many agents should one human manage? (Start small, expand as needed)
 
 ---
@@ -505,4 +523,4 @@ Phase 5 (Advanced)
 
 ---
 
-_Last updated: 2026-09-26 (gateway spawn targeting wired per ADR 004 — added Phase 4 "Gateway Spawn Targeting" entry and collapsed a duplicated/stale Phase 4 inventory block). Previous update: 2026-09-26 (full accuracy audit against HEAD `f2d487e`: corrected the plugin list and memory-format claims, corrected the `swarm` config block, fixed package inventory, corrected Phase 5.4/5.5/5.6/5.9/5.10 statuses, updated 3.8 to PARTIAL, and marked 4.4 in progress). Previous update: 2026-08-01 (added 5.10 Multi-Language LSP Support)._
+_Last updated: 2026-12-05 (full re-audit against HEAD `8cc437d0` on branch `rc/beta-1` via three parallel explore subagents). Changes: frontmatter `updated` bumped; package set gained `drone-common` and `drone-swarm-project`; Phase 1 built-in plugin count corrected 38 → **41** (added `checkpoint`, `extensions`, `herdr`); Phase 2 table list noted as 26 tables (adds `macros`, `embedding_meta`); config cascade corrected to drop the phantom "coordinator underlay (precedence 50)" layer; per-item re-verification notes added to 3.8, 4.4, 5.1, 5.2, 5.4, 5.6, 5.7, 5.8, 5.9, 5.10, and the Open Questions. Verdicts otherwise unchanged: 3.8 PARTIAL (coordinator default-on / beacon opt-in), 4.4 DONE, 4.5–4.7 NOT STARTED, 5.1/5.2 NOT DONE, 5.4 PARTIAL, 5.6 PARTIAL, 5.7 PARTIAL (prompt-version only), 5.8 NOT DONE, 5.9 DONE, 5.10.1 DONE / 5.10.2 NOT STARTED. Previous update: 2026-09-26 (gateway spawn targeting wired per ADR 004). Previous update: 2026-08-01 (added 5.10 Multi-Language LSP Support)._
