@@ -1,6 +1,7 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
+import { mergeConfig, validateConfigFile } from 'drone-swarm-common';
 import { ConfigGetBlock } from '../../tui/components/ConfigGetBlock.js';
 import { ConfigSetBlock } from '../../tui/components/ConfigSetBlock.js';
 import {
@@ -312,6 +313,28 @@ const configSetSchema: DroneToolJsonSchema = {
   additionalProperties: false,
 };
 
+const configMergeSchema: DroneToolJsonSchema = {
+  type: 'object',
+  properties: {
+    path: {
+      type: 'string',
+      description: 'Path to the JSON file to merge into. A leading "~" expands to the home directory.',
+    },
+    patch: {
+      type: 'object',
+      description: 'The object to merge into the file. Later keys win over the file.',
+    },
+    validate: {
+      type: 'string',
+      description:
+        'When set to "server-config", the merged object is checked against the server config schema before the write.',
+      enum: ['server-config'],
+    },
+  },
+  required: ['path', 'patch'],
+  additionalProperties: false,
+ };
+
 // ---------------------------------------------------------------------------
 // Plugin
 // ---------------------------------------------------------------------------
@@ -479,6 +502,58 @@ export const configPlugin: DronePlugin = {
         );
       },
       renderComponent: state => ConfigSetBlock({ state }),
+    });
+
+    // ── config.merge ────────────────────────────────────────────────
+    registration.registerTool({
+      name: 'merge',
+      description:
+        'Merge an object into a JSON file. Creates the file when absent. ' +
+        'With validate="server-config", the merged object is checked against the ' +
+        'server config schema, and a failed check refuses the write.',
+      inputSchema: configMergeSchema,
+      execute: async input => {
+        const rawPath = typeof input.path === 'string' ? input.path.trim() : '';
+        if (rawPath.length === 0) {
+          throw new Error('config.merge requires a path.');
+        }
+        const filePath = rawPath.startsWith('~')
+          ? path.join(os.homedir(), rawPath.slice(1))
+          : path.resolve(rawPath);
+
+        let existing: Record<string, unknown> = {};
+        try {
+          const raw = await readFile(filePath, 'utf-8');
+          const parsed = JSON.parse(raw) as unknown;
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            existing = parsed as Record<string, unknown>;
+          }
+        } catch {
+          existing = {};
+        }
+
+        const patch =
+          input.patch && typeof input.patch === 'object' && !Array.isArray(input.patch)
+            ? (input.patch as Record<string, unknown>)
+            : {};
+        const merged = mergeConfig(existing, patch);
+
+        if (input.validate === 'server-config') {
+          const problems = validateConfigFile(merged);
+          if (problems.length > 0) {
+            throw new Error(
+              `config.merge refused the write: ${problems.join('; ')}`
+            );
+          }
+        }
+
+        await mkdir(path.dirname(filePath), { recursive: true });
+        const tmpPath = `${filePath}.tmp-${process.pid}`;
+        await writeFile(tmpPath, JSON.stringify(merged, null, 2) + '\n', 'utf-8');
+        await rename(tmpPath, filePath);
+
+        return JSON.stringify({ ok: true, path: filePath, merged }, null, 2);
+      },
     });
 
     // ── Capability ──────────────────────────────────────────────────

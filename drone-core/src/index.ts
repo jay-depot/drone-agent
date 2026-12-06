@@ -263,6 +263,8 @@ export type {
   DroneSessionImportCapability,
   DroneCheckpointCapability,
   DroneMacrosCapability,
+  DroneCronEntry,
+  DroneCronCapability,
 } from './capabilities.js';
 
 // ── Embedding model registry ─────────────────────────────────────────

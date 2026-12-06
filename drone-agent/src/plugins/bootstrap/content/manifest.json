@@ -1,0 +1,123 @@
+{
+  "items": [
+    {
+      "id": "overview",
+      "kind": "reference",
+      "title": "What drone-agent is",
+      "description": "Orientation: what the agent is, which processes exist, and which parts you need for a given goal.",
+      "file": "knowledge/overview.md"
+    },
+    {
+      "id": "architecture",
+      "kind": "reference",
+      "title": "The four processes",
+      "description": "How the agent, beacon, coordinator and gateway fit together, and what runs where.",
+      "file": "knowledge/architecture.md"
+    },
+    {
+      "id": "configuration",
+      "kind": "reference",
+      "title": "Configuration",
+      "description": "The config files, the user-to-project cascade, enabledPlugins, and how to store secrets.",
+      "file": "knowledge/configuration.md"
+    },
+    {
+      "id": "providers-and-models",
+      "kind": "reference",
+      "title": "LLM providers and models",
+      "description": "How to configure providers and models, and how to choose the active model.",
+      "file": "knowledge/providers-and-models.md"
+    },
+    {
+      "id": "plugins",
+      "kind": "reference",
+      "title": "Plugins",
+      "description": "What a plugin is, how to enable one, and how to list what is enabled.",
+      "file": "knowledge/plugins.md"
+    },
+    {
+      "id": "swarm",
+      "kind": "reference",
+      "title": "Swarm concepts",
+      "description": "Beacons, coordinators, trust and approval, and how an agent joins a swarm.",
+      "file": "knowledge/swarm.md"
+    },
+    {
+      "id": "memory",
+      "kind": "reference",
+      "title": "Memory and the knowledge base",
+      "description": "Project memory files, swarm memory ingest, and knowledge-base sources.",
+      "file": "knowledge/memory.md"
+    },
+    {
+      "id": "troubleshooting",
+      "kind": "reference",
+      "title": "Troubleshooting",
+      "description": "How to diagnose common failures, plus a dated list of known issues.",
+      "file": "knowledge/troubleshooting.md"
+    },
+    {
+      "id": "standalone-agent",
+      "kind": "playbook",
+      "title": "Set up a standalone agent",
+      "description": "Install the agent, configure one model provider, and start a session.",
+      "file": "playbooks/standalone-agent.md"
+    },
+    {
+      "id": "beacon",
+      "kind": "playbook",
+      "title": "Set up a beacon",
+      "description": "Run a beacon on this host, and connect agents to it.",
+      "file": "playbooks/beacon.md"
+    },
+    {
+      "id": "coordinator",
+      "kind": "playbook",
+      "title": "Set up a coordinator",
+      "description": "Run a coordinator and its web interface, and approve beacons.",
+      "file": "playbooks/coordinator.md"
+    },
+    {
+      "id": "memory-ingest",
+      "kind": "playbook",
+      "title": "Set up memory ingest",
+      "description": "Install the session-end and catch-up ingest scripts, the cron entry, and the session-end trigger.",
+      "file": "playbooks/memory-ingest.md"
+    },
+    {
+      "id": "gateway-chat-agents",
+      "kind": "playbook",
+      "title": "Set up gateway chat agents",
+      "description": "Connect a chat platform so that conversations spawn agents.",
+      "file": "playbooks/gateway-chat-agents.md"
+    },
+    {
+      "id": "multi-agent-swarm",
+      "kind": "playbook",
+      "title": "Set up a multi-agent swarm",
+      "description": "Connect an agent, a beacon and a coordinator into one swarm.",
+      "file": "playbooks/multi-agent-swarm.md"
+    },
+    {
+      "id": "swarm-project",
+      "kind": "playbook",
+      "title": "Set up a swarm project",
+      "description": "Run the kanban extension that launches agents from cards.",
+      "file": "playbooks/swarm-project.md"
+    },
+    {
+      "id": "template-session-end-ingest",
+      "kind": "template",
+      "title": "Session-end ingest script",
+      "description": "The session-end hook script. Write it to ~/.drone-swarm-memory/bin/session-end-ingest.sh.",
+      "file": "templates/memory-ingest-session-end.sh"
+    },
+    {
+      "id": "template-catch-up-ingest",
+      "kind": "template",
+      "title": "Catch-up ingest script",
+      "description": "The hourly catch-up script. Write it to ~/.drone-swarm-memory/bin/catch-up-ingest.sh.",
+      "file": "templates/memory-ingest-catch-up.sh"
+    }
+  ]
+}
