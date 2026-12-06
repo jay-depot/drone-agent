@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   DroneLlmCapability,
   DronePluginRegistration,
@@ -82,6 +82,10 @@ function createMockRegistration(): {
 }
 
 describe('echoPlugin', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it('registers a provider with the LLM broker', async () => {
     const { registration, getRegisteredDriver } = createMockRegistration();
     await echoPlugin.register(registration);
@@ -101,5 +105,36 @@ describe('echoPlugin', () => {
     // Must be at least the config default so the safety-trim budget doesn't
     // trip on the system prompt alone (responseReserveTokens is 4096).
     expect(info!.contextWindowTokens).toBeGreaterThanOrEqual(32768);
+  });
+
+  it('streams content deltas through the real driver', async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({
+            choices: [{ message: { role: 'assistant', content: 'abcdefghij' } }],
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } }
+        )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { registration, getRegisteredDriver } = createMockRegistration();
+    await echoPlugin.register(registration);
+    const provider = getRegisteredDriver()!.createProvider({
+      protocol: 'echo',
+    });
+
+    const deltas: string[] = [];
+    const response = await provider.chat({
+      model: 'echo-model',
+      messages: [{ role: 'user', content: 'hi' }],
+      onDelta: delta => deltas.push(delta.text),
+    });
+
+    // 8-char chunks: 'abcdefgh' + 'ij'.
+    expect(deltas).toEqual(['abcdefgh', 'ij']);
+    expect(deltas.join('')).toBe('abcdefghij');
+    expect(response.message).toBe('abcdefghij');
   });
 });
