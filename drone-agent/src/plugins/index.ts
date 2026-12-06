@@ -43,6 +43,7 @@ import { wakelockPlugin } from './wakelock/index.js';
 import { beancounterPlugin } from './beancounter.js';
 import { createHerdrPlugin } from './herdr/index.js';
 import { checkpointPlugin } from './checkpoint/index.js';
+import { cronPlugin } from './cron/index.js';
 
 // Static built-ins — everything except the compaction plugin, which needs
 // access to the live engine and session manager. The CLI calls
@@ -52,6 +53,7 @@ import { checkpointPlugin } from './checkpoint/index.js';
 const staticBuiltInPlugins: DronePlugin[] = [
   notepadPlugin,
   checkpointPlugin,
+  cronPlugin,
   subagentPlugin, // NEW
   extensionsPlugin,
   startupPlugin,

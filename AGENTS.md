@@ -64,7 +64,7 @@ Everything is a plugin. Each plugin implements `DronePlugin` with a `register(re
 
 - **Register tools** via `registration.registerTool(...)` — these become callable by the LLM
 - **Register prompt fragments** via `registration.registerPromptFragment(...)` — injected into the system prompt as header or footer
-- **Register workflows** via `registration.registerWorkflow(...)` — multi-step interactive flows (e.g., `skills__create`, `persona__create`, `bootstrap__project`, `bootstrap__user`)
+- **Register workflows** via `registration.registerWorkflow(...)` — multi-step interactive flows (e.g., `skills__create`, `persona__create`)
 - **Register slash commands** via `registration.registerSlashCommand(...)` — interactive `/command` handlers
 - **Offer capabilities** via `registration.offer(...)` — expose an API to other plugins
 - **Request capabilities** via `registration.request<T>(pluginId)` — consume another plugin's API
@@ -118,7 +118,7 @@ Use `self-improvement__insight` to log observations during development.
 
 Workflows are multi-step interactive flows registered by plugins. They receive a `DroneWorkflowContext` with `elicit` (for asking the user questions), `projectDir`, `config`, `requestCapability`, and `enablePlugin` (for dynamically enabling plugins mid-session). Workflows can return a `toolResult` (JSON for the caller) and/or a `kickMessage` (synthetic user message to re-enter the chat loop).
 
-Existing workflows: `skills__create`, `persona__create`, `bootstrap__project`, `bootstrap__user`.
+Existing workflows: `skills__create`, `persona__create`.
 
 ### Macros
 
@@ -143,7 +143,7 @@ The following subsystems have dedicated documentation in `docs/agents/`:
 - **MCP Plugin** (`docs/agents/mcp-plugin.md`) — Deferred list/mount via the runtime `ToolRegistry` + `runtime__*` meta-tools, per-server resource/prompt helpers, LLM-generated descriptions, persona filtering
 - **Herdr Plugin** (`docs/agents/herdr-plugin.md`) — Agent `idle`/`working` state + session resume command for the Herdr multiplexer (ADR 239)
 - **Portable Context** (`docs/agents/portable-context.md`) — Versioned JSON context serialization + brand-new-session continuation; the `checkpoint` plugin and `--output-json` commands (ADR 246/247)
-- **Memory Pipeline** (`docs/agents/memory-pipeline.md`) — The session-collection → memory-retrieval pipeline and the opinionated `bootstrap__swarm-memory` default
+- **Memory Pipeline** (`docs/agents/memory-pipeline.md`) — The session-collection → memory-retrieval pipeline and the opinionated `memory-ingest` playbook default
 - **Keyword Wiki Index** (`docs/adr/260-keyword-wiki-index-and-beacon-fusion.md`) — the beacon's FTS5 keyword index (porter for coverage, trigram for exact lookup) and beacon-side retrieval fusion; supersedes ADR 245 D1/D2
 - **Provider / Model Config** (`docs/agents/provider-model-config.md`) — Protocols (code) vs providers (data) vs models, and the `config.providers` schema
 - **Embedding Providers** (`docs/agents/embedding-providers.md`) — The beacon's ONNX (default) and Ollama embedding backends, the `embedding` config block, the model registry, and the index fingerprint (ADR 259)

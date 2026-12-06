@@ -425,3 +425,23 @@ export type DroneMacrosCapability = {
   registerProvider: (provider: DroneMacroProvider) => void;
   unregisterProvider: (providerId: string) => void;
 };
+
+// ── Cron capability ─────────────────────────────────────────────────
+
+/**
+ * One crontab entry, keyed by a marker comment line. The marker makes the
+ * entry idempotent: a repeated ensure replaces the line under the marker
+ * instead of appending a duplicate.
+ */
+export type DroneCronEntry = { marker: string; line: string };
+
+/**
+ * Capability offered by the cron plugin. Lets other plugins read and edit
+ * the current user's crontab without a shell.
+ */
+export type DroneCronCapability = {
+  readCrontab: () => Promise<string[]>;
+  hasEntry: (marker: string) => Promise<boolean>;
+  ensureEntry: (entry: DroneCronEntry) => Promise<void>;
+  removeEntry: (marker: string) => Promise<void>;
+};

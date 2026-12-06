@@ -79,7 +79,7 @@ drone-agent
 
 The first time you run `drone-agent`, it will probe for available LLM providers (Ollama, Anthropic, OpenAI, OpenRouter) and ask you how to connect. Accept the default (local) if you have Ollama running locally, or choose a cloud provider and enter an API key.
 
-After that, `drone-agent` will introduce itself and ask if you want it to help you set it up.
+After that, `drone-agent` starts a session. To get setup help for a standalone agent, a beacon, a coordinator, memory ingest, a gateway, or a swarm project, start it with `drone-agent --plugin bootstrap` and ask the agent; the `bootstrap__list` and `bootstrap__read` tools give it the reference material and step-by-step playbooks.
 
 ## Configuration
 
