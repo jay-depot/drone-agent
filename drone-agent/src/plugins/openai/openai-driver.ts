@@ -7,6 +7,7 @@ import {
   fromOpenAiResponse,
   toOpenAiMessage,
   toOpenAiTools,
+  accumulateOpenAiStream,
   type OpenAiChatRequest,
   type OpenAiChatResponse,
 } from '../../shared/openai-compatible.js';
@@ -184,6 +185,11 @@ export function createOpenAiProvider(
       body.usage = { include: true };
     }
 
+    if (request.onDelta) {
+      body.stream = true;
+      body.stream_options = { include_usage: true };
+    }
+
     return body as OpenAiChatRequest;
   };
 
@@ -281,6 +287,13 @@ export function createOpenAiProvider(
 
       let data: OpenAiChatResponse;
       try {
+        if (request.onDelta && response.body) {
+          const accumulated = await accumulateOpenAiStream(
+            response.body,
+            request.onDelta
+          );
+          return fromOpenAiResponse(accumulated);
+        }
         const responseText = await response.text();
         if (debug) {
           console.error(

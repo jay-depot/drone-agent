@@ -18,7 +18,7 @@ updated: 2026-12-06T01:47:42.525Z
 
 drone-agent dependency sweep on branch `rc/beta-1` (2026-12-05, commit a99a9538): `pnpm audit` 54 advisories (1 critical, 28 high, 22 moderate, 3 low) across 15 packages → **0**, plus CI now runs on `rc/*`.
 
-**Constraint (key):** the host sets pnpm `minimumReleaseAge: 1440` (24h supply-chain cooldown) globally in `~/.config/pnpm/config.yaml`, NOT in the repo. `pnpm audit --fix update`/`--fix override` resolve to the *latest* patched versions and then add a `minimumReleaseAgeExclude` block to bypass the cooldown — a supply-chain-rule violation; also they churn/reorder unrelated manifests. Do not commit that output. Correct approach: pick the newest patched version already ≥24h old (`npm view <pkg> time --json` vs `date -u`), hand-edit, `pnpm install` (must report "Lockfile passes supply-chain policies").
+**Constraint (key):** the host sets pnpm `minimumReleaseAge: 1440` (24h supply-chain cooldown) globally in `~/.config/pnpm/config.yaml`, NOT in the repo. `pnpm audit --fix update`/`--fix override` resolve to the _latest_ patched versions and then add a `minimumReleaseAgeExclude` block to bypass the cooldown — a supply-chain-rule violation; also they churn/reorder unrelated manifests. Do not commit that output. Correct approach: pick the newest patched version already ≥24h old (`npm view <pkg> time --json` vs `date -u`), hand-edit, `pnpm install` (must report "Lockfile passes supply-chain policies").
 
 **Direct-dependency lifts:** drone-agent tar 7.5→8.1.3; drone-beacon ws ^8.23.1 + minimatch ^11.0.10; drone-swarm-common ws ^8.23.1 + vitest ^5.1.2; root vitest ^5.1.2; drone-coordinator @fastify/static ^10.1.12; drone-coordinator-ui react-router-dom ^7.18.7.
 

@@ -212,6 +212,7 @@ export type {
   DroneMacroProvider,
   DroneLlmProvider,
   DroneChatRequest,
+  DroneStreamDelta,
   DroneLlmProviderRegistration,
 } from './provider-types.js';
 export { DroneLlmError } from './provider-types.js';

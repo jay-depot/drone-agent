@@ -32,22 +32,20 @@ import type React from 'react';
  * (JSON with arrows) is used as fallback.
  */
 
-import { Box, Text, useApp, useInput } from 'ink';
+import { Box, useApp, useInput } from 'ink';
 import os from 'node:os';
 import path from 'node:path';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AssistantMessageBlock } from './components/AssistantMessageBlock.js';
 import { ChatLog } from './components/ChatLog.js';
 import { CompletionMenu } from './components/CompletionMenu.js';
 import { ElicitationPrompt } from './components/ElicitationPrompt.js';
 import { InputLine } from './components/InputLine.js';
 import { MidPanel } from './components/MidPanel.js';
-import { ReasoningBlock } from './components/ReasoningBlock.js';
 import { StatusBar } from './components/StatusBar.js';
-import { ToolCallProgress } from './components/ToolCallProgress.js';
 import { useChatLog } from './hooks/useChatLog.js';
 import { useColorOverrides } from './hooks/useColorOverrides.js';
 import { useCompletion } from './hooks/useCompletion.js';
+import { useConversationEventBridge } from './hooks/useConversationEventBridge.js';
 import { useDebouncedWindowSize } from './hooks/useDebouncedWindowSize.js';
 import { usePerformanceDrain } from './hooks/usePerformanceDrain.js';
 import { useElicitation } from './hooks/useElicitation.js';
@@ -59,10 +57,8 @@ import {
   type DroneTuiOptions,
   type MidPanelWidget,
 } from './types.js';
-import type { DroneColorScheme } from './theme.js';
 import type { DroneToolDescriptor } from 'drone-core';
 import { CANCEL_SENTINEL } from '../runtime/conversation-service.js';
-import { preview, PREVIEW_MAX } from './shared/format.js';
 
 /** Build a prompt label like `drone> ` or `unix-beard> `. */
 function buildPromptLabel(opts: DroneTuiOptions): string {
@@ -98,6 +94,7 @@ export function App(opts: DroneTuiOptions): React.JSX.Element {
     addItem,
     updateItem,
     commitItem,
+    removeItem,
     clear: clearTail,
   } = useTailRegion();
   const {
@@ -114,10 +111,6 @@ export function App(opts: DroneTuiOptions): React.JSX.Element {
   // Debounce resize events to reduce flicker during window-drag gestures.
   usePerformanceDrain();
   const { columns } = useDebouncedWindowSize(120);
-
-  // ── Scheme ref for event listener (avoids stale closure) ────────────
-  const schemeRef = useRef<DroneColorScheme>(scheme);
-  schemeRef.current = scheme;
 
   // ── TUI config: syntax highlighting colors and code background ─────
   const tuiConfig = useMemo(() => {
@@ -185,19 +178,6 @@ export function App(opts: DroneTuiOptions): React.JSX.Element {
   const syntaxColors = tuiConfig?.syntaxHighlighting?.colors;
   const codeBackground = tuiConfig?.syntaxHighlighting?.codeBackground;
 
-  // Refs for event listener (avoids stale closure)
-  const syntaxColorsRef = useRef<Record<string, string> | undefined>(
-    syntaxColors
-  );
-  syntaxColorsRef.current = syntaxColors;
-  const codeBackgroundRef = useRef<string | undefined>(codeBackground);
-  codeBackgroundRef.current = codeBackground;
-
-  // Terminal columns for event-listener render callbacks (avoids stale
-  // closure on the debounced width, same pattern as the refs above).
-  const columnsRef = useRef<number | undefined>(columns);
-  columnsRef.current = columns;
-
   // ── Mid-panel widget state ────────────────────────────────────────────
   const midPanelWidgetsRef = useRef<MidPanelWidget[]>([]);
 
@@ -238,383 +218,20 @@ export function App(opts: DroneTuiOptions): React.JSX.Element {
     homedir: os.homedir(),
   });
 
-  // ── Tail item tracking refs (for event listener) ────────────────────
-  const currentReasoningId = useRef<string | null>(null);
-  const currentReasoningText = useRef<string>('');
-  const currentMessageId = useRef<string | null>(null);
-  const currentMessageText = useRef<string>('');
-  const currentCompactionId = useRef<string | null>(null);
-
-  // Accumulates streaming output lines per in-flight tool call.
-  // Keyed by tool call id; value holds the tail item id, tool name, and
-  // accumulated lines so the render component can show streaming output.
-  const toolProgressRef = useRef<
-    Map<
-      string,
-      {
-        id: string;
-        name: string;
-        lines: string[];
-        args: Record<string, unknown>;
-        startedAt: number;
-      }
-    >
-  >(new Map());
-
-  // ── Conversation event listener ─────────────────────────────────────
-  // Store callbacks in refs to avoid re-subscribing on every render.
-  const logRef = useRef(log);
-  logRef.current = log;
-  const appendEntryRef = useRef(appendEntry);
-  appendEntryRef.current = appendEntry;
-  const addItemRef = useRef(addItem);
-  addItemRef.current = addItem;
-  const updateItemRef = useRef(updateItem);
-  updateItemRef.current = updateItem;
-  const commitItemRef = useRef(commitItem);
-  commitItemRef.current = commitItem;
-  const clearTailRef = useRef(clearTail);
-  clearTailRef.current = clearTail;
-
-  // Uses the tail region to buffer all in-flight content as live components,
-  // then commits them atomically when the content completes. The live
-  // component is carried into the <Static> scrollback (as ChatEntry.node),
-  // preserving its formatting; toEntry() only supplies a plain-text fallback.
-  useEffect(() => {
-    const unregister = opts.engine.onConversationEvent?.(event => {
-      const s = schemeRef.current;
-      const {
-        log: logFn,
-        appendEntry: appendFn,
-        addItem: addFn,
-        updateItem: updateFn,
-        commitItem: commitFn,
-        clearTail: clearFn,
-      } = {
-        log: logRef.current,
-        appendEntry: appendEntryRef.current,
-        addItem: addItemRef.current,
-        updateItem: updateItemRef.current,
-        commitItem: commitItemRef.current,
-        clearTail: clearTailRef.current,
-      };
-
-      // Apply a finished tool result to its tail item and commit it to the
-      // static zone at once. Keyed by call id, so parallel calls never
-      // collide. A missing tail item (e.g. a consumer that only sees the
-      // batch) is a no-op.
-      const applyToolResult = (
-        callId: string,
-        name: string,
-        args: Record<string, unknown>,
-        content: string
-      ): void => {
-        const entry = toolProgressRef.current.get(callId);
-        if (!entry || !entry.id) return;
-        const isError = content.startsWith(name + ' failed');
-        const toolDef = opts.engine.getTool(name);
-        const customRender = toolDef?.renderComponent;
-        const outputLines = entry.lines;
-        const component = customRender ? (
-          (customRender({
-            name,
-            arguments: args,
-            result: content,
-            status: isError ? ('error' as const) : ('done' as const),
-            scheme: s as unknown,
-            outputLines,
-            elapsedMs: Date.now() - entry.startedAt,
-            syntaxColors: syntaxColorsRef.current,
-            codeBackground: codeBackgroundRef.current,
-            columns: columnsRef.current,
-          }) as React.ReactNode)
-        ) : (
-          <ToolCallProgress
-            name={name}
-            args={args}
-            result={content}
-            status={isError ? 'error' : 'done'}
-            scheme={s}
-            outputLines={outputLines}
-          />
-        );
-        const scrollbackText = isError
-          ? content
-          : preview(content, PREVIEW_MAX);
-        updateFn(entry.id, component, () => ({
-          text: isError
-            ? `✗ ${name}: ${content}`
-            : `← ${name}: ${scrollbackText}`,
-          kind: isError ? 'error' : 'toolResult',
-        }));
-        try {
-          const committed = commitFn(entry.id);
-          appendFn(committed);
-        } catch {
-          // Item may have been already committed; skip.
-        }
-        toolProgressRef.current.delete(callId);
-      };
-
-      switch (event.kind) {
-        case 'reasoning': {
-          const trimmed = event.content.trim();
-          if (trimmed.length === 0) break;
-          currentReasoningText.current = trimmed;
-          if (!currentReasoningId.current) {
-            const id = addFn(
-              'reasoning',
-              <ReasoningBlock content={trimmed} scheme={s} />,
-              () => ({
-                text: `💭 ${currentReasoningText.current}`,
-                kind: 'reasoning',
-              })
-            );
-            currentReasoningId.current = id;
-          } else {
-            updateFn(
-              currentReasoningId.current,
-              <ReasoningBlock content={trimmed} scheme={s} />,
-              () => ({
-                text: `💭 ${currentReasoningText.current}`,
-                kind: 'reasoning',
-              })
-            );
-          }
-          break;
-        }
-        case 'toolProgress': {
-          const entry = toolProgressRef.current.get(event.callId);
-          if (!entry || !entry.id) break;
-          entry.lines.push(event.content);
-          const toolDef = opts.engine.getTool(event.name);
-          const customRender = toolDef?.renderComponent;
-          const component = customRender ? (
-            (customRender({
-              name: event.name,
-              arguments: entry.args,
-              status: 'running' as const,
-              scheme: s as unknown,
-              outputLines: [...entry.lines],
-              elapsedMs: Date.now() - entry.startedAt,
-              syntaxColors: syntaxColorsRef.current,
-              codeBackground: codeBackgroundRef.current,
-              columns: columnsRef.current,
-            }) as React.ReactNode)
-          ) : (
-            <ToolCallProgress
-              name={event.name}
-              args={entry.args}
-              status="running"
-              scheme={s}
-              outputLines={[...entry.lines]}
-            />
-          );
-          updateItem(entry.id, component, () => ({
-            text: `→ ${event.name}`,
-            kind: 'toolCall' as const,
-          }));
-          break;
-        }
-        case 'reasoningComplete': {
-          if (currentReasoningId.current) {
-            const entry = commitFn(currentReasoningId.current);
-            appendFn(entry);
-            currentReasoningId.current = null;
-            currentReasoningText.current = '';
-          }
-          break;
-        }
-        case 'toolCallBatch': {
-          for (const tc of event.toolCalls) {
-            toolProgressRef.current.set(tc.callId, {
-              id: '',
-              name: tc.name,
-              lines: [],
-              args: tc.arguments,
-              startedAt: Date.now(),
-            });
-            // Look up custom render component if registered
-            const toolDef = opts.engine.getTool(tc.name);
-            const customRender = toolDef?.renderComponent;
-            const component = customRender ? (
-              (customRender({
-                name: tc.name,
-                arguments: tc.arguments,
-                status: 'running' as const,
-                scheme: s as unknown,
-                elapsedMs: 0,
-                syntaxColors: syntaxColorsRef.current,
-                codeBackground: codeBackgroundRef.current,
-                columns: columnsRef.current,
-              }) as React.ReactNode)
-            ) : (
-              <ToolCallProgress
-                name={tc.name}
-                args={tc.arguments}
-                status="running"
-                scheme={s}
-              />
-            );
-
-            const id = addFn('toolCall', component, () => ({
-              text: `→ ${tc.name}(${preview(JSON.stringify(tc.arguments), PREVIEW_MAX)})`,
-              kind: 'toolCall',
-            }));
-            const entry = toolProgressRef.current.get(tc.callId);
-            if (entry) entry.id = id;
-          }
-          break;
-        }
-        case 'toolResult': {
-          applyToolResult(
-            event.callId,
-            event.name,
-            event.arguments,
-            event.content
-          );
-          break;
-        }
-        case 'toolResultBatch': {
-          // Fallback for consumers that only observe the batch: the per-call
-          // `toolResult` events normally commit each item as it finishes, so
-          // this only handles items still in the tail. The batch carries no
-          // call id, so match remaining tail items by tool name.
-          const consumed = new Set<string>();
-          for (const result of event.results) {
-            const match = [...toolProgressRef.current.entries()].find(
-              ([callId, entry]) =>
-                !consumed.has(callId) && entry.name === result.name && entry.id
-            );
-            if (match) {
-              consumed.add(match[0]);
-              applyToolResult(
-                match[0],
-                result.name,
-                result.arguments,
-                result.content
-              );
-            }
-          }
-          break;
-        }
-        case 'assistantMessage': {
-          currentMessageText.current = event.content;
-          if (!currentMessageId.current) {
-            const id = addFn(
-              'assistantMessage',
-              <AssistantMessageBlock
-                content={event.content}
-                scheme={s}
-                syntaxColors={syntaxColorsRef.current}
-                codeBackground={codeBackgroundRef.current}
-              />,
-              () => ({
-                text: currentMessageText.current,
-                kind: 'markdown',
-              })
-            );
-            currentMessageId.current = id;
-          } else {
-            updateFn(
-              currentMessageId.current,
-              <AssistantMessageBlock
-                content={event.content}
-                scheme={s}
-                syntaxColors={syntaxColorsRef.current}
-                codeBackground={codeBackgroundRef.current}
-              />,
-              () => ({
-                text: currentMessageText.current,
-                kind: 'markdown',
-              })
-            );
-          }
-          break;
-        }
-        case 'assistantMessageComplete': {
-          if (currentMessageId.current) {
-            const entry = commitFn(currentMessageId.current);
-            appendFn(entry);
-            currentMessageId.current = null;
-            currentMessageText.current = '';
-          }
-          break;
-        }
-        case 'compaction': {
-          if (event.status === 'started') {
-            // Clear any previous compaction item that wasn't committed
-            if (currentCompactionId.current) {
-              try {
-                const entry = commitItem(currentCompactionId.current);
-                appendEntry(entry);
-              } catch {
-                // Already committed or removed
-              }
-            }
-            const id = addItem(
-              'compaction',
-              <Text color={s.compaction}>📦 {event.message}</Text>,
-              () => ({
-                text: `📦 ${event.message}`,
-                kind: 'compaction',
-              })
-            );
-            currentCompactionId.current = id;
-          } else {
-            // 'completed' or 'failed' — update and commit
-            if (currentCompactionId.current) {
-              updateItem(
-                currentCompactionId.current,
-                <Text color={s.compaction}>📦 {event.message}</Text>,
-                () => ({
-                  text: `📦 ${event.message}`,
-                  kind: 'compaction',
-                })
-              );
-              try {
-                const entry = commitItem(currentCompactionId.current);
-                appendEntry(entry);
-              } catch {
-                // Already committed or removed
-              }
-              currentCompactionId.current = null;
-            } else {
-              // No tail item to update — just log directly
-              log(`📦 ${event.message}`, 'compaction');
-            }
-          }
-          break;
-        }
-        case 'error': {
-          // Clear any in-flight tail items on error
-          clearFn();
-          currentReasoningId.current = null;
-          currentReasoningText.current = '';
-          toolProgressRef.current.clear();
-          currentMessageId.current = null;
-          currentMessageText.current = '';
-          currentCompactionId.current = null;
-          logFn(`Error: ${event.message}`, 'error');
-          break;
-        }
-        case 'notice': {
-          logFn(event.content, 'notice');
-          break;
-        }
-        case 'aside': {
-          // Commit immediately (no tail item) so the side-query cannot
-          // collide with a streaming main reply.
-          appendFn({
-            text: `${event.question}\n${event.answer}`,
-            kind: 'aside',
-          });
-          break;
-        }
-      }
-    });
-    return () => unregister?.();
-  }, [opts.engine]);
+  useConversationEventBridge({
+    engine: opts.engine,
+    scheme,
+    syntaxColors,
+    codeBackground,
+    columns,
+    log,
+    appendEntry,
+    addItem,
+    updateItem,
+    commitItem,
+    removeItem,
+    clearTail,
+  });
 
   // ── Host slash-command context ────────────────────────────────────────
   // Wire the TUI's rich context (colored logger, exit, printHelp) into the

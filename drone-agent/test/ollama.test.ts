@@ -787,6 +787,24 @@ describe('accumulateOllamaStream', () => {
 
     expect(result.message.tool_calls).toBeUndefined();
   });
+
+  it('calls onDelta for content and thinking increments', async () => {
+    const deltas: Array<{ channel: string; text: string }> = [];
+    await accumulateOllamaStream(
+      streamOf([
+        { message: { content: 'Hello, ', thinking: 'pon' } },
+        { message: { content: 'world', thinking: 'dering' } },
+      ]),
+      delta => deltas.push(delta)
+    );
+
+    expect(deltas).toEqual([
+      { channel: 'content', text: 'Hello, ' },
+      { channel: 'reasoning', text: 'pon' },
+      { channel: 'content', text: 'world' },
+      { channel: 'reasoning', text: 'dering' },
+    ]);
+  });
 });
 
 describe('ollama stream abort', () => {
