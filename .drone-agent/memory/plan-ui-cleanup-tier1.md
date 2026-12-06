@@ -6,7 +6,7 @@ tags:
   - ui
   - coordinator-ui
 created: 2026-12-05T19:05:43.388Z
-updated: 2026-12-05T19:05:43.388Z
+updated: 2026-12-06T06:27:34.489Z
 ---
 
 # Plan: Coordinator UI Cleanup (Tier 1)
@@ -98,6 +98,55 @@ The file `drone-coordinator-ui/src/pages/trust.test.tsx` tests no page named "tr
 
 - Step 4 and Step 5 remove dependencies. A dependency may have a hidden use. Grep for each package name before you remove it.
 - The `dist/` removal in Step 3 can break a running dev server. Stop the server first.
+
+---
+
+## Work Summary (completed 2026-12-06, commit 7cc3c629)
+
+All eight steps done and validated. Branch: feat/ui-cleanup-tier1.
+
+1. settings.tsx now reads `status` and `tlsFingerprint` from the `/health`
+   payload instead of a hardcoded `"ok"`. The plan named only the `status`
+   field, but the TLS row was ALSO wrong: it read `health.fingerprint` while
+   the endpoint returns `tlsFingerprint`, and the "Web UI port" row read
+   `health.webPort` which the endpoint never returns. Fixed both; removed the
+   dead port row. Added settings.test.tsx (4 tests); the discriminating test
+   feeds `status: 'degraded'`, so a re-introduced hardcoded value fails.
+2. Favicon: used `src/assets/favicon.svg` (NOT `public/`) + link
+   `href="/src/assets/favicon.svg"`. Reason: the coordinator serves only
+   `/assets/*` plus the SPA fallback, so a `public/` root asset would 404 in
+   production. Vite hashes it into `dist/assets/favicon-*.svg` and rewrites
+   index.html. Verified in the built output and in a browser (200, svg).
+3. `dist/` was already untracked and covered by the root `.gitignore` `dist/`
+   rule — no change needed (confirmed with `git ls-files` / `git check-ignore`).
+4. Removed `lucide-react`, `postcss`, `autoprefixer`. KEPT `shadcn`: it is
+   load-bearing — `@import 'shadcn/tailwind.css'` supplies the
+   `data-horizontal`/`data-vertical`/`data-active` custom variants that
+   separator.tsx needs. Proven by deleting the import and rebuilding: the
+   `[data-orientation=horizontal]` rules dropped from 10 to 0.
+5. Removed the legacy `tailwindcss-animate` plugin and its `@plugin` line;
+   kept the v4-native `tw-animate-css`. Both had emitted duplicate
+   `.animate-in` rules. Animation utilities verified equivalent in the build.
+6. Deleted `src/components/ui/scroll-area.tsx` (no importers).
+7. Deleted `src/components/ui/tabs.tsx` (no importers).
+8. `trust.test.tsx` was misnamed but its 5 tests were NOT duplicates — they
+   covered the verification code, approve-by-ID, and the awaiting-confirmation
+   CTA. Relocated them into `beacon-detail.test.tsx` (+2) and
+   `topology.test.tsx` (+3), then deleted `trust.test.tsx`. Coverage retained.
+
+Extra fix (not in the plan): added `/health` to the Vite dev proxy in
+`vite.config.ts`. The settings page fetches `/health`, but the proxy only
+forwarded `/api` and `/ws`, so in `pnpm dev` the request hit the SPA fallback
+and returned HTML — validation 6 ("status shows the real value") could not pass
+in the dev workflow without this.
+
+Validation: LSP clean; `pnpm run lint` passes; `pnpm -r run build` passes;
+`pnpm run test` 4914 passed / 19 skipped; `pnpm --filter drone-coordinator-ui
+run build` passes. Manual in a real browser against the coordinator-served UI:
+settings shows the real status; favicon 200 with zero console errors.
+
+Tier 2 refactors (merge duplicate list pages, extract hooks, merge skill
+editors) were explicitly out of scope and remain in the `roadmap` backlog.
 
 ---
 
