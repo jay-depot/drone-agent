@@ -6,6 +6,7 @@ import type {
   DroneLogger,
   DroneLlmProvider,
   DroneLlmUsage,
+  DroneStreamDelta,
 } from 'drone-core';
 import { Ollama, type ShowResponse } from 'ollama';
 import type { ToolCall } from 'ollama';
@@ -268,7 +269,8 @@ export async function accumulateOllamaStream(
     message?: { content?: string; thinking?: string; tool_calls?: ToolCall[] };
     prompt_eval_count?: number;
     eval_count?: number;
-  }>
+  }>,
+  onDelta?: (delta: DroneStreamDelta) => void
 ): Promise<{
   message: { content: string; thinking: string; tool_calls?: ToolCall[] };
   prompt_eval_count?: number;
@@ -280,8 +282,14 @@ export async function accumulateOllamaStream(
   let promptEval: number | undefined;
   let evalCount: number | undefined;
   for await (const chunk of stream) {
-    if (chunk.message?.content) content += chunk.message.content;
-    if (chunk.message?.thinking) thinking += chunk.message.thinking;
+    if (chunk.message?.content) {
+      content += chunk.message.content;
+      onDelta?.({ channel: 'content', text: chunk.message.content });
+    }
+    if (chunk.message?.thinking) {
+      thinking += chunk.message.thinking;
+      onDelta?.({ channel: 'reasoning', text: chunk.message.thinking });
+    }
     if (chunk.message?.tool_calls && chunk.message.tool_calls.length > 0) {
       toolCalls = chunk.message.tool_calls;
     }
@@ -421,6 +429,7 @@ export function createOllamaProvider(providerConfig: {
       parameters,
       extra,
       signal,
+      onDelta,
     }: DroneChatRequest) => {
       let response;
       const options = buildOllamaOptions({ parameters, extra });
@@ -450,7 +459,7 @@ export function createOllamaProvider(providerConfig: {
           else signal.addEventListener('abort', onAbort, { once: true });
         }
         try {
-          response = await accumulateOllamaStream(stream);
+          response = await accumulateOllamaStream(stream, onDelta);
         } finally {
           signal?.removeEventListener('abort', onAbort);
         }

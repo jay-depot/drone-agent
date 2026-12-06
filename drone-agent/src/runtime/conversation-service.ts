@@ -739,7 +739,7 @@ export function createConversationService({
          */
         async function runWithRetry(
           provider: DroneLlmProvider,
-          request: DroneChatRequest
+          request: DroneChatRequest,
           onBeforeRetry?: () => void
         ): Promise<DroneChatResponse> {
           let failureCount = 0;
