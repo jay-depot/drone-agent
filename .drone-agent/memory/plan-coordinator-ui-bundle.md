@@ -7,7 +7,7 @@ tags:
   - coordinator
   - ui
 created: 2026-12-05T19:05:13.612Z
-updated: 2026-12-05T19:05:13.612Z
+updated: 2026-12-06T01:07:02.167Z
 ---
 
 # Plan: Bundle the Coordinator Web UI into the Coordinator Package
@@ -230,3 +230,45 @@ Open `docker/drone-coordinator.Dockerfile`. The runtime stage copies a dangling 
 
 - The build order matters. The UI package must build before the coordinator copies its output. The root `pnpm -r build` is topological. Confirm this.
 - The `dist/ui` copy must survive `tsc -b`. Confirm the copy runs after the TypeScript build.
+
+---
+
+## Execution summary — completed 2026-12-05 (branch `feat/coordinator-ui-bundle`, commit `456d8987`)
+
+All steps done. All 7 validation criteria pass.
+
+- Step 1: `resolveUiDistPath()` now checks `path.join(__dirname, 'ui')` first.
+- Step 2: added `drone-coordinator/scripts/copy-ui.mjs`; build script is `tsc -b && node scripts/copy-ui.mjs`.
+- Step 3: removed the `drone-coordinator-ui` workspace dependency; `pnpm-lock.yaml` synced.
+- Step 4: `files: ["dist", "bin", "dist/ui"]`.
+- Step 5: Docker runtime stage drops the dangling `drone-coordinator-ui` workspace symlink.
+
+### Deviations and findings
+
+- Step 5 premise was imprecise. No branch or commit ever copied `/app/drone-coordinator-ui`
+  in the runtime stage (recovered from git history). The real defect is a dangling workspace
+  symlink (`drone-coordinator/node_modules/drone-coordinator-ui`) carried by the wholesale
+  coordinator copy from the builder's `pnpm install`. The bundled UI already travels inside
+  `drone-coordinator/dist/ui`. Fix: a `RUN rm -rf` for that symlink. Verified by building the
+  image and fetching the UI over the web port.
+- Plan Risk 1 (build order) confirmed. After the dependency edge is removed, the UI still
+  builds before the coordinator (both descend from drone-swarm-common). Verified over repeated
+  clean builds and at high `--workspace-concurrency`.
+- Plan Risk 2 (`dist/ui` survives `tsc -b`) confirmed. The copy script runs after `tsc -b` in
+  the same build script.
+- Build gotcha found: `rm -rf drone-coordinator/dist` without also removing the gitignored
+  `tsconfig.tsbuildinfo` makes `tsc -b` emit nothing, so only `copy-ui.mjs` runs and `dist`
+  has `ui/` but no `index.js`. Docker has no `.dockerignore`, so a dirty local `dist` leaks
+  into the image and crashes at startup. Clean both.
+
+### Validation evidence
+
+1. LSP: clean.
+2. `pnpm run lint`: pass.
+3. `pnpm -r run build`: pass.
+4. `pnpm run test`: 4896 passed, 19 skipped.
+5. `drone-coordinator/dist/ui/index.html` exists after build.
+6. `pnpm --filter drone-coordinator pack --dry-run`: `dist/ui` (8 files incl. `index.html`) and `bin` present; no `src`/`test`.
+7. Installed the packed tarball, started the coordinator, fetched the UI over HTTP (200).
+
+`plan-npm-publish-readiness` precondition is now satisfied.

@@ -1640,5 +1640,9 @@
   {
     "timestamp": "2026-12-05T22:09:03.455Z",
     "insight": "When two paths must reach the same result (\"between-rounds cancel\" and \"mid-call abort\" both return CANCEL_SENTINEL), they must also agree on the side effects that ACCOMPANY that result. The abort-LLM-call change added a `catch` that returned CANCEL_SENTINEL directly, skipping the loop-top `cancelled = false` reset that the between-rounds path performs — so `cancelled` leaked across turns and the next sendUserMessage was silently swallowed. A returning-early path silently omits every state reset the original path did on the way out. Rule: when you add a second exit path to a function that returns a sentinel, audit EVERY piece of per-turn state the original path resets, and reset it on the new path too (here: in a shared `finally`). The plan's own D6 asserted \"same result as a between-rounds cancel\" and was wrong precisely because it ignored the accompanying reset."
+  },
+  {
+    "timestamp": "2026-12-06T01:07:07.529Z",
+    "insight": "Docker builds here have no .dockerignore, so `docker build` of any package that COPYs a workspace package will bake the LOCAL working tree into the image. A stale local build artifact (e.g. a gitignored tsconfig.tsbuildinfo left behind after `rm -rf dist`) then leaks into the image and crashes it at runtime. I hit this: `rm -rf drone-coordinator/dist` without also removing tsconfig.tsbuildinfo made `tsc -b` a no-op, so only the post-build copy script ran and dist/ had ui/ but no index.js; the coordinator image then died with ERR_MODULE_NOT_FOUND. Fix: remove both dist AND the .tsbuildinfo when forcing a clean rebuild, and verify the built dist before trusting a docker build. Consider adding a .dockerignore."
   }
 ]
