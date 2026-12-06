@@ -324,6 +324,10 @@ async function handleGenerateWebToken(config: Config) {
 }
 
 function resolveUiDistPath(): string {
+  const bundledPath = path.join(__dirname, 'ui');
+  if (existsSync(bundledPath)) {
+    return bundledPath;
+  }
   const monorepoPath = path.resolve(
     __dirname,
     '../../drone-coordinator-ui/dist'

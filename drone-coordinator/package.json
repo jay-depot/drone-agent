@@ -8,8 +8,13 @@
   "bin": {
     "drone-coordinator": "./bin/drone-coordinator"
   },
+  "files": [
+    "dist",
+    "bin",
+    "dist/ui"
+  ],
   "scripts": {
-    "build": "tsc -b",
+    "build": "tsc -b && node scripts/copy-ui.mjs",
     "typecheck": "tsc -b --pretty false",
     "clean": "rm -rf dist tsconfig.tsbuildinfo",
     "start": "node ./bin/drone-coordinator",
@@ -24,7 +29,6 @@
     "@fastify/static": "^10.1.2",
     "@fastify/websocket": "^11.2.0",
     "better-sqlite3": "^11.8.1",
-    "drone-coordinator-ui": "workspace:*",
     "drone-core": "workspace:*",
     "drone-swarm-common": "workspace:*",
     "fastify": "^5.12.6",
