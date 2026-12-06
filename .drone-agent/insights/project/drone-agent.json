@@ -1644,5 +1644,9 @@
   {
     "timestamp": "2026-12-06T01:07:07.529Z",
     "insight": "Docker builds here have no .dockerignore, so `docker build` of any package that COPYs a workspace package will bake the LOCAL working tree into the image. A stale local build artifact (e.g. a gitignored tsconfig.tsbuildinfo left behind after `rm -rf dist`) then leaks into the image and crashes it at runtime. I hit this: `rm -rf drone-coordinator/dist` without also removing tsconfig.tsbuildinfo made `tsc -b` a no-op, so only the post-build copy script ran and dist/ had ui/ but no index.js; the coordinator image then died with ERR_MODULE_NOT_FOUND. Fix: remove both dist AND the .tsbuildinfo when forcing a clean rebuild, and verify the built dist before trusting a docker build. Consider adding a .dockerignore."
+  },
+  {
+    "timestamp": "2026-12-06T01:17:39.646Z",
+    "insight": "The repo's `docs/adr/index.md` is missing a row for ADR 283 (`283-swarm-beacon-connect-retry`). The file `docs/adr/283-swarm-beacon-connect-retry.md` exists and the vault `decisions/index.md` carries the 283 row, but the repo index skips from 284 to 282. Present before the ADR 291 ingest (`git show HEAD:docs/adr/index.md` lacks it), so it is not a regression from that pass — likely dropped when the ADR 283 ingest edited the repo index. Action: add the missing 283 row to `docs/adr/index.md` (keep it newest-first with the other rows). Worth a sweep to confirm no other repo-index rows are missing, since the repo index is the canonical home and the vault rows are pointer stubs."
   }
 ]
