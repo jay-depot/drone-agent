@@ -1543,9 +1543,9 @@ export function createConversationService({
         cancelled = false;
         activeTurnAbort = undefined;
         // Any steering messages that never reached a loop boundary targeted a
-        // round that is now over. Discard them and tell the user. The local
-        // `emit` is out of scope here, so use the engine hook directly (same
-        // fire-and-forget pattern as the loop-top absorption).
+        // round that is now over. Discard them and tell the user via the
+        // engine hook directly (same fire-and-forget pattern as the loop-top
+        // absorption).
         if (steeringMessages.length > 0) {
           for (const msg of steeringMessages.splice(0)) {
             engine
