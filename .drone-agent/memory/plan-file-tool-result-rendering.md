@@ -222,3 +222,62 @@ Add the line-numbered red/green diff snippet. Show the `-` and `+` lines with co
 
 - The `===` marker in the read block may be redundant after the change. Decide if it stays.
 - The diff parse must handle multiple hunks and a `\ No newline at end of file` marker.
+
+## Execution summary (2026-12-05, commit 7ed64655)
+
+Status: COMPLETE. Branch `feat/file-tool-result-rendering`.
+
+### Part A — FileReadBlock
+
+- Added `previewLines()` with `MAX_PREVIEW_LINES = 21`, `ELIDE_HEAD = 10`,
+  `ELIDE_TAIL = 10` exactly as the plan specified.
+- Extracted a `highlightCode()` helper so the head and tail blocks share one
+  lowlight/render call. Both keep syntax highlighting and width mode.
+- The ellipsis line renders in literal `gray`.
+- DECISION (Risks item): the `===` marker is REMOVED. The ellipsis is now the
+  truncation cue; keeping both doubled the "more content" signal.
+
+### Part B — FileApplyDiffBlock
+
+- Renders the line-numbered red/green snippet under the status + diffstat lines.
+  Hunk header = `scheme.info`; context = default; removal = `scheme.error`;
+  addition = `scheme.success`. Line numbers are right-aligned to a per-block
+  gutter width. The diffstat line is kept.
+
+### Plan gap found and resolved (important)
+
+The plan says the result's `diff` field "is a plain-text unified diff" whose
+`@@` header carries line numbers, and that the parser must handle a
+`\ No newline at end of file` marker. This is FALSE for the current code.
+
+`renderDiffV2` (`shared/diff-renderer.ts`) emits a CUSTOM header:
+`@@ <anchor> @@ -<oldCount> +<newCount> (fuzz: N)` — counts only, NO start line,
+and no `\ No newline` marker. Git history (`6d64fa0e`) shows the header used to
+carry line numbers (`@@ -<startLine>,<count> +...`) but was changed.
+
+RESOLUTION (best judgement, per persona brief for plan gaps): render the snippet
+from the tool's `patch` ARGUMENT (`state.arguments.patch`), which IS a standard
+unified diff with real line numbers. On the done branch the tool only returns
+success when every hunk applied, so the input patch body and the result diff
+describe the same changes. `result.diff` is used only as a fallback when no
+`patch` argument is present. The parser skips `---`/`+++` headers and
+`\`-markers, and treats a patch with no `@@` header as one hunk numbered from 1.
+
+Note: `applyEditToBody` (memory / notepad / swarm-wiki edit) shares
+`renderDiffV2` but was NOT touched — only the two TUI components changed.
+
+### Validation (all pass)
+
+LSP clean; `pnpm -r run build` OK; `pnpm run lint` OK; `pnpm run test` OK
+(375 files, 4900 passed / 19 skipped). Manual smoke: 5-line file shows all
+lines; 100-line file shows L1..L10, `...`, L91..L100 (no L11); a REAL
+`file__apply_diff` (input patch applied to a temp file) renders
+`1  alpha` / `2 -beta` / `2 +BETA` / `3  gamma` / `4 -delta` / `4 +DELTA` /
+`5  epsilon` with red/green SGR and correct per-hunk numbers.
+
+### Tests
+
+`drone-agent/test/pretty-tool-output.test.tsx`: rewrote the two FileReadBlock
+preview tests for the 21/22-line boundary; added three FileApplyDiffBlock
+snippet tests (single hunk colors + numbers, multi-hunk per-header numbering,
+headerless patch with no-newline marker). 35 tests in the file, all green.
