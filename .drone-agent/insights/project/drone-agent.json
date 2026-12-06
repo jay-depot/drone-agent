@@ -1664,5 +1664,9 @@
   {
     "timestamp": "2026-12-06T03:04:14.675Z",
     "insight": "Memory-side changes made on a feature branch do not survive a squash-merge. When PR #167 squash-merged the fix commit fadd6364 from fix/tui-tool-call-feedback, the branch's memory commit 345e0020 (which deleted plan-tui-tool-call-feedback and appended the plan's completion summary) was left behind. The wiki then recorded \"plan retired\" because it looked at the branch tip 345e0020, but rc/beta-1 still contained the plan file months later. Rule: after executing or ingesting a plan, verify the retire/insight commits are on the trunk (git merge-base --is-ancestor <commit> HEAD), not just on the working branch. The wiki's checkpoint convention \"non-ancestral, merge status only\" hides this class of loss."
+  },
+  {
+    "timestamp": "2026-12-06T03:46:24.488Z",
+    "insight": "Streaming LLM responses in drone-agent has a hidden accounting dependency: with `stream: true`, OpenAI/OpenRouter only return `usage` if the request sets `stream_options: { include_usage: true }`, and it arrives in a final chunk with an EMPTY `choices` array; Ollama attaches `eval_count`/`prompt_eval_count` to its last chunk. Any streaming accumulator that ignores the terminal chunk silently empties the beancounter ledger (ADR 208) — the type checker, linter and existing tests will not catch it. Also: OpenRouter does not mark streamed responses `cached`, so the cached-token figure shifts. Plan for a test that asserts `usage` survives a streamed reply."
   }
 ]
