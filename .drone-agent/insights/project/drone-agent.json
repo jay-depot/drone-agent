@@ -1648,5 +1648,9 @@
   {
     "timestamp": "2026-12-06T01:17:39.646Z",
     "insight": "The repo's `docs/adr/index.md` is missing a row for ADR 283 (`283-swarm-beacon-connect-retry`). The file `docs/adr/283-swarm-beacon-connect-retry.md` exists and the vault `decisions/index.md` carries the 283 row, but the repo index skips from 284 to 282. Present before the ADR 291 ingest (`git show HEAD:docs/adr/index.md` lacks it), so it is not a regression from that pass — likely dropped when the ADR 283 ingest edited the repo index. Action: add the missing 283 row to `docs/adr/index.md` (keep it newest-first with the other rows). Worth a sweep to confirm no other repo-index rows are missing, since the repo index is the canonical home and the vault rows are pointer stubs."
+  },
+  {
+    "timestamp": "2026-12-06T01:47:33.805Z",
+    "insight": "Dependency sweeps must respect the host's pnpm `minimumReleaseAge: 1440` (24h) supply-chain cooldown (set in ~/.config/pnpm/config.yaml, NOT in the repo). `pnpm audit --fix update` and `pnpm audit --fix override` both resolve to the *latest* patched version and then add a `minimumReleaseAgeExclude` block to pnpm-workspace.yaml to bypass the cooldown — that is a supply-chain-rule violation and must not be committed. Correct procedure: for each advisory, pick the newest patched version that is already >=24h old (query `npm view <pkg> time --json` and compare against `date -u`), then install with plain `pnpm install --frozen-lockfile`-style resolution; if `pnpm install` reports \"Lockfile passes supply-chain policies\" you are compliant. Worked example 2026-12-05: 54 advisories cleared with zero bypasses — e.g. systeminformation had to be pinned to ^5.33.16 (5.33.32 was only 12.7h old), and tar@8.1.3 was ~24.1h old. The `--fix` outputs also churn/reorder unrelated manifests, so hand-craft the edits."
   }
 ]
