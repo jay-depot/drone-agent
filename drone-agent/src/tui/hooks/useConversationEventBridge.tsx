@@ -227,7 +227,10 @@ export function useConversationEventBridge(
             currentReasoningId.current = id;
           }
           if (!reasoningTimer.current) {
-            reasoningTimer.current = setTimeout(flushReasoning, STREAM_FLUSH_MS);
+            reasoningTimer.current = setTimeout(
+              flushReasoning,
+              STREAM_FLUSH_MS
+            );
           }
           break;
         }

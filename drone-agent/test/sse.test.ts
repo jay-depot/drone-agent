@@ -21,9 +21,7 @@ async function collect(
 
 describe('parseSseStream', () => {
   it('parses data-only events split on \\n\\n', async () => {
-    const events = await collect(
-      streamOf(['data: one\n\ndata: two\n\n'])
-    );
+    const events = await collect(streamOf(['data: one\n\ndata: two\n\n']));
     expect(events).toEqual([{ data: 'one' }, { data: 'two' }]);
   });
 

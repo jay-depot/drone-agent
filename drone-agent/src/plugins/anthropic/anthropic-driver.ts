@@ -222,7 +222,7 @@ export async function accumulateAnthropicStream(
   body: ReadableStream<Uint8Array>,
   onDelta: (delta: DroneStreamDelta) => void
 ): Promise<AnthropicChatResponse> {
-  let id = '';
+  const id = '';
   let inputTokens: number | undefined;
   let outputTokens: number | undefined;
   type AccumBlock = AnthropicChatResponse['content'][number] & {
@@ -287,7 +287,8 @@ export async function accumulateAnthropicStream(
       ) {
         const block = blocks[index];
         if (block && block.type === 'tool_use') {
-          block.__partialJson = (block.__partialJson ?? '') + delta.partial_json;
+          block.__partialJson =
+            (block.__partialJson ?? '') + delta.partial_json;
         }
       }
     }

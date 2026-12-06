@@ -160,8 +160,7 @@ export type DroneChatRequest = {
 
 /** One incremental stream item from a provider driver. */
 export type DroneStreamDelta =
-  | { channel: 'reasoning'; text: string }
-  | { channel: 'content'; text: string };
+  { channel: 'reasoning'; text: string } | { channel: 'content'; text: string };
 
 export type DroneLlmProvider = {
   chat: (input: DroneChatRequest) => Promise<DroneChatResponse>;

@@ -112,7 +112,9 @@ describe('echoPlugin', () => {
       async () =>
         new Response(
           JSON.stringify({
-            choices: [{ message: { role: 'assistant', content: 'abcdefghij' } }],
+            choices: [
+              { message: { role: 'assistant', content: 'abcdefghij' } },
+            ],
           }),
           { status: 200, headers: { 'content-type': 'application/json' } }
         )

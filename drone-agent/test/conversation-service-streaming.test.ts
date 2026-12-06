@@ -141,7 +141,6 @@ describe('conversation service — token streaming', () => {
   });
 
   it('emits streamReset and returns CANCEL_SENTINEL when cancelled after deltas', async () => {
-    let conversation: ReturnType<typeof createConversationService>;
     const provider: DroneLlmProvider = {
       chat: async request => {
         request.onDelta?.({ channel: 'content', text: 'partial' });
@@ -161,7 +160,7 @@ describe('conversation service — token streaming', () => {
     (engine as { getCapability: (id: string) => unknown }).getCapability = (
       id: string
     ) => (id === 'llm' ? makeLlmCapability(provider) : undefined);
-    conversation = createConversationService({
+    const conversation = createConversationService({
       engine: engine as unknown as DronePluginEngine,
       config: createDefaultAgentConfig(),
       logger: silentLogger(),
@@ -180,7 +179,7 @@ describe('conversation service — token streaming', () => {
   });
 
   it('does not call onDelta when llm.streaming is false', async () => {
-    const chatMock = vi.fn(async (request: { onDelta?: unknown }) => {
+    const chatMock = vi.fn(async (_request: { onDelta?: unknown }) => {
       return { message: 'buffered reply' };
     });
     const provider: DroneLlmProvider = {

@@ -8,7 +8,9 @@ function findBoundary(buffer: string): Boundary | -1 {
   if (lf === -1 && crlf === -1) return -1;
   if (lf === -1) return { start: crlf, end: crlf + 4 };
   if (crlf === -1) return { start: lf, end: lf + 2 };
-  return lf < crlf ? { start: lf, end: lf + 2 } : { start: crlf, end: crlf + 4 };
+  return lf < crlf
+    ? { start: lf, end: lf + 2 }
+    : { start: crlf, end: crlf + 4 };
 }
 
 function parseSseBlock(block: string): SseEvent | null {
