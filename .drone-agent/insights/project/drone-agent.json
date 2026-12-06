@@ -1640,5 +1640,13 @@
   {
     "timestamp": "2026-12-05T22:09:03.455Z",
     "insight": "When two paths must reach the same result (\"between-rounds cancel\" and \"mid-call abort\" both return CANCEL_SENTINEL), they must also agree on the side effects that ACCOMPANY that result. The abort-LLM-call change added a `catch` that returned CANCEL_SENTINEL directly, skipping the loop-top `cancelled = false` reset that the between-rounds path performs — so `cancelled` leaked across turns and the next sendUserMessage was silently swallowed. A returning-early path silently omits every state reset the original path did on the way out. Rule: when you add a second exit path to a function that returns a sentinel, audit EVERY piece of per-turn state the original path resets, and reset it on the new path too (here: in a shared `finally`). The plan's own D6 asserted \"same result as a between-rounds cancel\" and was wrong precisely because it ignored the accompanying reset."
+  },
+  {
+    "timestamp": "2026-12-06T01:07:07.529Z",
+    "insight": "Docker builds here have no .dockerignore, so `docker build` of any package that COPYs a workspace package will bake the LOCAL working tree into the image. A stale local build artifact (e.g. a gitignored tsconfig.tsbuildinfo left behind after `rm -rf dist`) then leaks into the image and crashes it at runtime. I hit this: `rm -rf drone-coordinator/dist` without also removing tsconfig.tsbuildinfo made `tsc -b` a no-op, so only the post-build copy script ran and dist/ had ui/ but no index.js; the coordinator image then died with ERR_MODULE_NOT_FOUND. Fix: remove both dist AND the .tsbuildinfo when forcing a clean rebuild, and verify the built dist before trusting a docker build. Consider adding a .dockerignore."
+  },
+  {
+    "timestamp": "2026-12-06T01:17:39.646Z",
+    "insight": "The repo's `docs/adr/index.md` is missing a row for ADR 283 (`283-swarm-beacon-connect-retry`). The file `docs/adr/283-swarm-beacon-connect-retry.md` exists and the vault `decisions/index.md` carries the 283 row, but the repo index skips from 284 to 282. Present before the ADR 291 ingest (`git show HEAD:docs/adr/index.md` lacks it), so it is not a regression from that pass — likely dropped when the ADR 283 ingest edited the repo index. Action: add the missing 283 row to `docs/adr/index.md` (keep it newest-first with the other rows). Worth a sweep to confirm no other repo-index rows are missing, since the repo index is the canonical home and the vault rows are pointer stubs."
   }
 ]
