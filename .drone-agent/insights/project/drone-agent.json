@@ -1672,5 +1672,13 @@
   {
     "timestamp": "2026-12-06T05:30:58.304Z",
     "insight": "The bootstrap plugin is now a knowledge base + playbooks (ADR 294, plan-bootstrap-kb-and-playbooks). bootstrap__list/bootstrap__read read drone-agent/src/plugins/bootstrap/content/ (manifest.json, 8 knowledge, 7 playbooks, 2 ingest templates); a # Bootstrap header fragment lists the 15 non-template items. No installer tool, no workflows. scripts/copy-content.mjs copies the content into dist after tsc -b (tsc never copies .md). New cron plugin (marker-keyed, idempotent crontab edits, execFile only) + DroneCronCapability in drone-core. New config__merge tool. A phantom-tool gate test asserts every <plugin>__<tool> token in a playbook resolves in the engine — update it when adding a playbook or a tool."
+  },
+  {
+    "timestamp": "2026-12-06T06:27:49.555Z",
+    "insight": "drone-coordinator-ui: the `shadcn` npm package is a RUNTIME CSS dependency, not just a generator CLI. `src/index.css` does `@import 'shadcn/tailwind.css'`, which supplies the `data-horizontal` / `data-vertical` / `data-active` / etc. custom variants (and `no-scrollbar`, `scroll-fade`, `shimmer` utilities). Removing the dep drops `[data-orientation=horizontal]` rules from the built CSS (proven: count 10 -> 0), breaking `separator.tsx`. Do NOT remove `shadcn` from package.json. The plan-ui-cleanup-tier1 plan listed it as removable; the plan's own risk note (\"grep before removing\") is what saved it. Evidence to check before removing any Tailwind dep: build and diff the emitted CSS, not just grep the source."
+  },
+  {
+    "timestamp": "2026-12-06T06:27:49.583Z",
+    "insight": "drone-coordinator-ui dev gap: `vite.config.ts` proxied only `/api` and `/ws` to the coordinator, but `settings.tsx` fetches the root-relative `/health`. In `pnpm dev` that request hit the SPA fallback and returned text/html, so `res.json()` threw. Added `/health` to the proxy. General rule: when a UI page fetches any non-`/api` root-relative backend path, the Vite dev proxy must forward it too, or dev silently diverges from prod. Prod worked because `/health` is registered at the root and the SPA fallback explicitly 404s `/health`."
   }
 ]

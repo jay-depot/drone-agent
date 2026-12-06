@@ -191,6 +191,7 @@ base plus setup playbooks, reached through the `bootstrap__list` and
 stays opt-in (`--plugin bootstrap`).
 
 Delivered:
+
 - Knowledge base: 8 reference items and 7 playbooks under
   `drone-agent/src/plugins/bootstrap/content/`, listed in one `manifest.json`.
 - Two tools: `bootstrap__list` and `bootstrap__read`, plus the `# Bootstrap`

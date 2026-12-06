@@ -217,3 +217,49 @@ describe('BeaconDetailPage live trust events', () => {
     expect(countBeaconFetches(mockFetch)).toBe(before);
   });
 });
+
+describe('BeaconDetailPage verification code', () => {
+  beforeEach(() => {
+    wsInstances.length = 0;
+    vi.restoreAllMocks();
+  });
+
+  it('displays the bidirectional verification code from the API', async () => {
+    mockApi(
+      makeBeacon({
+        trustStatus: 'pending',
+        fingerprintConfirmed: true,
+        verificationCode: 'acorn-badge-cabin-daisy',
+      })
+    );
+
+    renderDetail();
+
+    await waitFor(() => {
+      expect(screen.getByText('acorn-badge-cabin-daisy')).toBeInTheDocument();
+    });
+  });
+
+  it('shows the trust step CTA when pending and unconfirmed', async () => {
+    mockApi(
+      makeBeacon({
+        trustStatus: 'pending',
+        fingerprintConfirmed: false,
+        verificationCode: 'acorn-badge-cabin-daisy',
+      })
+    );
+
+    renderDetail();
+
+    await waitFor(() => {
+      expect(
+        screen.getByText('Return here — Approve is now enabled.')
+      ).toBeInTheDocument();
+    });
+    expect(
+      screen.getByText(
+        /Do not approve beacons you did not start or do not expect/
+      )
+    ).toBeInTheDocument();
+  });
+});
