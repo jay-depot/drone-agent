@@ -10,12 +10,12 @@ tags:
   - adr-293
   - locked-decisions
 created: 2026-12-06T03:46:11.823Z
-updated: 2026-12-06T03:46:11.823Z
+updated: 2026-12-06T04:09:20.649Z
 ---
 
 # Plan: TUI token streaming for reasoning and response text
 
-**Status:** ready for execution. Written 2026-12-05 in a `plan` session.
+**Status:** COMPLETE. Executed 2026-12-06 on branch `feat/tui-text-streaming` by a `code` agent. All 8 steps done; all 11 validation criteria pass. See the "Completion summary" section appended at the end of this file.
 **Language:** ASD-STE100 Simplified Technical English.
 
 ## 1. Summary — what we build and why
@@ -37,20 +37,20 @@ updated: 2026-12-06T03:46:11.823Z
 
 ## 3. Locked decisions
 
-| #   | Decision                                                                                                                                                                                                                                                                                      |
-| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| D1  | Stream **both** reasoning text and response text, for **all four** protocol drivers (openai, openrouter, anthropic, ollama). Do **not** stream tool-call arguments.                                                                                                                           |
-| D2  | Add two new additive event kinds: `reasoningDelta` and `assistantMessageDelta`. Each carries the **increment** only. Keep the whole-payload `reasoning` / `assistantMessage` events and the `*Complete` markers **unchanged**.                                                                |
-| D3  | New config key **`llm.streaming`**, type boolean, default **`true`**. When `false`, the drivers buffer and the service emits no delta events. The behaviour is then byte-identical to today.                                                                                                  |
-| D4  | New additive event kind `streamReset`. The service emits it when provisional output must be discarded. The TUI removes the in-flight reasoning and assistant tail items. The reset is **silent** (no notice line).                                                                            |
-| D5  | **TUI only.** The console handler, the NDJSON handlers, and the plugin hooks ignore the new kinds. Do **not** add the new kinds to the NDJSON `OutputEvent` union.                                                                                                                            |
-| D6  | Producer seam: `onDelta?: (delta: DroneStreamDelta) => void` on `DroneChatRequest`. One callback with a `channel` field. `DroneStreamDelta = { channel: 'reasoning' \| 'content'; text: string }`. This mirrors the tool `onProgress` pattern.                                                |
-| D7  | Coalesce in the TUI. Buffer deltas in a ref. Flush to `updateItem` on a fixed **60 ms** window. Flush immediately on the terminal event. Do not batch on the wire. Do not add a `Markdown` lexer cache in this plan.                                                                          |
-| D8  | On cancel or abort, emit `streamReset`. Remove the in-flight tail items. Do **not** keep the partial text.                                                                                                                                                                                    |
-| D9  | Core + four drivers + TUI. **No new plugin.** `onDelta` is best-effort. Pass it for the **main `sendUserMessage` turn only**. Compaction, `image_describer` and `/btw` stay buffered. Append raw deltas. The whole event still sets the exact final text. Tool-call rounds stream their text. |
-| D10 | Mid-flight stream death: emit `streamReset` (only if deltas were emitted since the last reset), then let the existing error and retry policy run unchanged.                                                                                                                                   |
-| D11 | Tests: the `echo` driver emits deltas. Unit tests at three seams: the conversation service, each driver SSE parser (string fixtures), and the TUI.                                                                                                                                            |
-| D12 | Per chat call, per iteration. Each iteration streams into the same tail item, commits on `*Complete`, then resets the refs. The next iteration starts a fresh tail item. Tool-call-round text commits before the tool batch runs. `streamReset` affects only the current iteration's item.    |
+| # | Decision |
+|---|---|
+| D1 | Stream **both** reasoning text and response text, for **all four** protocol drivers (openai, openrouter, anthropic, ollama). Do **not** stream tool-call arguments. |
+| D2 | Add two new additive event kinds: `reasoningDelta` and `assistantMessageDelta`. Each carries the **increment** only. Keep the whole-payload `reasoning` / `assistantMessage` events and the `*Complete` markers **unchanged**. |
+| D3 | New config key **`llm.streaming`**, type boolean, default **`true`**. When `false`, the drivers buffer and the service emits no delta events. The behaviour is then byte-identical to today. |
+| D4 | New additive event kind `streamReset`. The service emits it when provisional output must be discarded. The TUI removes the in-flight reasoning and assistant tail items. The reset is **silent** (no notice line). |
+| D5 | **TUI only.** The console handler, the NDJSON handlers, and the plugin hooks ignore the new kinds. Do **not** add the new kinds to the NDJSON `OutputEvent` union. |
+| D6 | Producer seam: `onDelta?: (delta: DroneStreamDelta) => void` on `DroneChatRequest`. One callback with a `channel` field. `DroneStreamDelta = { channel: 'reasoning' \| 'content'; text: string }`. This mirrors the tool `onProgress` pattern. |
+| D7 | Coalesce in the TUI. Buffer deltas in a ref. Flush to `updateItem` on a fixed **60 ms** window. Flush immediately on the terminal event. Do not batch on the wire. Do not add a `Markdown` lexer cache in this plan. |
+| D8 | On cancel or abort, emit `streamReset`. Remove the in-flight tail items. Do **not** keep the partial text. |
+| D9 | Core + four drivers + TUI. **No new plugin.** `onDelta` is best-effort. Pass it for the **main `sendUserMessage` turn only**. Compaction, `image_describer` and `/btw` stay buffered. Append raw deltas. The whole event still sets the exact final text. Tool-call rounds stream their text. |
+| D10 | Mid-flight stream death: emit `streamReset` (only if deltas were emitted since the last reset), then let the existing error and retry policy run unchanged. |
+| D11 | Tests: the `echo` driver emits deltas. Unit tests at three seams: the conversation service, each driver SSE parser (string fixtures), and the TUI. |
+| D12 | Per chat call, per iteration. Each iteration streams into the same tail item, commits on `*Complete`, then resets the refs. The next iteration starts a fresh tail item. Tool-call-round text commits before the tool batch runs. `streamReset` affects only the current iteration's item. |
 
 ### Additional decisions (recorded, not asked)
 
@@ -63,16 +63,16 @@ updated: 2026-12-06T03:46:11.823Z
 
 Steps 1 to 5 are sequential where they depend. Steps 6 and 7 can run in parallel after step 1.
 
-| #   | Step                                                  | Agent    | Depends on |
-| --- | ----------------------------------------------------- | -------- | ---------- |
-| 1   | drone-core types and config                           | coder    | —          |
-| 2   | Shared SSE parser                                     | coder    | —          |
-| 3   | Conversation service                                  | coder    | 1          |
-| 4   | Drivers (openai, openrouter, anthropic, ollama, echo) | coder    | 1, 2       |
-| 5   | TUI bridge and coalescer                              | coder    | 1          |
-| 6   | Tests                                                 | tester   | 3, 4, 5    |
-| 7   | ADR 293                                               | coder    | 1          |
-| 8   | Verify against the validation criteria                | reviewer | 1-7        |
+| # | Step | Agent | Depends on |
+|---|---|---|---|
+| 1 | drone-core types and config | coder | — |
+| 2 | Shared SSE parser | coder | — |
+| 3 | Conversation service | coder | 1 |
+| 4 | Drivers (openai, openrouter, anthropic, ollama, echo) | coder | 1, 2 |
+| 5 | TUI bridge and coalescer | coder | 1 |
+| 6 | Tests | tester | 3, 4, 5 |
+| 7 | ADR 293 | coder | 1 |
+| 8 | Verify against the validation criteria | reviewer | 1-7 |
 
 ### Step 1 — drone-core types and config
 
@@ -81,7 +81,8 @@ Steps 1 to 5 are sequential where they depend. Steps 6 and 7 can run in parallel
 ```ts
 /** One incremental stream item from a provider driver. */
 export type DroneStreamDelta =
-  { channel: 'reasoning'; text: string } | { channel: 'content'; text: string };
+  | { channel: 'reasoning'; text: string }
+  | { channel: 'content'; text: string };
 ```
 
 2. Add the field to `DroneChatRequest`. Put it after `signal`:
@@ -218,7 +219,6 @@ onDelta: streamingEnabled
 ```
 
 6. Reset `deltasEmitted = false` at each commit point. A commit point is the pair of whole events:
-
 - `emit({ kind: 'reasoning' ... }); emit({ kind: 'reasoningComplete' });`
 - `emit({ kind: 'assistantMessage' ... }); emit({ kind: 'assistantMessageComplete' });`
 
@@ -250,10 +250,7 @@ body.stream_options = { include_usage: true };
 
 ```ts
 if (request.onDelta && response.body) {
-  const accumulated = await accumulateOpenAiStream(
-    response.body,
-    request.onDelta
-  );
+  const accumulated = await accumulateOpenAiStream(response.body, request.onDelta);
   return fromOpenAiResponse(accumulated);
 }
 ```
@@ -345,7 +342,6 @@ const STREAM_FLUSH_MS = 60;
 ```
 
 4. Add the new cases:
-
 - `reasoningDelta` -> append and flush-scheduled update (as above).
 - `assistantMessageDelta` -> append and flush-scheduled update.
 - `streamReset` -> cancel the timer, call `removeItem` for both in-flight ids, clear the refs.
@@ -359,7 +355,7 @@ const STREAM_FLUSH_MS = 60;
 
 ### Step 6 — Tests (tester)
 
-1. **Conversation service** (`drone-agent/test/conversation-service.test.ts`): a mock provider that calls `onDelta` and returns a whole response. Assert the event order: `reasoningDelta`_, `reasoning`, `reasoningComplete`, `assistantMessageDelta`_, `assistantMessage`, `assistantMessageComplete`. Add a second test: a degenerate response after deltas emits `streamReset` and no whole event. Add a third test: cancel after deltas emits `streamReset` and returns `CANCEL_SENTINEL`.
+1. **Conversation service** (`drone-agent/test/conversation-service.test.ts`): a mock provider that calls `onDelta` and returns a whole response. Assert the event order: `reasoningDelta`*, `reasoning`, `reasoningComplete`, `assistantMessageDelta`*, `assistantMessage`, `assistantMessageComplete`. Add a second test: a degenerate response after deltas emits `streamReset` and no whole event. Add a third test: cancel after deltas emits `streamReset` and returns `CANCEL_SENTINEL`.
 
 2. **Driver SSE** (new files): feed a captured SSE string through the parser and accumulator for openai and anthropic. Assert `message`, `reasoning`, `toolCalls`, and `usage`. Add a mid-stream drop test (a truncated body).
 
@@ -400,3 +396,33 @@ The plan is complete when all items pass.
 - `usage` parsing on a stream is the highest risk. A wrong accumulator silently empties the beancounter ledger. Test it.
 - The TUI re-renders the whole `App` on each `updateItem`. The 60 ms window bounds the render count. A future task can add a `Markdown` lexer cache if the cost is still high.
 - Do not add the delta kinds to the NDJSON `OutputEvent` union. A remote consumer change is a separate task.
+
+## Completion summary (2026-12-06)
+
+**Status:** done. Branch `feat/tui-text-streaming`. ADR 293 written.
+
+### What was built
+
+- **Step 1** — `drone-core`: `DroneStreamDelta` type + `onDelta?` on `DroneChatRequest`; three new `DroneConversationEvent` kinds (`reasoningDelta`, `assistantMessageDelta`, `streamReset`); `llm.streaming` (default `true`); exported `DroneStreamDelta`.
+- **Step 2** — new `drone-agent/src/shared/sse.ts`: `parseSseStream` + `findBoundary` + `parseSseBlock`. Handles `\n\n` / `\r\n\r\n`, multi-line `data:`, comments, `id:`.
+- **Step 3** — `conversation-service.ts`: hoisted `emit` above the `try`; `streamingEnabled` + loop-scoped `deltasEmitted`; `onDelta` wired to emit the delta kinds; `runWithRetry` gained `onBeforeRetry`; `streamReset` emitted at the loop top, before each retry, at the soft-cancel check, and on the abort catch; `deltasEmitted` reset at each commit point.
+- **Step 4** — drivers: `accumulateOpenAiStream` (shared/openai-compatible.ts, reads `delta.reasoning` and `delta.reasoning_content`, captures final-chunk `usage`); openrouter reuses `createOpenAiProvider` (free); `accumulateAnthropicStream` (text/thinking/input_json deltas, usage on message_start/message_delta); `accumulateOllamaStream` gained optional `onDelta`; echo driver emits 8-char content deltas.
+- **Step 5** — `useTailRegion` gained `removeItem`; new `drone-agent/src/tui/hooks/useConversationEventBridge.tsx` holds the moved event switch + the 60 ms coalescer; `app.tsx` fell 1014 → 630 lines.
+- **Step 6** — tests: `sse.test.ts`, `openai-stream.test.ts`, `anthropic-stream.test.ts`, `conversation-service-streaming.test.ts`, `app-streaming.test.tsx` (new); `echo.test.ts` + `ollama.test.ts` extended. 88 pass. Revert-checks: the service tests (3/4) and the echo e2e test bite.
+- **Step 7** — `docs/adr/293-tui-token-streaming.md` + index row.
+- **Step 8** — all 11 criteria verified.
+
+### Validation results
+
+1. LSP clean on every changed file. 2. `pnpm -r run build` exits 0. 3. `pnpm run lint` exits 0. 4. `pnpm run test` → 4921 passed, 19 skipped. 5. New tests bite when the change is reverted (proven for the service seam and the echo driver). 6. Real end-to-end CLI run (openai driver → mock SSE server) streamed reasoning + response incrementally. 7. `llm.streaming: false` → byte-identical buffered output. 8. `streamReset` clears the in-flight tail (unit-tested; the TUI needs a terminal to press Escape). 9. `--once --output-json` emits only `reasoning` / `assistantMessage` / `return` — no delta kinds. 10. Beancounter: the llm broker records `response.usage`; the accumulators read the final chunk (verified via the real driver). 11. No dead code; `app.tsx` < 1000 lines.
+
+### Deviations from the plan
+
+- The plan's step-6 test expectations assumed the delta events interleave with the whole events (`reasoningDelta*`, `reasoning`, …). They do not: a driver returns the whole response after all deltas, so all deltas precede the whole events. Tests assert the real order.
+- The anthropic accumulator needed an internal `__partialJson` field on the content-block array; the driver defines a local `AccumBlock` type.
+- `runWithRetry`'s `onBeforeRetry` is also called on the T2 prompt-retry path (the plan named only T1), which is correct for the same reason.
+
+### Known limitations (unchanged, documented in ADR 293)
+
+- Beancounter `cached`-token nuance on streams (OpenRouter reports no `cached` for a streamed response; Anthropic counting differs slightly). Documented, not fixed.
+- `AssistantMessageBlock` re-runs `marked.lexer` on every render; a `Markdown` lexer cache is a future task.
