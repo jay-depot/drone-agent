@@ -80,7 +80,10 @@ function wire(
   conversation: ReturnType<typeof createConversationService>;
   engine: ReturnType<typeof createMockEngine>;
 } {
-  const engine = createMockEngine({ tools: [] });
+  const engine = createMockEngine({
+    tools: [],
+    executeToolImpl: async () => 'ok',
+  });
   (engine as { getCapability: (id: string) => unknown }).getCapability = (
     id: string
   ) => (id === 'llm' ? makeLlmCapability(provider) : undefined);
@@ -156,7 +159,10 @@ describe('conversation service — token streaming', () => {
           source: 'config',
         }) satisfies DroneContextWindowInfo,
     };
-    const engine = createMockEngine({ tools: [] });
+    const engine = createMockEngine({
+      tools: [],
+      executeToolImpl: async () => 'ok',
+    });
     (engine as { getCapability: (id: string) => unknown }).getCapability = (
       id: string
     ) => (id === 'llm' ? makeLlmCapability(provider) : undefined);
