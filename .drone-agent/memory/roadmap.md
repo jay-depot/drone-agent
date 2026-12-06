@@ -182,49 +182,30 @@ Action items, in order of likelihood:
 
 ---
 
-## Workstream 6 — Bootstrap overhaul
+## Workstream 6 — Bootstrap overhaul (COMPLETE, 2026-12-06)
 
-Keep `first-run.tsx` unchanged. It ensures the user has an LLM. This is the baseline.
+Done on branch `feat/bootstrap-plugin-overhaul` as plan-bootstrap-kb-and-playbooks
+(ADR 294). `first-run.tsx` is unchanged. The bootstrap plugin is now a knowledge
+base plus setup playbooks, reached through the `bootstrap__list` and
+`bootstrap__read` tools and a `# Bootstrap` header prompt fragment. The plugin
+stays opt-in (`--plugin bootstrap`).
 
-Remove all bootstrap workflows: `bootstrap__project`, `bootstrap__user`, `bootstrap__swarm-memory`.
+Delivered:
+- Knowledge base: 8 reference items and 7 playbooks under
+  `drone-agent/src/plugins/bootstrap/content/`, listed in one `manifest.json`.
+- Two tools: `bootstrap__list` and `bootstrap__read`, plus the `# Bootstrap`
+  fragment that hides the templates.
+- The `cron` plugin: marker-keyed, idempotent entries. `readCrontab`,
+  `hasEntry`, `ensureEntry` (replace, never append), `removeEntry`. Offers the
+  `DroneCronCapability`. Tools `cron__list`, `cron__ensure`, `cron__remove`.
+  Crontab only. This fixes the old duplicate-append bug.
+- `config__merge` on the config plugin, for the coordinator `sessionEnd` trigger.
+- Memory ingest fully decomposed into the `memory-ingest` playbook (general tools
+  only; no installer tool).
 
-Change the bootstrap plugin into two parts:
-
-1. A knowledge base about the drone software.
-2. A set of playbooks for common setup tasks.
-
-The plugin stays opt-in. The user runs `npx drone-agent --plugin bootstrap`.
-
-Action items:
-
-1. Add the knowledge base. Use markdown files in the plugin directory.
-   - Write the content for users, not for developers.
-   - Use the contributor docs in `docs/agents/` for deep detail.
-   - Use swarm memory to frame the content around user needs.
-2. Add the playbooks. Write one playbook for each task:
-   - Standalone agent
-   - Beacon
-   - Coordinator
-   - Memory ingest
-   - Gateway chat agents
-   - Multi-agent swarm
-   - Swarm project
-3. Add two tools: `bootstrap__list` and `bootstrap__read`. The agent uses them to read the knowledge base and the playbooks.
-4. Add a `# Bootstrap` header prompt fragment. The fragment tells the agent that the knowledge base exists.
-5. Add the `cron` plugin. This is a new plugin.
-   - Use a marker comment to identify each entry. Example: `# drone-agent: memory-ingest`.
-   - Add these functions: `readCrontab`, `ensureEntry`, `removeEntry`, `hasEntry`.
-   - `ensureEntry` must replace an entry with the same marker. Do not append a duplicate.
-   - Offer the functions as a `schedule` capability.
-   - Add three tools: `cron__list`, `cron__ensure`, `cron__remove`.
-   - Support crontab only. Do not support systemd timers in the beta.
-   - This fixes the current bug. `installCronEntry` (`swarm-memory.ts:471`) appends a duplicate on each run.
-6. Add `bootstrap__install-memory-ingest`. Keep it in the bootstrap plugin. Decompose it into general tools.
-   - Write the scripts with `file__write`.
-   - Add the cron entry with the `cron` plugin.
-   - Merge the config with `mergeConfig` from `drone-swarm-common`.
-   - Restart the servers with the agent and `exec`.
-   - Only the two script templates stay specific to memory ingest.
+Removed: `bootstrap__analyze` + project-detect.ts; swarm-memory.ts +
+swarm-memory-scripts.ts; the `bootstrap__project` / `bootstrap__user` /
+`bootstrap__swarm-memory` workflows; their test.
 
 ---
 

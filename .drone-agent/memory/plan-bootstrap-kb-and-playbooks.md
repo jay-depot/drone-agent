@@ -10,7 +10,7 @@ tags:
   - config-merge
   - memory-ingest
 created: 2026-12-06T04:56:44.383Z
-updated: 2026-12-06T04:56:44.383Z
+updated: 2026-12-06T05:30:00.000Z
 ---
 
 # Plan: Bootstrap Knowledge Base and Playbooks
@@ -280,4 +280,39 @@ Run section 7 in full.
 
 1. The two live-host script guards: the empty-transcript guard and librarian-session archiving. Add them with tests.
 2. plan-seed-networking-edge-cases (Workstream 5). When it lands it must delete the dated known-issues list from the troubleshooting item. Keep the diagnosis method.
+3. A /bootstrap slash command, if a user-facing door is needed.
+
+## Execution summary (code agent, 2026-12-06)
+
+Status: COMPLETE. Branch `feat/bootstrap-plugin-overhaul`.
+
+### Phase 1 (code)
+- Deleted project-detect.ts, swarm-memory.ts, swarm-memory-scripts.ts, test/plugins/bootstrap/swarm-memory.test.ts.
+- New content tree: content/manifest.json (17 items: 8 reference, 7 playbook, 2 template); 8 knowledge + 7 playbook stubs; 2 ingest templates carried VERBATIM from the generator with the four required changes (DRONE_COORDINATOR_URL from the environment, no env-source block, @DRONE_SWARM@/@DRONE_AGENT@ placeholders, template header + tunable-dials comment block).
+- scripts/copy-content.mjs + build `tsc -b && node scripts/copy-content.mjs`; copies 17 items to dist/plugins/bootstrap/content.
+- loader.ts: two-step ladder (BOOTSTRAP_CONTENT_PATH, then __dirname/content; no docs/ fallback); warn + empty list + clear throw on a missing manifest.
+- bootstrap/index.ts rewritten: bootstrap__list + bootstrap__read tools and a # Bootstrap header fragment (async render); templates hidden from the fragment, listed by the tool.
+- drone-core: DroneCronEntry + DroneCronCapability.
+- cron plugin: crontab.ts (execFile-only, marker-keyed, ensure replaces) + cron/index.ts (list/ensure/remove) + registered in plugins/index.ts.
+- config__merge on the existing config plugin (reuses mergeConfig + validateConfigFile, atomic temp+rename).
+- Tests: rewritten bootstrap.test.ts (6), content-manifest (3), copy-content packaging gate (2), cron (5), config merge (4).
+
+### Phase 2 (content)
+- Authored the 8 knowledge items and the 7 playbooks (five required sections each).
+- memory-ingest playbook: 10 pinned steps, fully decomposed into general tool calls; no installer tool.
+- playbook-tools.test.ts phantom-tool gate; placeholder sweep clean.
+- Docs: bootstrap-plugin.md rewritten; AGENTS.md, README.md, drone-agent/README.md, memory-pipeline.md corrected; ADR 294 written + index row added.
+
+### Gates (section 7)
+All 18 pass. LSP clean; lint clean; build clean; dist content manifest present; pnpm run test 4914 pass; list 17 / playbook filter 7; read returns a body and a bad id names the available ids; fragment lists 15 non-template items; no PLACEHOLDER; no phantom tool; no stale name outside historical ADRs; removed files gone; cron idempotence + safety; merge validation refuses a bad write; ADR present; first-run.tsx untouched.
+
+### Deviations and notes
+- The prompt-fragment `render` must be async (Promise<string|false>); the plan did not state this. Caught by tsc.
+- The generator emits a REAL TAB in `IFS=$'\t'`; the templates were rebuilt programmatically to stay byte-verbatim.
+- The memory-ingest playbook smoke-tests the wiki with `exec__run` + the drone-swarm CLI, because swarm__wiki_search is outside the phantom gate's enabled plugin set.
+- The LSP served a stale program snapshot (naming the deleted files) for part of the session; tsc was the gate throughout.
+
+### Follow-ups (unchanged from section 8)
+1. Live-host script guards (empty-transcript guard, librarian-session archiving) with tests.
+2. plan-seed-networking-edge-cases (Workstream 5) must delete the dated known-issues list from the troubleshooting item. Keep the diagnosis method.
 3. A /bootstrap slash command, if a user-facing door is needed.

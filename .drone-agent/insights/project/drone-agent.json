@@ -1668,5 +1668,9 @@
   {
     "timestamp": "2026-12-06T03:46:24.488Z",
     "insight": "Streaming LLM responses in drone-agent has a hidden accounting dependency: with `stream: true`, OpenAI/OpenRouter only return `usage` if the request sets `stream_options: { include_usage: true }`, and it arrives in a final chunk with an EMPTY `choices` array; Ollama attaches `eval_count`/`prompt_eval_count` to its last chunk. Any streaming accumulator that ignores the terminal chunk silently empties the beancounter ledger (ADR 208) — the type checker, linter and existing tests will not catch it. Also: OpenRouter does not mark streamed responses `cached`, so the cached-token figure shifts. Plan for a test that asserts `usage` survives a streamed reply."
+  },
+  {
+    "timestamp": "2026-12-06T05:30:58.304Z",
+    "insight": "The bootstrap plugin is now a knowledge base + playbooks (ADR 294, plan-bootstrap-kb-and-playbooks). bootstrap__list/bootstrap__read read drone-agent/src/plugins/bootstrap/content/ (manifest.json, 8 knowledge, 7 playbooks, 2 ingest templates); a # Bootstrap header fragment lists the 15 non-template items. No installer tool, no workflows. scripts/copy-content.mjs copies the content into dist after tsc -b (tsc never copies .md). New cron plugin (marker-keyed, idempotent crontab edits, execFile only) + DroneCronCapability in drone-core. New config__merge tool. A phantom-tool gate test asserts every <plugin>__<tool> token in a playbook resolves in the engine — update it when adding a playbook or a tool."
   }
 ]
