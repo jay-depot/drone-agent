@@ -44,7 +44,10 @@ describe('cron crontab manager', () => {
     const fake = fakeCrontab([]);
     const cron = createCrontabManager({ run: fake.runner });
 
-    await cron.ensureEntry({ marker: 'memory-ingest', line: '0 * * * * echo hi' });
+    await cron.ensureEntry({
+      marker: 'memory-ingest',
+      line: '0 * * * * echo hi',
+    });
 
     expect(fake.content()).toBe(
       `${MARKER_PREFIX}memory-ingest\n0 * * * * echo hi`
@@ -56,8 +59,14 @@ describe('cron crontab manager', () => {
     const fake = fakeCrontab([]);
     const cron = createCrontabManager({ run: fake.runner });
 
-    await cron.ensureEntry({ marker: 'memory-ingest', line: '0 * * * * echo old' });
-    await cron.ensureEntry({ marker: 'memory-ingest', line: '0 * * * * echo new' });
+    await cron.ensureEntry({
+      marker: 'memory-ingest',
+      line: '0 * * * * echo old',
+    });
+    await cron.ensureEntry({
+      marker: 'memory-ingest',
+      line: '0 * * * * echo new',
+    });
 
     expect(fake.content()).toBe(
       `${MARKER_PREFIX}memory-ingest\n0 * * * * echo new`
@@ -83,7 +92,10 @@ describe('cron crontab manager', () => {
     const fake = fakeCrontab(['MAILTO=root', '30 4 * * * other-job']);
     const cron = createCrontabManager({ run: fake.runner });
 
-    await cron.ensureEntry({ marker: 'memory-ingest', line: '0 * * * * echo hi' });
+    await cron.ensureEntry({
+      marker: 'memory-ingest',
+      line: '0 * * * * echo hi',
+    });
 
     expect(fake.content()).toBe(
       `MAILTO=root\n30 4 * * * other-job\n${MARKER_PREFIX}memory-ingest\n0 * * * * echo hi`

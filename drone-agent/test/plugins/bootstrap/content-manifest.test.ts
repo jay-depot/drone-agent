@@ -24,7 +24,10 @@ type ManifestItem = {
 
 describe('bootstrap content manifest', () => {
   it('parses and holds 17 well-formed items', async () => {
-    const raw = await readFile(path.join(CONTENT_DIR, 'manifest.json'), 'utf-8');
+    const raw = await readFile(
+      path.join(CONTENT_DIR, 'manifest.json'),
+      'utf-8'
+    );
     const parsed = JSON.parse(raw) as { items?: ManifestItem[] };
     expect(Array.isArray(parsed.items)).toBe(true);
     expect(parsed.items).toHaveLength(17);
@@ -41,14 +44,20 @@ describe('bootstrap content manifest', () => {
   });
 
   it('has a unique id for every item', async () => {
-    const raw = await readFile(path.join(CONTENT_DIR, 'manifest.json'), 'utf-8');
+    const raw = await readFile(
+      path.join(CONTENT_DIR, 'manifest.json'),
+      'utf-8'
+    );
     const parsed = JSON.parse(raw) as { items: ManifestItem[] };
     const ids = parsed.items.map(i => i.id);
     expect(new Set(ids).size).toBe(ids.length);
   });
 
   it('references a file that exists for every item', async () => {
-    const raw = await readFile(path.join(CONTENT_DIR, 'manifest.json'), 'utf-8');
+    const raw = await readFile(
+      path.join(CONTENT_DIR, 'manifest.json'),
+      'utf-8'
+    );
     const parsed = JSON.parse(raw) as { items: ManifestItem[] };
     for (const item of parsed.items) {
       await expect(

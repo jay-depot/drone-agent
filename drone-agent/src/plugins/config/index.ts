@@ -318,11 +318,13 @@ const configMergeSchema: DroneToolJsonSchema = {
   properties: {
     path: {
       type: 'string',
-      description: 'Path to the JSON file to merge into. A leading "~" expands to the home directory.',
+      description:
+        'Path to the JSON file to merge into. A leading "~" expands to the home directory.',
     },
     patch: {
       type: 'object',
-      description: 'The object to merge into the file. Later keys win over the file.',
+      description:
+        'The object to merge into the file. Later keys win over the file.',
     },
     validate: {
       type: 'string',
@@ -333,7 +335,7 @@ const configMergeSchema: DroneToolJsonSchema = {
   },
   required: ['path', 'patch'],
   additionalProperties: false,
- };
+};
 
 // ---------------------------------------------------------------------------
 // Plugin
@@ -533,7 +535,9 @@ export const configPlugin: DronePlugin = {
         }
 
         const patch =
-          input.patch && typeof input.patch === 'object' && !Array.isArray(input.patch)
+          input.patch &&
+          typeof input.patch === 'object' &&
+          !Array.isArray(input.patch)
             ? (input.patch as Record<string, unknown>)
             : {};
         const merged = mergeConfig(existing, patch);
@@ -549,7 +553,11 @@ export const configPlugin: DronePlugin = {
 
         await mkdir(path.dirname(filePath), { recursive: true });
         const tmpPath = `${filePath}.tmp-${process.pid}`;
-        await writeFile(tmpPath, JSON.stringify(merged, null, 2) + '\n', 'utf-8');
+        await writeFile(
+          tmpPath,
+          JSON.stringify(merged, null, 2) + '\n',
+          'utf-8'
+        );
         await rename(tmpPath, filePath);
 
         return JSON.stringify({ ok: true, path: filePath, merged }, null, 2);

@@ -56,7 +56,9 @@ export async function loadBootstrapContent(
       items: [],
       available: () => [],
       read: async (id: string) => {
-        throw new Error(`Unknown bootstrap item ${id}. The bootstrap content was not found.`);
+        throw new Error(
+          `Unknown bootstrap item ${id}. The bootstrap content was not found.`
+        );
       },
     };
   }
@@ -69,7 +71,12 @@ export async function loadBootstrapContent(
     read: async (id: string) => {
       const item = byId.get(id);
       if (!item) {
-        throw new Error(unknownItemMessage(id, items.map(i => i.id)));
+        throw new Error(
+          unknownItemMessage(
+            id,
+            items.map(i => i.id)
+          )
+        );
       }
       return readFile(path.join(contentDir, item.file), 'utf-8');
     },

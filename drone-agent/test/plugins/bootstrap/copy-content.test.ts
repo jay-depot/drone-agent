@@ -3,7 +3,14 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  access,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -77,9 +84,7 @@ describe('copyContent', () => {
       await writeSourceTree(src);
       await rm(path.join(src, 'knowledge', 'overview.md'));
 
-      await expect(
-        (await loadCopyContent())(src, dest)
-      ).rejects.toThrow();
+      await expect((await loadCopyContent())(src, dest)).rejects.toThrow();
     } finally {
       await rm(base, { recursive: true, force: true });
     }

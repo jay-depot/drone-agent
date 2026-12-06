@@ -47,7 +47,11 @@ export function createCrontabManager(
     const dir = await mkdtemp(path.join(tmpdir(), 'drone-cron-'));
     const file = path.join(dir, 'crontab');
     try {
-      await writeFile(file, lines.length > 0 ? lines.join('\n') + '\n' : '', 'utf-8');
+      await writeFile(
+        file,
+        lines.length > 0 ? lines.join('\n') + '\n' : '',
+        'utf-8'
+      );
       await run('crontab', [file]);
     } finally {
       await rm(dir, { recursive: true, force: true });

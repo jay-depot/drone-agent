@@ -62,7 +62,7 @@ Before you start: Decide if you want to set up `swarm`, and if so, choose a coor
 
 Config files live in `.drone-agent/config.json`. Config cascades from default → user (`~/.drone-agent/config.json`) → project (`.drone-agent/config.json` in your project root), with the project level taking highest precedence.
 
-The quickest way to get configured is to simply run `drone-agent` in a new directory: when no user config exists yet, a first-run setup walks you through selecting a provider and model and writes `~/.drone-agent/config.json` for you. You can also run the bootstrap workflow explicitly with `drone-agent --workflow bootstrap__user --plugin bootstrap`.
+The quickest way to get configured is to simply run `drone-agent` in a new directory: when no user config exists yet, a first-run setup walks you through selecting a provider and model and writes `~/.drone-agent/config.json` for you. You can also enable the bootstrap plugin with `drone-agent --plugin bootstrap` and ask the agent for help; `bootstrap__list` and `bootstrap__read` give it setup playbooks and reference material.
 
 Alternatively, you can write the user config manually. The minimum required config is an LLM provider with at least one model, and an `llm.active` entry pointing to it. The `apiKey` field supports `${ENV_VAR}` interpolation so you do not need to store secrets in the file.
 

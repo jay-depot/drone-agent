@@ -51,7 +51,8 @@ export const cronPlugin: DronePlugin = {
         additionalProperties: false,
       },
       execute: async input => {
-        const marker = typeof input.marker === 'string' ? input.marker.trim() : '';
+        const marker =
+          typeof input.marker === 'string' ? input.marker.trim() : '';
         const line = typeof input.line === 'string' ? input.line.trim() : '';
         if (marker.length === 0 || line.length === 0) {
           throw new Error('cron.ensure requires marker and line.');
@@ -73,7 +74,8 @@ export const cronPlugin: DronePlugin = {
         additionalProperties: false,
       },
       execute: async input => {
-        const marker = typeof input.marker === 'string' ? input.marker.trim() : '';
+        const marker =
+          typeof input.marker === 'string' ? input.marker.trim() : '';
         if (marker.length === 0) {
           throw new Error('cron.remove requires a marker.');
         }
