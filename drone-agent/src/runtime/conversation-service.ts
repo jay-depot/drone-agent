@@ -669,6 +669,25 @@ export function createConversationService({
       // finally drain only runs for normally-completed turns (Q10).
       let completedNormally = false;
       const turnAbort = new AbortController();
+      const streamingEnabled = config.llm.streaming ?? true;
+      let deltasEmitted = false;
+
+      const emit = (event: DroneConversationEvent): void => {
+        if (onEvent) {
+          try {
+            onEvent(event);
+          } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            logger.warn(`Conversation event handler threw: ${message}`);
+          }
+        }
+        // Fire the engine hook (fire-and-forget so a slow/failing hook
+        // doesn't block the conversation loop).
+        engine.runConversationEventHooks(event).catch(err => {
+          logger.warn(`Conversation event hook threw: ${err}`);
+        });
+      };
+
       try {
         hasWarnedAboutSafetyTrim = false;
 
@@ -708,22 +727,6 @@ export function createConversationService({
         let lastBudgetKey: string | undefined;
         let shouldStopLoop = false;
 
-        const emit = (event: DroneConversationEvent): void => {
-          if (onEvent) {
-            try {
-              onEvent(event);
-            } catch (err) {
-              const message = err instanceof Error ? err.message : String(err);
-              logger.warn(`Conversation event handler threw: ${message}`);
-            }
-          }
-          // Fire the engine hook (fire-and-forget so a slow/failing hook
-          // doesn't block the conversation loop).
-          engine.runConversationEventHooks(event).catch(err => {
-            logger.warn(`Conversation event hook threw: ${err}`);
-          });
-        };
-
         /**
          * Run a chat() call with the unified error/retry classification:
          *   T1  bounded silent auto-retry on transient statuses (429/5xx),
@@ -737,6 +740,7 @@ export function createConversationService({
         async function runWithRetry(
           provider: DroneLlmProvider,
           request: DroneChatRequest
+          onBeforeRetry?: () => void
         ): Promise<DroneChatResponse> {
           let failureCount = 0;
           while (true) {
@@ -770,6 +774,7 @@ export function createConversationService({
                 retryConfig,
                 (llmErr, attempt, delay) => {
                   failureCount = attempt;
+                  onBeforeRetry?.();
                   emit({
                     kind: 'notice',
                     content: `LLM API error (${llmErr.status ?? '?'}), retrying in ${Math.round(delay / 1000)}s (${attempt}/${retryConfig.maxRetries})`,
@@ -809,6 +814,7 @@ export function createConversationService({
                 );
                 if (shouldRetry) {
                   failureCount += 1;
+                  onBeforeRetry?.();
                   continue;
                 }
               }
@@ -1074,7 +1080,19 @@ export function createConversationService({
           // ── Soft cancel check ──
           if (cancelled) {
             cancelled = false;
+            if (deltasEmitted) {
+              emit({ kind: 'streamReset' });
+              deltasEmitted = false;
+            }
             return CANCEL_SENTINEL;
+          }
+
+          // Discard any provisional streaming output left over from the
+          // previous iteration (or a discarded response) before the next
+          // request. The whole-payload event is the commit point.
+          if (deltasEmitted) {
+            emit({ kind: 'streamReset' });
+            deltasEmitted = false;
           }
 
           // Absorb any /steer messages queued since the previous iteration.
@@ -1135,6 +1153,16 @@ export function createConversationService({
           const chatRequest: DroneChatRequest = {
             model: currentModel,
             signal: turnAbort.signal,
+            onDelta: streamingEnabled
+              ? delta => {
+                  deltasEmitted = true;
+                  emit(
+                    delta.channel === 'reasoning'
+                      ? { kind: 'reasoningDelta', content: delta.text }
+                      : { kind: 'assistantMessageDelta', content: delta.text }
+                  );
+                }
+              : undefined,
             messages: await (async () => {
               const base: DroneChatMessage[] = [
                 ...systemMessages,
@@ -1172,7 +1200,12 @@ export function createConversationService({
           // T2  prompt the user to retry on other HTTP statuses (auth too)
           //     after T1 is exhausted.
           // T3  fail fast on transport errors and context-window overflow.
-          const response = await runWithRetry(provider, chatRequest);
+          const response = await runWithRetry(provider, chatRequest, () => {
+            if (deltasEmitted) {
+              emit({ kind: 'streamReset' });
+              deltasEmitted = false;
+            }
+          });
 
           // ── Deduplicate parallel identical tool calls ─────────────────
           // A degenerate model loop can spew a massive batch of identical
@@ -1321,6 +1354,7 @@ export function createConversationService({
             emit({ kind: 'reasoning', content: response.reasoning });
             emit({ kind: 'reasoningComplete' });
           }
+          deltasEmitted = false;
 
           // Iteration-limit check for tool-call rounds. Runs before the
           // assistant append so a limit hit doesn't leave a dangling turn.
@@ -1330,6 +1364,7 @@ export function createConversationService({
               emit({ kind: 'assistantMessage', content: assistantText });
               emit({ kind: 'assistantMessageComplete' });
             }
+            deltasEmitted = false;
 
             // ── Feature 2: identical tool-call streak detection ────────
             if (toolCalls.length === 1) {
@@ -1488,6 +1523,7 @@ export function createConversationService({
             emit({ kind: 'assistantMessage', content: assistantMessage });
             emit({ kind: 'assistantMessageComplete' });
           }
+          deltasEmitted = false;
           completedNormally = true;
           return assistantMessage;
         }
@@ -1495,6 +1531,10 @@ export function createConversationService({
         // An abort-induced failure is a cancellation, not an error. This is the
         // same result as a between-rounds cancel.
         if (turnAbort.signal.aborted) {
+          if (deltasEmitted) {
+            emit({ kind: 'streamReset' });
+            deltasEmitted = false;
+          }
           return CANCEL_SENTINEL;
         }
         throw err;

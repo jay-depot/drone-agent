@@ -262,8 +262,11 @@ export type DroneConversationEvent =
   | { kind: 'userMessage'; content: string }
   | { kind: 'reasoning'; content: string }
   | { kind: 'reasoningComplete' }
+  | { kind: 'reasoningDelta'; content: string }
   | { kind: 'assistantMessage'; content: string }
   | { kind: 'assistantMessageComplete' }
+  | { kind: 'assistantMessageDelta'; content: string }
+  | { kind: 'streamReset' }
   | { kind: 'toolCall'; name: string; arguments: Record<string, unknown> }
   | {
       kind: 'toolCallBatch';

@@ -99,6 +99,8 @@ export type DroneLlmConfig = {
    * may not pin role models that reference providers absent in that environment).
    */
   modelRoles?: Record<string, string>;
+  /** Stream reasoning and response text to the host. Default true. */
+  streaming?: boolean;
 };
 
 export type DroneOpenRouterModelConfig = {
@@ -614,6 +616,7 @@ export function createDefaultAgentConfig(
     llm: {
       provider: 'ollama',
       modelRoles: {},
+      streaming: true,
     },
     providers: {},
     ollama: {

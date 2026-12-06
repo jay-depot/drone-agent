@@ -150,7 +150,18 @@ export type DroneChatRequest = {
    * The conversation service aborts it when the host cancels the turn.
    */
   signal?: AbortSignal;
+  /**
+   * Incremental stream sink. Optional and additive. A driver calls it for
+   * each reasoning or content increment. A driver that does not stream
+   * simply never calls it.
+   */
+  onDelta?: (delta: DroneStreamDelta) => void;
 };
+
+/** One incremental stream item from a provider driver. */
+export type DroneStreamDelta =
+  | { channel: 'reasoning'; text: string }
+  | { channel: 'content'; text: string };
 
 export type DroneLlmProvider = {
   chat: (input: DroneChatRequest) => Promise<DroneChatResponse>;
