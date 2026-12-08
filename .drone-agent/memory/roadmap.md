@@ -56,7 +56,7 @@ An audit on 2026-12-08 checked every workstream against the code. The result:
 | 2 — Coordinator UI bundle  | COMPLETE (2026-12-06, `5239086`).      |
 | 3 — Coordinator UI cleanup | COMPLETE (2026-12-06, `e619f80`).      |
 | 4 — TUI feedback fixes     | COMPLETE (2026-12-05, `49088f8`, `03cfeef`). |
-| 5 — Networking edge cases  | OPEN — 2 of 10 items done.             |
+| 5 — Networking edge cases  | OPEN — 1 of 10 items done.             |
 | 6 — Bootstrap overhaul     | COMPLETE (2026-12-06, ADR 294).        |
 | 7 — In-scope roadmap items | 5.6 done; 3.8 and 5.8 open.            |
 | Backlog                    | All items still absent.                |
@@ -206,7 +206,7 @@ Action items, in order of likelihood:
 9. Document or fix the beacon WebSocket local-only rule. The rule rejects agents on non-RFC1918 addresses.
 10. Fix the beacon identity on first run. The id defaults to `beacon-${Date.now()}`. Each run makes a new keypair. The certificate SAN covers only `localhost` and `127.0.0.1`.
 
-> **Re-verified 2026-12-08 — 1 of 10 items done (item 9); 1 item is confirmed as expected (item 6); 8 items open. Line numbers below are current.**
+> **Re-verified 2026-12-08 — 1 of 10 items done (item 9). The other 9 items are open. Line numbers below are current.**
 >
 > - Item 1: OPEN. Coordinator `drone-coordinator/src/index.ts:126` `useHttps: true`. Beacon `drone-beacon/src/index.ts:152` `coordinatorUseHttps: process.env.COORDINATOR_HTTPS === 'true'`. The defaults still disagree. The coordinator `--help` text was fixed, but the behaviour was not.
 > - Item 2: OPEN. `useHttps` is still declared (`config-file.ts:111`), allowlisted (`:127`), and validated (`:384`), and no code reads it.
