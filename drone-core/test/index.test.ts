@@ -161,6 +161,77 @@ describe('createDefaultAgentConfig', () => {
       )
     ).toThrow();
   });
+
+  it('accepts a streamable_http server with a valid auth block', () => {
+    const parsed = parseConfigWithSchema(
+      {
+        mcp: {
+          servers: {
+            github: {
+              transport: 'streamable_http',
+              url: 'https://example.com/mcp',
+              auth: {
+                enabled: true,
+                clientId: 'client-abc',
+                scopes: ['read', 'write'],
+                callbackPort: 38123,
+                resourceIndicator: false,
+              },
+            },
+          },
+        },
+      },
+      'test'
+    );
+    const server = parsed.mcp?.servers?.['github'];
+    expect(server?.transport).toBe('streamable_http');
+    if (server?.transport !== 'streamable_http') throw new Error('unreachable');
+    expect(server.auth).toEqual({
+      enabled: true,
+      clientId: 'client-abc',
+      scopes: ['read', 'write'],
+      callbackPort: 38123,
+      resourceIndicator: false,
+    });
+  });
+
+  it('rejects an auth block with a non-boolean enabled', () => {
+    expect(() =>
+      parseConfigWithSchema(
+        {
+          mcp: {
+            servers: {
+              github: {
+                transport: 'streamable_http',
+                url: 'https://example.com/mcp',
+                auth: { enabled: 'yes' },
+              },
+            },
+          },
+        },
+        'test'
+      )
+    ).toThrow();
+  });
+
+  it('rejects an auth block with a non-integer callbackPort', () => {
+    expect(() =>
+      parseConfigWithSchema(
+        {
+          mcp: {
+            servers: {
+              github: {
+                transport: 'streamable_http',
+                url: 'https://example.com/mcp',
+                auth: { enabled: true, callbackPort: 0 },
+              },
+            },
+          },
+        },
+        'test'
+      )
+    ).toThrow();
+  });
 });
 
 describe('applyAgentConfigLayer', () => {
@@ -275,6 +346,36 @@ describe('applyAgentConfigLayer', () => {
     expect(merged.mcp.retryCount).toBe(5);
     expect(Object.keys(merged.mcp.servers)).toEqual(['remote']);
     expect(merged.mcp.compatibilityMode).toBe(base.mcp.compatibilityMode);
+  });
+
+  it('replaces a same-name MCP server entry, dropping the base auth block', () => {
+    const userConfig = applyAgentConfigLayer(base, {
+      mcp: {
+        servers: {
+          github: {
+            transport: 'streamable_http',
+            url: 'https://user.example.com/mcp',
+            auth: { enabled: true, clientId: 'user-client' },
+          },
+        },
+      },
+    });
+    const merged = applyAgentConfigLayer(userConfig, {
+      mcp: {
+        servers: {
+          github: {
+            transport: 'streamable_http',
+            url: 'https://project.example.com/mcp',
+            auth: { enabled: true, clientId: 'project-client' },
+          },
+        },
+      },
+    });
+    const server = merged.mcp.servers['github'];
+    expect(server.transport).toBe('streamable_http');
+    if (server.transport !== 'streamable_http') throw new Error('unreachable');
+    expect(server.auth?.clientId).toBe('project-client');
+    expect(server.url).toBe('https://project.example.com/mcp');
   });
 
   it('keeps the base server map when the layer omits servers', () => {

@@ -153,6 +153,15 @@ const McpStdioServerConfigSchema = Type.Object({
   ),
 });
 
+const McpOAuthConfigSchema = Type.Object({
+  enabled: Type.Boolean(),
+  clientId: Type.Optional(NonEmptyString),
+  clientSecret: Type.Optional(NonEmptyString),
+  scopes: Type.Optional(Type.Array(Type.String())),
+  callbackPort: Type.Optional(PositiveInteger),
+  resourceIndicator: Type.Optional(Type.Boolean()),
+});
+
 const McpStreamableHttpServerConfigSchema = Type.Object({
   transport: Type.Literal('streamable_http'),
   url: NonEmptyString,
@@ -166,6 +175,7 @@ const McpStreamableHttpServerConfigSchema = Type.Object({
   compatibilityMode: Type.Optional(
     Type.Union([Type.Literal('strict'), Type.Literal('permissive')])
   ),
+  auth: Type.Optional(McpOAuthConfigSchema),
 });
 
 const McpServerConfigSchema = Type.Union([

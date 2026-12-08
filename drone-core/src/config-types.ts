@@ -429,6 +429,21 @@ export type DroneMcpStdioServerConfig = {
   encoding?: 'content-length' | 'line-delimited';
 };
 
+export type DroneMcpOAuthConfig = {
+  /** Turn on the OAuth flow for this server. */
+  enabled: boolean;
+  /** Pre-registered client ID. Omit to register dynamically. */
+  clientId?: string;
+  /** Pre-registered client secret. Prefer an environment-variable template. */
+  clientSecret?: string;
+  /** Scopes to request. Space-separated joins into the scope parameter. */
+  scopes?: string[];
+  /** Fixed callback port. Overrides the derived port. */
+  callbackPort?: number;
+  /** Send the RFC 8707 resource parameter. Default true. */
+  resourceIndicator?: boolean;
+};
+
 export type DroneMcpStreamableHttpServerConfig = {
   transport: 'streamable_http';
   url: string;
@@ -443,6 +458,7 @@ export type DroneMcpStreamableHttpServerConfig = {
   maxListPages?: number;
   maxListItems?: number;
   compatibilityMode?: 'strict' | 'permissive';
+  auth?: DroneMcpOAuthConfig;
 };
 
 export type DroneMcpServerConfig =
