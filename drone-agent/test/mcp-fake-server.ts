@@ -113,6 +113,21 @@ export type MockFetchOptions = {
    * stream drop) instead of delivering the queued `sseEvents`.
    */
   sseError?: boolean;
+  /** Status for the first N requests to a method, then normal responses. */
+  httpErrorThenOk?: Record<
+    string,
+    { status: number; times: number; headers?: Record<string, string> }
+  >;
+  /** Well-known OAuth protected-resource metadata body for GET /.well-known/oauth-protected-resource. */
+  protectedResourceMetadata?: unknown;
+  /** Well-known authorization-server metadata body. */
+  authorizationServerMetadata?: unknown;
+  /** Dynamic client registration response body for POST to registration_endpoint. */
+  clientRegistrationResponse?: unknown;
+  /** Token endpoint response body for POST to token_endpoint. */
+  tokenResponse?: unknown;
+  /** Extra response headers to attach to any JSON-RPC response. */
+  extraResponseHeaders?: Record<string, string>;
 };
 
 const DEFAULT_TOOLS = [
@@ -166,6 +181,14 @@ type RequestRecord = {
   error?: { code: number; message: string };
 };
 
+type ParsedBody = {
+  method?: string;
+  params?: unknown;
+  id?: number;
+  result?: unknown;
+  error?: { code: number; message: string };
+};
+
 export type MockFetch = {
   fetch: typeof fetch;
   /** All requests the client made, in order. */
@@ -184,8 +207,7 @@ export type MockFetch = {
   /** Reset recorded requests (keeps handlers). */
   reset: () => void;
 };
-
-function okResponse(body: unknown): Response {
+function okResponse(body: unknown, headers?: Headers): Response {
   const encoder = new TextEncoder();
   const encoded = encoder.encode(JSON.stringify(body));
   return {
@@ -201,7 +223,7 @@ function okResponse(body: unknown): Response {
         controller.close();
       },
     }),
-    headers: new Headers(),
+    headers: headers ?? new Headers(),
     redirected: false,
     type: 'basic',
     url: '',
@@ -211,7 +233,7 @@ function okResponse(body: unknown): Response {
   } as unknown as Response;
 }
 
-function errorResponse(status: number): Response {
+function errorResponse(status: number, headers?: Headers): Response {
   return {
     ok: false,
     status,
@@ -219,7 +241,7 @@ function errorResponse(status: number): Response {
     async text() {
       return JSON.stringify({ error: { code: status, message: 'fake' } });
     },
-    headers: new Headers(),
+    headers: headers ?? new Headers(),
     redirected: false,
     type: 'basic',
     url: '',
@@ -421,6 +443,15 @@ export function createMockFetch(options: MockFetchOptions = {}): MockFetch {
 
   const requests: RequestRecord[] = [];
   const perMethodCount = new Map<string, number>();
+  const errorThenOkCounts = new Map<string, number>();
+
+  const extraHeaders = (): Headers => {
+    const h = new Headers();
+    for (const [k, v] of Object.entries(options.extraResponseHeaders ?? {})) {
+      h.set(k, v);
+    }
+    return h;
+  };
 
   async function handle(
     id: number,
@@ -462,7 +493,14 @@ export function createMockFetch(options: MockFetchOptions = {}): MockFetch {
   ): Promise<Response> => {
     const url = typeof input === 'string' ? input : input.toString();
     const body = init?.body ? String(init?.body) : '';
-    const parsed = body ? JSON.parse(body) : {};
+    let parsed: ParsedBody = {};
+    if (body) {
+      try {
+        parsed = JSON.parse(body) as ParsedBody;
+      } catch {
+        parsed = {};
+      }
+    }
     // For POST the JSON-RPC method lives in the body; for GET/DELETE there is
     // no body, so record the HTTP verb instead.
     const httpMethod = init?.method ?? 'POST';
@@ -485,6 +523,46 @@ export function createMockFetch(options: MockFetchOptions = {}): MockFetch {
       result: parsed.result,
       error: parsed.error,
     });
+
+    const urlPath = (() => {
+      try {
+        return new URL(url).pathname;
+      } catch {
+        return url;
+      }
+    })();
+
+    // OAuth well-known + endpoint handling (protected-resource metadata, AS
+    // metadata, dynamic client registration, token exchange).
+    if (
+      init?.method === 'GET' &&
+      options.protectedResourceMetadata !== undefined &&
+      urlPath.endsWith('/.well-known/oauth-protected-resource')
+    ) {
+      return okResponse(options.protectedResourceMetadata, extraHeaders());
+    }
+    if (
+      init?.method === 'GET' &&
+      options.authorizationServerMetadata !== undefined &&
+      (urlPath.endsWith('/.well-known/oauth-authorization-server') ||
+        urlPath.includes('/.well-known/openid-configuration'))
+    ) {
+      return okResponse(options.authorizationServerMetadata, extraHeaders());
+    }
+    if (
+      init?.method === 'POST' &&
+      options.clientRegistrationResponse !== undefined &&
+      urlPath.endsWith('/register')
+    ) {
+      return okResponse(options.clientRegistrationResponse, extraHeaders());
+    }
+    if (
+      init?.method === 'POST' &&
+      options.tokenResponse !== undefined &&
+      urlPath.endsWith('/token')
+    ) {
+      return okResponse(options.tokenResponse, extraHeaders());
+    }
 
     // GET -> open the server->client SSE stream (point-8 transport).
     if (init?.method === 'GET') {
@@ -522,8 +600,21 @@ export function createMockFetch(options: MockFetchOptions = {}): MockFetch {
       return errorResponse(httpErrors[method]);
     }
 
+    const errorThenOk = options.httpErrorThenOk?.[method];
+    if (errorThenOk) {
+      const seen = errorThenOkCounts.get(method) ?? 0;
+      errorThenOkCounts.set(method, seen + 1);
+      if (seen < errorThenOk.times) {
+        const h = extraHeaders();
+        for (const [k, v] of Object.entries(errorThenOk.headers ?? {})) {
+          h.set(k, v);
+        }
+        return errorResponse(errorThenOk.status, h);
+      }
+    }
+
     if (rawBodies.has(method)) {
-      return okResponse(rawBodies.get(method));
+      return okResponse(rawBodies.get(method), extraHeaders());
     }
     // Per-method SSE responses for POST requests (progress notifications)
     if (options.postSseResponses?.[method]) {
@@ -548,7 +639,7 @@ export function createMockFetch(options: MockFetchOptions = {}): MockFetch {
       throw new DOMException('The operation was aborted.', 'AbortError');
     }
 
-    const resp = okResponse(handlerResult);
+    const resp = okResponse(handlerResult, extraHeaders());
     if (method === 'initialize' && options.sessionId) {
       resp.headers.set('mcp-session-id', options.sessionId);
     }
