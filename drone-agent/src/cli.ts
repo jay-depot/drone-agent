@@ -67,6 +67,7 @@ export type CliInvocation =
   | {
       kind: 'help';
       topic: 'main' | 'migrate';
+      options: CliOptions;
     };
 
 const HELP_MAIN =
@@ -198,7 +199,7 @@ export function parseCliArgs(argv: string[]): CliInvocation {
     const arg = argv[i];
 
     if (arg === '--help' || arg === '-h') {
-      return { kind: 'help', topic: 'main' };
+      return { kind: 'help', topic: 'main', options };
     }
 
     if (arg === '--once') {
@@ -383,7 +384,7 @@ function parseMigrateSubcommand(args: string[]): CliInvocation {
     const arg = args[i];
 
     if (arg === '--help' || arg === '-h') {
-      return { kind: 'help', topic: 'migrate' };
+      return { kind: 'help', topic: 'migrate', options };
     }
 
     if (arg === '--list') {

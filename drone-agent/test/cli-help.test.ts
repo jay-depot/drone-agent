@@ -4,25 +4,25 @@ import { renderHelp } from '../src/cli.js';
 
 describe('drone-agent --help', () => {
   it('returns the main help invocation for --help', () => {
-    expect(parseCliInvocation(['--help'])).toEqual({
+    expect(parseCliInvocation(['--help'])).toMatchObject({
       kind: 'help',
       topic: 'main',
     });
   });
 
   it('returns the main help invocation for -h', () => {
-    expect(parseCliInvocation(['-h'])).toEqual({ kind: 'help', topic: 'main' });
+    expect(parseCliInvocation(['-h'])).toMatchObject({ kind: 'help', topic: 'main' });
   });
 
   it('returns the migrate help for `migrate --help`', () => {
-    expect(parseCliInvocation(['migrate', '--help'])).toEqual({
+    expect(parseCliInvocation(['migrate', '--help'])).toMatchObject({
       kind: 'help',
       topic: 'migrate',
     });
   });
 
   it('returns the migrate help for `migrate -h`', () => {
-    expect(parseCliInvocation(['migrate', '-h'])).toEqual({
+    expect(parseCliInvocation(['migrate', '-h'])).toMatchObject({
       kind: 'help',
       topic: 'migrate',
     });
