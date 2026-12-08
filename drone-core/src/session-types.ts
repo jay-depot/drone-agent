@@ -17,6 +17,26 @@ export const SESSION_STATUSES = {
 export type SessionStatus =
   (typeof SESSION_STATUSES)[keyof typeof SESSION_STATUSES];
 
+/**
+ * Conversation event kinds that carry transient streaming output.
+ * The TUI renders them while the model works and discards them on the
+ * whole-payload event. They are never persisted or sent to the coordinator.
+ */
+export const STREAM_DELTA_KINDS = new Set<string>([
+  'reasoningDelta',
+  'assistantMessageDelta',
+  'streamReset',
+]);
+
+/** Union of the transient streaming event kinds. */
+export type StreamDeltaKind =
+  'reasoningDelta' | 'assistantMessageDelta' | 'streamReset';
+
+/** True when an event kind is a transient streaming delta. */
+export function isStreamDeltaKind(kind: string): boolean {
+  return STREAM_DELTA_KINDS.has(kind);
+}
+
 export type DroneLogger = {
   info: (message: string) => void;
   warn: (message: string) => void;

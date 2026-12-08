@@ -135,9 +135,15 @@ export type {
   DroneConversationEvent,
   SessionStatus,
   ToolRenderState,
+  StreamDeltaKind,
 } from './session-types.js';
 
-export { SESSION_STATUSES, toDroneLlmUsage } from './session-types.js';
+export {
+  SESSION_STATUSES,
+  toDroneLlmUsage,
+  STREAM_DELTA_KINDS,
+  isStreamDeltaKind,
+} from './session-types.js';
 
 // ── Skill types ────────────────────────────────────────────────────
 

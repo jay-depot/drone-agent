@@ -14,6 +14,7 @@ import type {
   DronePersonaCapability,
 } from 'drone-core';
 import type { DronePluginRegistration } from 'drone-core';
+import { isStreamDeltaKind } from 'drone-core';
 import type { SwarmContext } from './context.js';
 import { buildWsUrl } from './websocket.js';
 import { BeaconConfigInjector } from './config.js';
@@ -339,6 +340,11 @@ export function registerHooks(
   });
 
   registration.hooks.onConversationEvent(async event => {
+    // Streaming deltas are transient: the TUI renders them live and discards
+    // them on the whole-payload event. Persisting one row per token bloats the
+    // coordinator event store and starves the chat feed's pagination.
+    if (isStreamDeltaKind(event.kind)) return;
+
     const now = Date.now();
     // Get the active persona from the persona capability
     const personaCap =

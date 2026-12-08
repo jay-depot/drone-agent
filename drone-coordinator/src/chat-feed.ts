@@ -4,6 +4,7 @@
  * (GET /sessions/:id/chat) and the live WebSocket session-event pushes,
  * so the two surfaces can never drift.
  */
+import { isStreamDeltaKind } from 'drone-core';
 import { logger } from './logger.js';
 
 /** Max characters of display text per feed item; the rest is lazy-fetched. */
@@ -34,7 +35,7 @@ export interface ChatFeedItem {
 }
 
 export function isNoiseEvent(type: string): boolean {
-  return NOISE_EVENT_KINDS.has(type);
+  return NOISE_EVENT_KINDS.has(type) || isStreamDeltaKind(type);
 }
 
 function truncate(text: string): { preview: string; hasFull: boolean } {

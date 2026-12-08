@@ -127,9 +127,7 @@ export const STREAM_DELTA_KINDS = new Set<string>([
 
 /** Union of the transient streaming event kinds. */
 export type StreamDeltaKind =
-  | 'reasoningDelta'
-  | 'assistantMessageDelta'
-  | 'streamReset';
+  'reasoningDelta' | 'assistantMessageDelta' | 'streamReset';
 
 /** True when an event kind is a transient streaming delta. */
 export function isStreamDeltaKind(kind: string): boolean {
@@ -309,7 +307,10 @@ Sample:
 import { describe, expect, it } from 'vitest';
 import { createSwarmContext } from '../../src/plugins/swarm/context.js';
 import { registerHooks } from '../../src/plugins/swarm/hooks.js';
-import type { DroneConversationEvent, DronePluginRegistration } from 'drone-core';
+import type {
+  DroneConversationEvent,
+  DronePluginRegistration,
+} from 'drone-core';
 
 // Reuse the makeRegistration() shape from recycle.test.ts, but capture the
 // onConversationEvent callback:
@@ -395,15 +396,15 @@ All checks must pass. The last step of the plan is this section.
 
 ## 6. Dependent files (change list)
 
-| File | Change |
-|---|---|
-| `drone-core/src/session-types.ts` | Add `STREAM_DELTA_KINDS`, `StreamDeltaKind`, `isStreamDeltaKind` |
-| `drone-core/src/index.ts` | Re-export the new value and type |
-| `drone-agent/src/plugins/swarm/hooks.ts` | Skip deltas in `onConversationEvent` |
-| `drone-coordinator/src/db/swarm-sessions.ts` | Exclude deltas in `getChatFeedEvents` SQL |
-| `drone-coordinator/src/chat-feed.ts` | Add deltas to `isNoiseEvent` |
-| `drone-agent/test/swarm/hook-stream-deltas.test.ts` | New agent-side tests |
-| `drone-coordinator/test/routes/chat.test.ts` | New coordinator tests |
+| File                                                | Change                                                           |
+| --------------------------------------------------- | ---------------------------------------------------------------- |
+| `drone-core/src/session-types.ts`                   | Add `STREAM_DELTA_KINDS`, `StreamDeltaKind`, `isStreamDeltaKind` |
+| `drone-core/src/index.ts`                           | Re-export the new value and type                                 |
+| `drone-agent/src/plugins/swarm/hooks.ts`            | Skip deltas in `onConversationEvent`                             |
+| `drone-coordinator/src/db/swarm-sessions.ts`        | Exclude deltas in `getChatFeedEvents` SQL                        |
+| `drone-coordinator/src/chat-feed.ts`                | Add deltas to `isNoiseEvent`                                     |
+| `drone-agent/test/swarm/hook-stream-deltas.test.ts` | New agent-side tests                                             |
+| `drone-coordinator/test/routes/chat.test.ts`        | New coordinator tests                                            |
 
 ## 7. Risks and notes
 
