@@ -11,13 +11,15 @@ if (process.env.NODE_ENV === undefined) {
   process.env.NODE_ENV = 'production';
 }
 
-import { parseCliArgs } from '../dist/cli.js';
+import { parseCliArgs, renderHelp } from '../dist/cli.js';
 import { runMigrate } from '../dist/migrate.js';
 
 const invocation = parseCliArgs(['migrate', ...process.argv.slice(2)]);
 
 if (invocation.kind === 'migrate') {
   await runMigrate(invocation.migrateOptions, invocation.options.configDir);
+} else if (invocation.kind === 'help') {
+  process.stdout.write(renderHelp(invocation.topic));
 } else {
   console.error(
     'Usage: drone-migrate <options>\n\n' +

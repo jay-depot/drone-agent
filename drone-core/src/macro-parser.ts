@@ -47,7 +47,7 @@ export function parseMacroFile(
   }
 
   const declLine = lines[declLineIndex].trim();
-  const declMatch = declLine.match(/^#!\s+\/(\S+)(.*)$/);
+  const declMatch = declLine.match(/^#!\s+\/(\S+)/);
   if (!declMatch) {
     throw new Error(
       `Invalid macro file "${filePath}": first non-empty line must be "#! /<command> [description]", got "${declLine}".`
@@ -55,7 +55,10 @@ export function parseMacroFile(
   }
 
   const command = '/' + declMatch[1];
-  let description = declMatch[2].trim();
+  // Everything after the matched prefix is the description. Slicing (rather
+  // than a trailing capture group) avoids the adjacent unbounded quantifiers
+  // that made the old pattern a polynomial-backtracking shape.
+  let description = declLine.slice(declMatch[0].length).trim();
 
   // Parse remaining lines for steps.
   const steps: DroneMacroStep[] = [];
