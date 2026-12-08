@@ -19,11 +19,10 @@ working swarm.
 
 1. Set up the coordinator host first. Follow the coordinator playbook on that
    machine: put `drone-coordinator` and `drone-beacon` on the PATH, start a
-   beacon, then start the coordinator. Decide the scheme; on a trusted network
-   start the coordinator with `--no-https`.
+   beacon, then start the coordinator. Keep the default HTTPS scheme.
 2. Set up a beacon on each other machine. Follow the beacon playbook. Start each
-   beacon with `--coordinator-host <coordinator-host> --coordinator-port 3456`,
-   and add `--coordinator-https` only if the coordinator uses HTTPS.
+   beacon with `--coordinator-host <coordinator-host>`. It dials the coordinator
+   over HTTPS on port 3456 by default, matching a default coordinator.
 3. Confirm the coordinator fingerprint on each beacon host. Run
    `drone-coordinator --show-fingerprint` on the coordinator host, then
    `drone-beacon --confirm-coordinator-fingerprint <fp>` on each beacon host.
@@ -50,12 +49,6 @@ working swarm.
 
 ## Common problems
 
-- **A beacon cannot connect to the coordinator.** The coordinator uses HTTPS by
-  default and the beacon does not. Restart the coordinator with `--no-https`,
-  or start the beacon with `--coordinator-https`.
-- **A beacon tries the wrong coordinator port.** With `--coordinator-host` set
-  and no port, the beacon uses 3458, but the coordinator listens on 3456. Pass
-  `--coordinator-port 3456`.
 - **A beacon stays pending.** You did not approve it. Run
   `drone-coordinator --approve-beacon <id>` on the coordinator host.
 - **An agent shows no swarm resources.** The agent did not connect to its

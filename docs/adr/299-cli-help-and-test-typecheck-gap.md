@@ -38,10 +38,10 @@ parser and the migrate sub-parser each return it for `--help` or `-h`.
 `Property 'options' does not exist on type 'CliInvocation'` errors in test files
 (`cli-extension-hint`, `cli-plugin-flags`, `cli-swarm-flags`, `cli-workflow`).
 
-  This is the important consequence: **`pnpm -r build` and `vitest` do not
-  type-check test files.** Both passed while the tree had thirty real type
-  errors. Only `tsc -p tsconfig.test.json` catches them. The standing gate must
-  include the test type-check.
+This is the important consequence: **`pnpm -r build` and `vitest` do not
+type-check test files.** Both passed while the tree had thirty real type
+errors. Only `tsc -p tsconfig.test.json` catches them. The standing gate must
+include the test type-check.
 
 **D4 — Clear the polynomial regex.** `macro-parser.ts` drops the trailing
 `(.*)` capture group. The regex becomes `/^#!\s+\/(\S+)/`, and the description

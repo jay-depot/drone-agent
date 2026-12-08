@@ -110,7 +110,6 @@ export interface ServerConfigFile {
   webPort?: number;
   webHost?: string;
   dbPath?: string;
-  useHttps?: boolean;
   autoApproveBeacons?: boolean;
   sessionEnd?: SessionEndTrigger;
   spawnRoots?: SpawnRootsConfig;
@@ -126,7 +125,6 @@ const ALLOWED_KEYS: ReadonlySet<string> = new Set([
   'webPort',
   'webHost',
   'dbPath',
-  'useHttps',
   'autoApproveBeacons',
   'sessionEnd',
   'spawnRoots',
@@ -389,9 +387,6 @@ export function validateConfigFile(value: unknown): string[] {
     if (value[key] !== undefined && typeof value[key] !== 'string') {
       errors.push(`"${key}" must be a string`);
     }
-  }
-  if (value.useHttps !== undefined && typeof value.useHttps !== 'boolean') {
-    errors.push('"useHttps" must be a boolean');
   }
   if (
     value.autoApproveBeacons !== undefined &&

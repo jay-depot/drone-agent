@@ -23,9 +23,10 @@ npm link && cd ..`.
    `drone-beacon`, then `systemctl --user enable --now <unit>`. Ask the agent to
    help you write the unit if you want.
 4. Connect a coordinator, when you have one. Start the beacon with
-   `--coordinator-host <coordinator-host>`. The default coordinator port is
-   3458, so pass `--coordinator-port 3456` to match the coordinator's default
-   listening port. Add `--coordinator-https` if the coordinator uses HTTPS.
+   `--coordinator-host <coordinator-host>`. The beacon dials the coordinator
+   over HTTPS on port 3456 by default, which matches a default coordinator, so
+   no extra flags are needed. Add `--no-coordinator-https` only if the
+   coordinator runs with `--no-https`.
 5. Confirm the coordinator's TLS fingerprint once. Run
    `drone-beacon --confirm-coordinator-fingerprint <fingerprint>` with the value
    the coordinator printed. This is a one-time step on this host.
@@ -46,12 +47,6 @@ npm link && cd ..`.
 
 ## Common problems
 
-- **The beacon cannot reach the coordinator.** The coordinator uses HTTPS by
-  default and the beacon does not. Start the coordinator with `--no-https` on a
-  trusted local network, or start the beacon with `--coordinator-https`.
-- **The beacon tries the wrong coordinator port.** With `--coordinator-host` set
-  and no port, the beacon uses 3458, but the coordinator listens on 3456. Pass
-  `--coordinator-port 3456`.
 - **An agent shows no swarm resources.** The beacon is up but the agent has not
   connected, or the swarm plugin is off. Confirm `/plugins` shows `swarm`
   enabled, and give the agent the correct beacon URL.

@@ -48,6 +48,8 @@ export const subagentPlugin: DronePlugin = {
       ctx.registerTool({
         name: 'return',
         description: 'Return the result to the parent agent',
+        defaultMounted: true,
+        preventUnmount: true,
         inputSchema: {
           type: 'object',
           properties: {

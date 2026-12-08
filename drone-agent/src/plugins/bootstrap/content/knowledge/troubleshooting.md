@@ -49,10 +49,11 @@ two use different ports.
 
 Check:
 
-- Confirm the protocol on both sides. The coordinator defaults to HTTPS; the
-  beacon defaults to HTTP.
-- Confirm the port on both sides. The beacon's default coordinator port is not
-  the coordinator's listening port (see the known issues).
+- Confirm the protocol on both sides. The coordinator defaults to HTTPS, and the
+  beacon dials the coordinator over HTTPS by default. A beacon that talks to a
+  plain-HTTP coordinator needs `--no-coordinator-https`.
+- Confirm the port on both sides. The coordinator and the beacon both default to
+  port 3456.
 - Run `ss -tln` on the host to see which port is actually open, then run `curl`
   with the matching scheme.
 
@@ -60,28 +61,8 @@ Check:
 
 These are current bugs with workarounds. Each one has a symptom and a fix.
 
-1. **The coordinator uses HTTPS by default and the beacon does not.**
-   - Symptom: the beacon cannot connect to a default coordinator, and the error
-     looks like a TLS or connection failure.
-   - Workaround: start the coordinator with `--no-https` for a local, trusted
-     network, or start the beacon with `--coordinator-https`.
-
-2. **The `useHttps` config key has no reader.**
-   - Symptom: you set `useHttps` in a beacon or coordinator config file and the
-     protocol does not change.
-   - Workaround: set the protocol on the command line instead. Use `--https` or
-     `--no-https` for the beacon's own server, and `--coordinator-https` on the
-     beacon for its connection to the coordinator.
-
-3. **The beacon default coordinator port is 3458 and the coordinator listens on 3456.**
-   - Symptom: a beacon with `--coordinator-host` set and no coordinator port
-     tries port 3458, and the coordinator is not there.
-   - Workaround: pass `--coordinator-port 3456` on the beacon, or start the
-     coordinator on 3458.
-4. **The beacon stops on a musl system.**
+1. **The beacon stops on a musl system.**
    - Symptom: the beacon cannot start the embedding backend on Alpine or another
      musl system, and the startup log shows an ONNX or glibc error.
    - Workaround: set `embedding.enabled` to `false`, or switch the embedding
      backend to `ollama`.
-
-_This list is dated. Delete it when the fixes land._

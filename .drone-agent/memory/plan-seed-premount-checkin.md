@@ -6,14 +6,14 @@ tags:
   - tools
   - personas
 created: 2026-12-05T19:06:04.340Z
-updated: 2026-12-05T19:06:04.340Z
+updated: 2026-12-08T22:49:36.805Z
 ---
 
 # Plan Seed: Tool Pre-Mount Check-In
 
 ## Status
 
-SEED. Not ready for hand-off. Needs real-world observation first.
+RESOLVED (2026-12-08). The policy is the new `defaultMounted` tool flag (ADR 301, plan `plan-ws7-https-defaults-and-premount`). `subagent__return` is the only default-mounted tool. The engine mounts it at start (`mountDefaultMountedTools`), it is always visible, and the persona sweep skips a `preventUnmount` tool. Kept while the beta milestone is open.
 
 ## Goal
 

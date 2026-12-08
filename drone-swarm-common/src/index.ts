@@ -1,4 +1,5 @@
 export * from './config-file.js';
+export * from './coordinator-defaults.js';
 export * from './wiki-storage.js';
 export * from './wiki-fts.js';
 export * from './keyword-coverage.js';

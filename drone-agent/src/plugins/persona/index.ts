@@ -98,9 +98,9 @@ export const personaPlugin: DronePlugin = {
     function applyToolPremount(): void {
       // Unmount all currently-mounted non-runtime tools.
       for (const tool of registration.listMountedTools()) {
-        if (!tool.name.startsWith('runtime__')) {
-          registration.unmountTool(tool.name);
-        }
+        if (tool.name.startsWith('runtime__')) continue;
+        if (tool.preventUnmount) continue;
+        registration.unmountTool(tool.name);
       }
       // Mount the active persona's premounted tools.
       const premount = activePersona?.premountedTools;
@@ -146,7 +146,9 @@ export const personaPlugin: DronePlugin = {
 
       return allTools.filter(t => {
         if (premountedNames.has(t.name)) return true;
-        if (t.alwaysVisible) return notExcluded?.has(t.name) ?? true;
+        if (t.alwaysVisible || t.defaultMounted) {
+          return notExcluded?.has(t.name) ?? true;
+        }
         if (!includedByAllowedTools) return !t.defaultHidden;
         return includedByAllowedTools.has(t.name);
       });

@@ -109,6 +109,16 @@ export type DroneToolDescriptor = {
    * `DroneToolDefinition.alwaysVisible` through the tool registry.
    */
   alwaysVisible?: boolean;
+  /**
+   * Exempt from persona `allowedTools` inclusion patterns AND mounted at start.
+   * Propagated from `DroneToolDefinition.defaultMounted`.
+   */
+  defaultMounted?: boolean;
+  /**
+   * The engine refuses to unmount this tool. Propagated from
+   * `DroneToolDefinition.preventUnmount`.
+   */
+  preventUnmount?: boolean;
   mounted?: boolean;
 };
 

@@ -683,6 +683,7 @@ export const mcpPlugin: DronePlugin = {
           description: entry.definition.description,
           defaultHidden: false,
           alwaysVisible: entry.definition.alwaysVisible,
+          defaultMounted: entry.definition.defaultMounted,
         }));
         const visible = personaCap
           ? personaCap.getFilteredTools(descriptors)

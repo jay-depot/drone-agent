@@ -16,7 +16,6 @@ describe('validateConfigFile', () => {
       webPort: 8080,
       webHost: '127.0.0.1',
       dbPath: '/tmp/x.db',
-      useHttps: false,
       sessionEnd: {
         type: 'command',
         command: 'echo done {session_id}',
@@ -59,7 +58,7 @@ describe('validateConfigFile', () => {
       '"dbPath" must be a string',
     ]);
     expect(validateConfigFile({ useHttps: 'yes' })).toEqual([
-      '"useHttps" must be a boolean',
+      'unknown key "useHttps"',
     ]);
   });
 

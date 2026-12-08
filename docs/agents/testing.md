@@ -100,7 +100,7 @@ package-local run skips the same files.
 
 The integration compose file declares a `healthcheck:` on every service, and
 the test-runner waits on `condition: service_healthy` for all of them. A plain
-`depends_on:` orders container *start* only, never *readiness*, so a cold or
+`depends_on:` orders container _start_ only, never _readiness_, so a cold or
 loaded host could start the test-runner before a service was listening; the
 swarm suites' `beforeAll` `waitForService` (~30 s) then threw and failed the
 whole file. The probes use `node -e` (no image ships `curl`), and the

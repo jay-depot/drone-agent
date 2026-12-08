@@ -1,10 +1,7 @@
 ---
 tags: [decision, adr, testing, docker, ci]
 related:
-  [
-    137-integration-test-isolation.md,
-    159-test-runner-baked-provider-config.md,
-  ]
+  [137-integration-test-isolation.md, 159-test-runner-baked-provider-config.md]
 ---
 
 # 300 — Integration tests gate on service readiness
@@ -23,7 +20,7 @@ The swarm suites (`e2e-swarm`, `agent-beacon`, `spawn`, `inter-agent`,
 in `beforeAll` (about a thirty-second window), then `throw new Error("<X>
 service not available")`. `docker/docker-compose.integration-test.yaml` declared
 no `healthcheck:` on any service and gated the test-runner with a plain
-`depends_on:`, which orders container *start* and never *readiness*. On a cold or
+`depends_on:`, which orders container _start_ and never _readiness_. On a cold or
 loaded runner a service — the beacon especially, with TLS generation, SQLite
 init, and plugin load — could exceed the thirty-second window, `beforeAll`
 threw, and the whole suite failed.
@@ -53,7 +50,7 @@ found nothing, because a named volume never appears on the runner.
 - All services reach `healthy` before the test-runner starts; the race is
   closed. Verified locally: the gate order is `echo-llm Healthy` →
   `coordinator Waiting → Healthy` → `beacon Waiting → Healthy` → `dummy-agent
-  Healthy`, then nine files pass (82 passed / 4 skipped) and the runner exits 0.
+Healthy`, then nine files pass (82 passed / 4 skipped) and the runner exits 0.
 - The artifact now exists on the runner; the "No files were found" warning is
   gone (the integration job's annotation count is zero).
 - The suites still `throw` from `beforeAll` when a service is unavailable. The

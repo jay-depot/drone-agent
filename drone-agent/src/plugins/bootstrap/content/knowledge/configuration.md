@@ -70,7 +70,7 @@ A change takes effect on the next start of the process that reads the file.
 ## Server config keys
 
 A beacon or coordinator config file accepts these top-level keys: `port`,
-`host`, `webPort`, `webHost` (coordinator only), `dbPath`, `useHttps`,
+`host`, `webPort`, `webHost` (coordinator only), `dbPath`,
 `autoApproveBeacons` (coordinator only), `sessionEnd`, `spawnRoots` (beacon
 only), `embedding`, `ranking`, and `wikiIndex` (beacon only). An unknown key is
 rejected at startup, and every problem is listed at once.

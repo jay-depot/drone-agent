@@ -7,14 +7,14 @@ tags:
   - tls
   - swarm
 created: 2026-12-05T19:06:04.339Z
-updated: 2026-12-05T19:06:04.339Z
+updated: 2026-12-08T22:49:56.262Z
 ---
 
 # Plan Seed: Networking Edge Cases
 
 ## Status
 
-SEED. Not ready for hand-off. Some items need a design decision first.
+PARTLY DONE (2026-12-08). Items 1, 2, and 3 are DONE (ADR 302, plan `plan-ws7-https-defaults-and-premount`): the beacon defaults to HTTPS on port 3456, a shared constant (`drone-swarm-common/src/coordinator-defaults.ts`) holds both defaults, and the `useHttps` config key is deleted. Items 4, 5, 7, 8, and 10 stay open for a follow-up plan. Item 6 is confirmed as designed (do not change). Item 9 is done (ADR 175).
 
 ## Goal
 

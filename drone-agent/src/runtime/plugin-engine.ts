@@ -1022,6 +1022,18 @@ export function createDronePluginEngine({
   }
 
   /**
+   * Mount every tool whose definition sets `defaultMounted`. These are fixtures
+   * the model always needs (for example `subagent__return`).
+   */
+  function mountDefaultMountedTools(): void {
+    for (const tool of toolRegistry.listAll()) {
+      if (!tool.defaultMounted) continue;
+      if (toolRegistry.isMounted(tool.name)) continue;
+      mountTracked(tool.name);
+    }
+  }
+
+  /**
    * Register the three runtime meta-tools that are always available:
    * runtime__list_tools, runtime__mount_tool, runtime__unmount_tool.
    */
@@ -1320,6 +1332,7 @@ export function createDronePluginEngine({
 
       // Register runtime meta-tools (always available)
       registerRuntimeMetaTools();
+      mountDefaultMountedTools();
 
       // Register the engine-owned tool-availability disclosure fragment last.
       registerUnavailableToolsFragment();

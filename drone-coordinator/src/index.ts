@@ -7,6 +7,8 @@ import {
   loadConfigFile,
   mergeConfig,
   loadOrCreateIdentity,
+  DEFAULT_COORDINATOR_PORT,
+  DEFAULT_COORDINATOR_USE_HTTPS,
   type ServerConfigFile,
   type SessionEndTrigger,
 } from 'drone-swarm-common';
@@ -75,7 +77,7 @@ import { setAutoApproveBeacons } from './auto-approve.js';
 import { initExtensionBundleStorage } from './extension-bundles.js';
 import { registerBundleServingRoutes } from './routes/bundle-serving.js';
 
-const DEFAULT_PORT = 3456;
+const DEFAULT_PORT = DEFAULT_COORDINATOR_PORT;
 const DEFAULT_HOST = '0.0.0.0';
 const DEFAULT_WEB_PORT = 8080;
 const DEFAULT_WEB_HOST = '127.0.0.1';
@@ -123,7 +125,7 @@ async function parseArgs(): Promise<Config> {
     webHost: DEFAULT_WEB_HOST,
     configDir: DEFAULT_CONFIG_DIR,
     dbPath: path.join(DEFAULT_CONFIG_DIR, DEFAULT_DB_FILENAME),
-    useHttps: true,
+    useHttps: DEFAULT_COORDINATOR_USE_HTTPS,
     rateLimitMax: DEFAULT_RATE_LIMIT_MAX,
     rateLimitWindowMs: DEFAULT_RATE_LIMIT_WINDOW_MS,
     command: 'serve',
@@ -181,7 +183,7 @@ async function parseArgs(): Promise<Config> {
       config.command = 'show-fingerprint';
     } else if (arg === '--help' || arg === '-h') {
       console.log(
-        `\ndrone-coordinator [options]\n\nCommands:\n  serve                Start the coordinator server (default)\n  approve-beacon <id>  Approve a pending beacon by its ID\n  list-beacons         List all registered beacons and their trust status\n  --show-web-token     Print the current web UI access token\n  --generate-web-token Generate a new web UI access token\n  --show-fingerprint   Print the coordinator's TLS certificate fingerprint\n\nOptions:\n  --port <n>           Port to listen on (default: ${DEFAULT_PORT})\n  --host <h>           Host to bind to (default: ${DEFAULT_HOST})\n  --web-port <n>       HTTP port for web UI (default: ${DEFAULT_WEB_PORT})\n  --web-host <h>       Host for web UI port (default: ${DEFAULT_WEB_HOST})\n\n  --config-file <path> Load settings from a JSON config file (flags override file values)\n  --config-dir <dir>   Configuration directory (default: ${DEFAULT_CONFIG_DIR})\n  --db <path>          Path to SQLite database (default: <config-dir>/${DEFAULT_DB_FILENAME})\n  --https              Enable HTTPS on the primary port (ON unless --no-https; COORDINATOR_HTTPS env is not read — use --no-https to disable)\n  --no-https           Disable HTTPS\n  --help               Show this help message\n      `
+        `\ndrone-coordinator [options]\n\nCommands:\n  serve                Start the coordinator server (default)\n  approve-beacon <id>  Approve a pending beacon by its ID\n  list-beacons         List all registered beacons and their trust status\n  --show-web-token     Print the current web UI access token\n  --generate-web-token Generate a new web UI access token\n  --show-fingerprint   Print the coordinator's TLS certificate fingerprint\n\nOptions:\n  --port <n>           Port to listen on (default: ${DEFAULT_PORT})\n  --host <h>           Host to bind to (default: ${DEFAULT_HOST})\n  --web-port <n>       HTTP port for web UI (default: ${DEFAULT_WEB_PORT})\n  --web-host <h>       Host for web UI port (default: ${DEFAULT_WEB_HOST})\n\n  --config-file <path> Load settings from a JSON config file (flags override file values)\n  --config-dir <dir>   Configuration directory (default: ${DEFAULT_CONFIG_DIR})\n  --db <path>          Path to SQLite database (default: <config-dir>/${DEFAULT_DB_FILENAME})\n  --https              Enable HTTPS on the primary port (default; HTTPS is on unless you pass --no-https)\n  --no-https           Disable HTTPS\n  --help               Show this help message\n      `
       );
       process.exit(0);
     }

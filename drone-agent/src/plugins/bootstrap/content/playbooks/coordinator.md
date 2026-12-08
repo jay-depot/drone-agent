@@ -23,9 +23,11 @@ skills, personas, and memory. You approve each beacon once.
 3. Start the coordinator. Run `drone-coordinator`. It listens on port 3456 by
    default and serves the web interface on port 8080. Its files live under
    `~/.drone-coordinator/`.
-4. Decide the scheme for a local, trusted network. The coordinator uses HTTPS by
-   default. On a single trusted host, start it with `--no-https` so a local
-   beacon can connect without TLS setup.
+4. Keep the default scheme unless you have a reason to change it. The
+   coordinator uses HTTPS by default, and a default beacon connects to it over
+   HTTPS too. On a single trusted host you may start it with `--no-https`, but
+   that also disables mTLS on the API; a beacon then needs
+   `--no-coordinator-https`.
 5. Configure it on a systemd host. Write a user-scoped systemd unit that runs
    `drone-coordinator`, then `systemctl --user enable --now <unit>`. Ask the
    agent to help you write the unit if you want.
@@ -55,7 +57,8 @@ skills, personas, and memory. You approve each beacon once.
   token changed. Read it again with `drone-coordinator --show-web-token`.
 - **A beacon stays pending.** You did not approve it. Run
   `drone-coordinator --approve-beacon <id>`.
-- **A beacon cannot connect.** The coordinator uses HTTPS by default and the
-  beacon does not. Restart the coordinator with `--no-https`, or start the
-  beacon with `--coordinator-https`. Confirm the coordinator port: 3456 is the
-  default.
+- **A beacon cannot connect.** Confirm the beacon's scheme matches the
+  coordinator's. The coordinator defaults to HTTPS and a default beacon dials
+  HTTPS, so the defaults match. A coordinator started with `--no-https` needs a
+  beacon started with `--no-coordinator-https`. Confirm the port: 3456 is the
+  default on both sides.
