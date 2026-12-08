@@ -43,11 +43,17 @@ export function renderServerSection(
 export function renderStatusSection(
   summaries: McpServerSummary[]
 ): string | false {
-  const unhealthy = summaries.filter(s => s.state.status !== 'connected');
-  if (unhealthy.length === 0) return false;
-  const lines = unhealthy.map(s => {
-    const detail = s.state.lastError ? ` — ${s.state.lastError}` : '';
-    return `- ${s.id}: ${s.state.status}${detail}`;
-  });
+  const lines: string[] = [];
+  for (const s of summaries) {
+    if (s.state.authRequired) {
+      lines.push(`- ${s.id}: auth required — run mcp__${s.id}__authorize`);
+      continue;
+    }
+    if (s.state.status !== 'connected') {
+      const detail = s.state.lastError ? ` — ${s.state.lastError}` : '';
+      lines.push(`- ${s.id}: ${s.state.status}${detail}`);
+    }
+  }
+  if (lines.length === 0) return false;
   return `# MCP Servers (not connected)\n\n${lines.join('\n')}`;
 }

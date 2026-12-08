@@ -6,6 +6,8 @@ import { getCanonicalToolName } from 'drone-core';
 import type {
   DroneLlmCapability,
   DroneMcpRoot,
+  DroneMcpServerConfig,
+  DroneMcpStreamableHttpServerConfig,
   DroneMcpServerState,
   DronePersonaCapability,
   DronePlugin,
@@ -17,6 +19,8 @@ import type {
 import {
   createMcpClientConnection,
   splitToolResultBlocks,
+  McpAuthRequiredError,
+  type McpAuthHooks,
   type McpClientConnection,
   type McpToolMeta,
 } from './client.js';
@@ -29,6 +33,16 @@ import {
   renderStatusSection,
   type McpServerSummary,
 } from './prompt-fragments.js';
+import {
+  deleteMcpAuthRecord,
+  patchMcpAuthRecord,
+  readMcpAuthRecord,
+  type McpAuthRecord,
+} from './oauth/credentials.js';
+import { createOAuthFetch, runMcpAuthorize } from './oauth/flow.js';
+import { refreshAuthorization } from '@modelcontextprotocol/sdk/client/auth.js';
+import type { AuthorizationServerMetadata } from '@modelcontextprotocol/sdk/shared/auth.js';
+import { registerMcpCommand } from './slash-command.js';
 
 const TOOL_PROPERTY_TYPES: DroneToolJsonSchemaProperty['type'][] = [
   'string',
@@ -38,6 +52,8 @@ const TOOL_PROPERTY_TYPES: DroneToolJsonSchemaProperty['type'][] = [
   'object',
   'array',
 ];
+
+const AUTH_REFRESH_SKEW_MS = 60_000;
 
 function toToolPropertySchema(
   value: unknown
@@ -164,10 +180,301 @@ export const mcpPlugin: DronePlugin = {
     const serverAllowlists = new Map<string, Set<string> | undefined>();
     const serverDescriptions = new Map<string, string>();
     const registeredResourceServers = new Set<string>();
+    const registeredAuthServers = new Set<string>();
     const llmCapability = registration.request<DroneLlmCapability>('llm');
 
     function setServerState(state: DroneMcpServerState): void {
       serverStates.set(state.id, { ...state });
+    }
+
+    function isExpiringSoon(expiresAt?: number): boolean {
+      if (typeof expiresAt !== 'number') return false;
+      return expiresAt - Date.now() <= AUTH_REFRESH_SKEW_MS;
+    }
+
+    async function refreshOnce(
+      serverId: string,
+      record: McpAuthRecord
+    ): Promise<boolean> {
+      if (!record.refreshToken || !record.authorizationServerUrl) return false;
+      try {
+        const metadata = record.tokenEndpoint
+          ? ({
+              token_endpoint: record.tokenEndpoint,
+            } as AuthorizationServerMetadata)
+          : undefined;
+        const tokens = await refreshAuthorization(
+          record.authorizationServerUrl,
+          {
+            metadata,
+            clientInformation: {
+              client_id: record.clientId,
+              ...(record.clientSecret
+                ? { client_secret: record.clientSecret }
+                : {}),
+            },
+            refreshToken: record.refreshToken,
+            resource: record.resource,
+            fetchFn: createOAuthFetch(),
+          }
+        );
+        await patchMcpAuthRecord(serverId, {
+          accessToken: tokens.access_token,
+          ...(tokens.refresh_token
+            ? { refreshToken: tokens.refresh_token }
+            : {}),
+          ...(tokens.scope ? { scope: tokens.scope } : {}),
+          expiresAt:
+            typeof tokens.expires_in === 'number'
+              ? Date.now() + tokens.expires_in * 1000
+              : record.expiresAt,
+        });
+        return true;
+      } catch (error) {
+        registration.logger.warn(
+          `mcp oauth refresh failed for ${serverId}: ${
+            error instanceof Error ? error.message : String(error)
+          }`
+        );
+        return false;
+      }
+    }
+
+    function buildAuthHooks(
+      serverId: string,
+      getConnection: () => McpClientConnection | undefined
+    ): McpAuthHooks {
+      const getAuthHeaders = async (): Promise<Record<string, string>> => {
+        const record = await readMcpAuthRecord(serverId);
+        if (!record?.accessToken) return {};
+        if (isExpiringSoon(record.expiresAt)) {
+          const refreshed = await refreshOnce(serverId, record);
+          if (!refreshed) return {};
+        }
+        const latest = await readMcpAuthRecord(serverId);
+        return latest?.accessToken
+          ? { Authorization: `Bearer ${latest.accessToken}` }
+          : {};
+      };
+      const onUnauthorized = async (): Promise<boolean> => {
+        const record = await readMcpAuthRecord(serverId);
+        if (!record) return false;
+        return refreshOnce(serverId, record);
+      };
+      const onAuthRequired = (message: string): void => {
+        const connection = getConnection();
+        if (!connection) return;
+        connection.state.authStatus = 'auth_required';
+        connection.state.authRequired = true;
+        connection.state.authError = message;
+        setServerState(connection.state);
+      };
+      return { getAuthHeaders, onUnauthorized, onAuthRequired };
+    }
+
+    function isAuthServer(
+      serverConfig: DroneMcpServerConfig
+    ): serverConfig is DroneMcpStreamableHttpServerConfig & {
+      auth: NonNullable<DroneMcpStreamableHttpServerConfig['auth']> & {
+        enabled: true;
+      };
+    } {
+      return (
+        serverConfig.transport === 'streamable_http' &&
+        serverConfig.auth?.enabled === true
+      );
+    }
+
+    async function applyAuthStatus(
+      serverId: string,
+      serverConfig: DroneMcpServerConfig,
+      state: DroneMcpServerState
+    ): Promise<void> {
+      if (!isAuthServer(serverConfig)) {
+        state.authStatus = 'none';
+        return;
+      }
+      const record = await readMcpAuthRecord(serverId);
+      if (record?.accessToken) {
+        state.authStatus = 'authorized';
+        state.authRequired = false;
+        state.authIssuer = record.issuer || undefined;
+        state.tokenExpiresAt = record.expiresAt;
+      } else {
+        state.authStatus = 'auth_required';
+        state.authRequired = true;
+      }
+    }
+
+    async function connectServer(
+      serverId: string,
+      serverConfig: DroneMcpServerConfig,
+      roots: DroneMcpRoot[]
+    ): Promise<void> {
+      let connection: McpClientConnection | undefined;
+      const onNotification = (method: string, params: unknown): void => {
+        if (method === 'notifications/message') {
+          const msg = params as {
+            level?: string;
+            logger?: string;
+            data?: unknown;
+          };
+          const level = msg?.level ?? 'info';
+          const loggerName = msg?.logger ? ` [${msg.logger}]` : '';
+          const dataStr =
+            typeof msg?.data === 'string'
+              ? msg.data
+              : JSON.stringify(msg?.data);
+          const message = `mcp server ${serverId} log${loggerName}: ${dataStr}`;
+          switch (level) {
+            case 'warning':
+              registration.logger.warn(message);
+              break;
+            case 'error':
+              registration.logger.error(message);
+              break;
+            case 'debug':
+            case 'info':
+            default:
+              registration.logger.info(message);
+              break;
+          }
+          return;
+        }
+        registration.logger.info(
+          `mcp server ${serverId} notification: ${method}`
+        );
+        if (method === 'notifications/tools/list_changed' && connection) {
+          void handleToolsListChanged(serverId, connection, serverConfig);
+        }
+      };
+      const onStreamError = (message: string): void => {
+        registration.logger.warn(
+          `mcp server ${serverId} stream error: ${message}`
+        );
+        if (connection) {
+          connection.state.streaming = false;
+          connection.state.lastStreamError = message;
+          setServerState(connection.state);
+        }
+      };
+      const onReconnected = async (): Promise<void> => {
+        if (!connection) return;
+        await withKeyLock(`mcp:${serverId}`, () =>
+          reconcileServerTools(
+            serverId,
+            connection!,
+            serverConfig,
+            'reconnected'
+          )
+        );
+      };
+      const onStreamOpened = (): void => {
+        if (!connection) return;
+        connection.state.streaming = true;
+        connection.state.lastStreamError = undefined;
+        setServerState(connection.state);
+      };
+      try {
+        connection = await createMcpClientConnection({
+          serverId,
+          config: serverConfig,
+          defaultRequestTimeoutMs: mcpConfig.requestTimeoutMs,
+          defaultSpawnTimeoutMs: mcpConfig.spawnTimeoutMs,
+          defaultRetryCount: mcpConfig.retryCount,
+          defaultRetryDelayMs: mcpConfig.retryDelayMs,
+          defaultMaxListPages: mcpConfig.maxListPages,
+          defaultMaxListItems: mcpConfig.maxListItems,
+          defaultCompatibilityMode: mcpConfig.compatibilityMode,
+          defaultMaxResponseSizeBytes,
+          onNotification,
+          onStreamError,
+          onReconnected,
+          onStreamOpened,
+          logger: registration.logger,
+          roots,
+          ...(isAuthServer(serverConfig)
+            ? { auth: buildAuthHooks(serverId, () => connection) }
+            : {}),
+        });
+        connections.set(serverId, connection);
+        await applyAuthStatus(serverId, serverConfig, connection.state);
+        setServerState(connection.state);
+
+        await withKeyLock(`mcp:${serverId}`, () =>
+          reconcileServerTools(serverId, connection!, serverConfig, 'ready')
+        );
+
+        registration.logger.info(
+          `mcp server ready: ${serverId} (${connection.state.transport}, discovered ${connection.state.discoveredToolCount}, mounted ${connection.state.mountedToolCount} tool(s))`
+        );
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        const authRequired = error instanceof McpAuthRequiredError;
+        if (!authRequired) {
+          registration.logger.warn(
+            `mcp server unavailable: ${serverId} (${message})`
+          );
+        }
+        const failedState: DroneMcpServerState = {
+          id: serverId,
+          transport:
+            serverConfig.transport === 'streamable_http'
+              ? 'streamable_http'
+              : 'stdio',
+          ownership:
+            serverConfig.transport === 'streamable_http'
+              ? 'external'
+              : 'spawned',
+          status: 'error',
+          detail:
+            serverConfig.transport === 'streamable_http'
+              ? serverConfig.url
+              : `${serverConfig.command}${
+                  serverConfig.args && serverConfig.args.length > 0
+                    ? ` ${serverConfig.args.join(' ')}`
+                    : ''
+                }`,
+          discoveredToolCount: 0,
+          mountedToolCount: 0,
+          filteredToolCount: 0,
+          toolsListTruncated: false,
+          resourcesListTruncated: false,
+          promptsListTruncated: false,
+          compatibilityMode:
+            serverConfig.transport === 'streamable_http'
+              ? (serverConfig.compatibilityMode ?? mcpConfig.compatibilityMode)
+              : undefined,
+          retryCount: serverConfig.retryCount ?? mcpConfig.retryCount,
+          retryAttemptCount: 0,
+          lastErrorCategory: 'unknown',
+          lastError: message,
+        };
+        if (authRequired) {
+          failedState.authStatus = 'auth_required';
+          failedState.authRequired = true;
+          failedState.authError = message;
+          failedState.detail = `${failedState.detail} — run mcp__${serverId}__authorize`;
+        }
+        setServerState(failedState);
+      }
+    }
+
+    function buildRoots(): DroneMcpRoot[] {
+      const defaultRoots: DroneMcpRoot[] = [
+        { uri: `file://${process.cwd()}`, name: 'Project Root' },
+        { uri: `file://${os.homedir()}`, name: 'Home Directory' },
+      ];
+      return [...defaultRoots, ...(mcpConfig.roots ?? [])];
+    }
+
+    async function reconnectServer(
+      serverId: string,
+      serverConfig: DroneMcpServerConfig
+    ): Promise<void> {
+      await connections.get(serverId)?.disconnect();
+      connections.delete(serverId);
+      await connectServer(serverId, serverConfig, buildRoots());
     }
 
     function registerResourcePromptTools(
@@ -437,6 +744,94 @@ export const mcpPlugin: DronePlugin = {
         ),
     });
 
+    // Register per-server authorize/logout tools at plugin registration time.
+    // Both stay unmounted; the footer fragment names the authorize tool.
+    for (const [serverId, serverConfig] of Object.entries(mcpConfig.servers)) {
+      if (!isAuthServer(serverConfig) || registeredAuthServers.has(serverId)) {
+        continue;
+      }
+      registeredAuthServers.add(serverId);
+      const serverUrl = serverConfig.url;
+      const oauthConfig = serverConfig.auth;
+      registration.registerTool({
+        name: `${serverId}__authorize`,
+        description:
+          `Start or finish the OAuth login for MCP server ${serverId}. ` +
+          `Call with no arguments to get the authorization URL. ` +
+          `Then call again with the full URL from the browser address bar.`,
+        inputSchema: {
+          type: 'object',
+          properties: {
+            callbackUrl: {
+              type: 'string',
+              description:
+                'Full redirect URL from the browser address bar, including code and state.',
+            },
+          },
+          additionalProperties: false,
+        },
+        execute: async input => {
+          const callbackUrl =
+            isRecord(input) && typeof input.callbackUrl === 'string'
+              ? input.callbackUrl
+              : undefined;
+          const result = await runMcpAuthorize({
+            serverId,
+            serverUrl,
+            oauthConfig,
+            callbackUrl,
+            elicitation: registration.requestElicitation(),
+            logger: registration.logger,
+          });
+          if (result.status === 'redirect') {
+            return JSON.stringify(
+              {
+                status: 'redirect',
+                authorizationUrl: result.authorizationUrl,
+                instruction:
+                  `Open the URL, approve access, then call ` +
+                  `mcp__${serverId}__authorize again with the full redirect ` +
+                  `URL from the browser address bar as {"callbackUrl": "..."}.`,
+              },
+              null,
+              2
+            );
+          }
+          await reconnectServer(serverId, serverConfig);
+          return JSON.stringify({ status: 'authorized', serverId }, null, 2);
+        },
+      });
+      registration.registerTool({
+        name: `${serverId}__logout`,
+        description: `Remove the stored OAuth credential for MCP server ${serverId}.`,
+        inputSchema: { type: 'object', additionalProperties: false },
+        execute: async () => {
+          await deleteMcpAuthRecord(serverId);
+          await reconnectServer(serverId, serverConfig);
+          const state = serverStates.get(serverId);
+          if (state) {
+            state.authStatus = 'none';
+            state.authRequired = false;
+            state.authIssuer = undefined;
+            state.tokenExpiresAt = undefined;
+            state.authError = undefined;
+            setServerState(state);
+          }
+          return JSON.stringify({ status: 'logged_out', serverId }, null, 2);
+        },
+      });
+    }
+
+    registerMcpCommand(registration, {
+      listServerIds: () => Object.keys(mcpConfig.servers),
+      getServerState: serverId => serverStates.get(serverId),
+      getServerConfig: serverId => mcpConfig.servers[serverId],
+      isAuthServer,
+      reconnect: reconnectServer,
+      requestElicitation: () => registration.requestElicitation(),
+      logger: registration.logger,
+    });
+
     registration.hooks.onPluginsLoaded(async () => {
       if (!mcpConfig.enabled) {
         registration.logger.info('mcp runtime disabled by config');
@@ -465,141 +860,7 @@ export const mcpPlugin: DronePlugin = {
       const roots = [...defaultRoots, ...(mcpConfig.roots ?? [])];
 
       for (const [serverId, serverConfig] of configuredServers) {
-        let connection: McpClientConnection | undefined;
-        const onNotification = (method: string, params: unknown): void => {
-          if (method === 'notifications/message') {
-            const msg = params as {
-              level?: string;
-              logger?: string;
-              data?: unknown;
-            };
-            const level = msg?.level ?? 'info';
-            const loggerName = msg?.logger ? ` [${msg.logger}]` : '';
-            const dataStr =
-              typeof msg?.data === 'string'
-                ? msg.data
-                : JSON.stringify(msg?.data);
-            const message = `mcp server ${serverId} log${loggerName}: ${dataStr}`;
-            switch (level) {
-              case 'warning':
-                registration.logger.warn(message);
-                break;
-              case 'error':
-                registration.logger.error(message);
-                break;
-              case 'debug':
-              case 'info':
-              default:
-                registration.logger.info(message);
-                break;
-            }
-            return;
-          }
-          registration.logger.info(
-            `mcp server ${serverId} notification: ${method}`
-          );
-          if (method === 'notifications/tools/list_changed' && connection) {
-            void handleToolsListChanged(serverId, connection, serverConfig);
-          }
-        };
-        const onStreamError = (message: string): void => {
-          registration.logger.warn(
-            `mcp server ${serverId} stream error: ${message}`
-          );
-          if (connection) {
-            connection.state.streaming = false;
-            connection.state.lastStreamError = message;
-            setServerState(connection.state);
-          }
-        };
-        const onReconnected = async (): Promise<void> => {
-          if (!connection) return;
-          await withKeyLock(`mcp:${serverId}`, () =>
-            reconcileServerTools(
-              serverId,
-              connection!,
-              serverConfig,
-              'reconnected'
-            )
-          );
-        };
-        const onStreamOpened = (): void => {
-          if (!connection) return;
-          connection.state.streaming = true;
-          connection.state.lastStreamError = undefined;
-          setServerState(connection.state);
-        };
-        try {
-          connection = await createMcpClientConnection({
-            serverId,
-            config: serverConfig,
-            defaultRequestTimeoutMs: mcpConfig.requestTimeoutMs,
-            defaultSpawnTimeoutMs: mcpConfig.spawnTimeoutMs,
-            defaultRetryCount: mcpConfig.retryCount,
-            defaultRetryDelayMs: mcpConfig.retryDelayMs,
-            defaultMaxListPages: mcpConfig.maxListPages,
-            defaultMaxListItems: mcpConfig.maxListItems,
-            defaultCompatibilityMode: mcpConfig.compatibilityMode,
-            defaultMaxResponseSizeBytes,
-            onNotification,
-            onStreamError,
-            onReconnected,
-            onStreamOpened,
-            logger: registration.logger,
-            roots,
-          });
-          connections.set(serverId, connection);
-          setServerState(connection.state);
-
-          await withKeyLock(`mcp:${serverId}`, () =>
-            reconcileServerTools(serverId, connection!, serverConfig, 'ready')
-          );
-
-          registration.logger.info(
-            `mcp server ready: ${serverId} (${connection.state.transport}, discovered ${connection.state.discoveredToolCount}, mounted ${connection.state.mountedToolCount} tool(s))`
-          );
-        } catch (error) {
-          const message =
-            error instanceof Error ? error.message : String(error);
-          registration.logger.warn(
-            `mcp server unavailable: ${serverId} (${message})`
-          );
-          setServerState({
-            id: serverId,
-            transport:
-              serverConfig.transport === 'streamable_http'
-                ? 'streamable_http'
-                : 'stdio',
-            ownership:
-              serverConfig.transport === 'streamable_http'
-                ? 'external'
-                : 'spawned',
-            status: 'error',
-            detail:
-              serverConfig.transport === 'streamable_http'
-                ? serverConfig.url
-                : `${serverConfig.command}${
-                    serverConfig.args && serverConfig.args.length > 0
-                      ? ` ${serverConfig.args.join(' ')}`
-                      : ''
-                  }`,
-            discoveredToolCount: 0,
-            mountedToolCount: 0,
-            filteredToolCount: 0,
-            toolsListTruncated: false,
-            resourcesListTruncated: false,
-            promptsListTruncated: false,
-            compatibilityMode:
-              serverConfig.transport === 'streamable_http'
-                ? (serverConfig.compatibilityMode ??
-                  mcpConfig.compatibilityMode)
-                : undefined,
-            retryCount: serverConfig.retryCount ?? mcpConfig.retryCount,
-            retryAttemptCount: 0,
-            lastErrorCategory: 'unknown',
-            lastError: message,
-          });
-        }
+        await connectServer(serverId, serverConfig, roots);
       }
     });
 

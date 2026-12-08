@@ -86,6 +86,7 @@ export type {
   DroneLspConfig,
   DroneMcpStdioServerConfig,
   DroneMcpStreamableHttpServerConfig,
+  DroneMcpOAuthConfig,
   DroneMcpServerConfig,
   DroneMcpRoot,
   DroneMcpConfig,

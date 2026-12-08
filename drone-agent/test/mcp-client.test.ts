@@ -27,8 +27,10 @@ import {
 } from 'vitest';
 import {
   createMcpClientConnection,
+  McpAuthRequiredError,
   splitToolResultBlocks,
 } from '../src/plugins/mcp/client.js';
+import type { McpAuthHooks } from '../src/plugins/mcp/client.js';
 import { createMockFetch } from './mcp-fake-server.js';
 import type { MockFetch } from './mcp-fake-server.js';
 import type {
@@ -79,7 +81,8 @@ async function makeConnection(
     onStreamOpened?: () => void;
     onReconnected?: () => void | Promise<void>;
   } = {},
-  roots?: DroneMcpRoot[]
+  roots?: DroneMcpRoot[],
+  auth?: McpAuthHooks
 ) {
   const conn = await createMcpClientConnection({
     serverId: 'demo',
@@ -98,6 +101,7 @@ async function makeConnection(
     onReconnected: callbacks.onReconnected,
     logger: silentLogger,
     roots,
+    auth,
   });
   return conn;
 }
@@ -1047,5 +1051,80 @@ describe('splitToolResultBlocks', () => {
     const result = splitToolResultBlocks({ someField: 'x' });
     expect(result.content).toBe('');
     expect(result.images).toBeUndefined();
+  });
+});
+
+describe('oauth auth hooks', () => {
+  it('calls the auth header provider on each request', async () => {
+    const mock = currentMock!;
+    let calls = 0;
+    const auth: McpAuthHooks = {
+      getAuthHeaders: async () => {
+        calls += 1;
+        return { Authorization: `Bearer tok-${calls}` };
+      },
+    };
+    await makeConnection(mock, {}, {}, {}, undefined, auth);
+    const init = mock.lastRequest('initialize');
+    expect(init!.headers['authorization']).toBe('Bearer tok-1');
+    expect(calls).toBeGreaterThanOrEqual(1);
+  });
+
+  it('lets a static Authorization header win over the OAuth header', async () => {
+    const mock = currentMock!;
+    const auth: McpAuthHooks = {
+      getAuthHeaders: async () => ({ Authorization: 'Bearer oauth' }),
+    };
+    await makeConnection(
+      mock,
+      { headers: { Authorization: 'Bearer static' } },
+      {},
+      {},
+      undefined,
+      auth
+    );
+    const init = mock.lastRequest('initialize');
+    expect(init!.headers['authorization']).toBe('Bearer static');
+  });
+
+  it('retries once after a 401 when the refresh succeeds', async () => {
+    const mock = createMockFetch({
+      httpErrorThenOk: {
+        'tools/list': { status: 401, times: 1 },
+      },
+    });
+    installFetch(mock);
+    let token = 'old';
+    const auth: McpAuthHooks = {
+      getAuthHeaders: async () => ({ Authorization: `Bearer ${token}` }),
+      onUnauthorized: async () => {
+        token = 'new';
+        return true;
+      },
+    };
+    const conn = await makeConnection(mock, {}, {}, {}, undefined, auth);
+    const tools = await conn.listTools();
+    expect(tools.length).toBeGreaterThan(0);
+    const requests = mock.requests.filter(r => r.method === 'tools/list');
+    expect(requests.length).toBe(2);
+    expect(requests.at(-1)!.headers['authorization']).toBe('Bearer new');
+  });
+
+  it('throws McpAuthRequiredError and reports when the refresh fails', async () => {
+    const mock = createMockFetch({
+      httpErrorThenOk: {
+        'tools/list': { status: 401, times: 1 },
+      },
+    });
+    installFetch(mock);
+    const onAuthRequired = vi.fn();
+    const auth: McpAuthHooks = {
+      getAuthHeaders: async () => ({ Authorization: 'Bearer old' }),
+      onUnauthorized: async () => false,
+      onAuthRequired,
+    };
+    const conn = await makeConnection(mock, {}, {}, {}, undefined, auth);
+    await expect(conn.listTools()).rejects.toBeInstanceOf(McpAuthRequiredError);
+    expect(onAuthRequired).toHaveBeenCalledWith('401 Unauthorized');
   });
 });
