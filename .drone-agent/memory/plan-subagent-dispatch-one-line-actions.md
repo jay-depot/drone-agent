@@ -9,7 +9,7 @@ tags:
   - one-line
   - adr-297
 created: 2026-12-08T18:08:28.524Z
-updated: 2026-12-08T18:08:28.524Z
+updated: 2026-12-08T18:17:12.263Z
 ---
 
 # Plan: one-line action rows in the `subagent__dispatch` progress block
@@ -246,3 +246,15 @@ All items below must pass. The last step of the plan is to check them.
 - The committed result block. No change (D6).
 - The Obsidian project vault. The `reflect` persona ingests the ADR after the work.
 - Other tool blocks. This plan changes `SubagentDispatchBlock` only.
+
+## 8. Completion summary (2026-12-08)
+
+Executed on branch `feat/subagent-dispatch-one-line-actions`. All steps done, all validation criteria pass.
+
+- **Step 1** — `renderAction` in `drone-agent/src/tui/components/SubagentDispatchBlock.tsx` now flattens each action text with `preview()` and renders every row (including `done:`) as a plain `Text` with `wrap="truncate-end"`. The `done:` row lost `Markdown` and gained a `✓ ` prefix.
+- **Step 2** — 3 regression tests added to `drone-agent/test/subagent-dispatch-block.test.tsx`. Suite went 22 → 25 tests.
+- **Step 3** — `docs/adr/297-subagent-dispatch-progress-one-line-actions.md` created (Status: Implemented).
+- **Step 4** — one row added to `docs/adr/index.md` above the 296 row.
+- **Validation** — LSP clean on both files; `pnpm run lint` zero errors; `pnpm -r run build` zero errors; `pnpm run test` 4962 passed / 0 failed (targeted file 25/25). Gate 5 proven: all 3 new tests fail against the pre-change code (multiline wraps, long line wraps, `done:` renders as separate markdown rows). Fix presence confirmed: 7 × `truncate-end`, `✓ {text}` present, 0 × `wrap="wrap"` inside `renderAction`; header (D5) and result blocks (D6) keep `wrap="wrap"` / `Markdown`.
+
+Note: `pnpm run lint` (prettier) reformatted the plan memory file's tables as a side effect. That reformat is benign.
