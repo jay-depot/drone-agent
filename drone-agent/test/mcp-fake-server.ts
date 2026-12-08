@@ -217,6 +217,9 @@ function okResponse(body: unknown, headers?: Headers): Response {
     async text() {
       return new TextDecoder().decode(encoded);
     },
+    async json() {
+      return JSON.parse(new TextDecoder().decode(encoded));
+    },
     body: new ReadableStream({
       start(controller) {
         controller.enqueue(encoded);
@@ -240,6 +243,9 @@ function errorResponse(status: number, headers?: Headers): Response {
     statusText: `HTTP ${status}`,
     async text() {
       return JSON.stringify({ error: { code: status, message: 'fake' } });
+    },
+    async json() {
+      return { error: { code: status, message: 'fake' } };
     },
     headers: headers ?? new Headers(),
     redirected: false,
@@ -534,17 +540,18 @@ export function createMockFetch(options: MockFetchOptions = {}): MockFetch {
 
     // OAuth well-known + endpoint handling (protected-resource metadata, AS
     // metadata, dynamic client registration, token exchange).
+    const isGet = init?.method === undefined || init?.method === 'GET';
     if (
-      init?.method === 'GET' &&
+      isGet &&
       options.protectedResourceMetadata !== undefined &&
-      urlPath.endsWith('/.well-known/oauth-protected-resource')
+      urlPath.includes('/.well-known/oauth-protected-resource')
     ) {
       return okResponse(options.protectedResourceMetadata, extraHeaders());
     }
     if (
-      init?.method === 'GET' &&
+      isGet &&
       options.authorizationServerMetadata !== undefined &&
-      (urlPath.endsWith('/.well-known/oauth-authorization-server') ||
+      (urlPath.includes('/.well-known/oauth-authorization-server') ||
         urlPath.includes('/.well-known/openid-configuration'))
     ) {
       return okResponse(options.authorizationServerMetadata, extraHeaders());

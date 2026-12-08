@@ -20,6 +20,8 @@ export type McpOAuthProviderOptions = {
   clientName: string;
   redirectUrl: string;
   scopes?: string[];
+  /** Send the RFC 8707 resource parameter. Default true. */
+  resourceIndicator?: boolean;
   /** Route the authorization URL to the caller instead of a browser. */
   onRedirect: (url: URL) => void;
 };
@@ -212,6 +214,12 @@ export function createMcpOAuthProvider(
       }
     },
   };
+
+  if (options.resourceIndicator === false) {
+    // Returning undefined suppresses the RFC 8707 `resource` parameter, for
+    // authorization servers that reject it.
+    provider.validateResourceURL = async () => undefined;
+  }
 
   return provider;
 }
