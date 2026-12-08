@@ -41,6 +41,7 @@ keychain integration.
 ## 2. Scope
 
 In scope:
+
 - `streamable_http` MCP servers only.
 - OAuth 2.1 authorization-code flow with PKCE (S256).
 - RFC 9728 protected-resource-metadata discovery.
@@ -54,6 +55,7 @@ In scope:
 - A `/mcp` slash command.
 
 Out of scope:
+
 - `stdio` MCP servers. The MCP specification says stdio servers read
   credentials from the environment. Do not add OAuth for stdio.
 - Client ID Metadata Documents (CIMD). This needs an HTTPS-hosted client
@@ -96,7 +98,7 @@ Out of scope:
   starts the loopback listener and prints the authorize URL. The first path to
   finish wins. Use a stable per-server default port. Bind `127.0.0.1`. Prefer
   paste-back when `DISPLAY` and `WAYLAND_DISPLAY` are unset. Document the `ssh
-  -L` recipe. Do not sync tokens across the swarm.
+-L` recipe. Do not sync tokens across the swarm.
 - D11: No device-code flow.
 - D12: New environment variable `DRONE_OAUTH_CALLBACK_URI_BASE`. It holds the
   redirect URI base: scheme, host, and optional port. The flow appends
@@ -136,35 +138,35 @@ Out of scope:
 Run the steps in this order. The "After" column lists the steps that must
 finish first.
 
-| Step | Agent | After | Purpose |
-| --- | --- | --- | --- |
-| A1 | code | - | Add the SDK dependency |
-| A2 | code | A1 | Extend the test harness |
-| B0 | code | A1 | Confirm the SDK auth API surface |
-| B1 | code | A1 | Add config types in drone-core |
-| B2 | code | B1 | Add the config schema |
-| B3 | code | B1 | Add server-state fields |
-| B4 | code | B1, B3 | Export the new types |
-| B5 | code | B2, B4 | Test config merge and schema |
-| C1 | code | A1 | Build the credential store |
-| C2 | code | C1 | Test the credential store |
-| D1 | code | C1, B4 | Build the SDK auth provider |
-| D2 | code | D1 | Test the auth provider |
-| E1 | code | D1 | Add the header provider and 401 handling |
-| E2 | code | A2, E1 | Test the header provider and 401 |
-| F1 | code | A2 | Build the callback listener |
-| F2 | code | D1, E1, F1 | Build the authorize flow |
-| F3 | code | F2 | Test the authorize flow |
-| G1 | code | E1, F2, B4 | Wire the plugin |
-| G2 | code | G1 | Update the footer fragment |
-| G3 | code | G1 | Register the authorize and logout tools |
-| G4 | code | G1 | Test the plugin integration |
-| H1 | code | G1, G3 | Add the `/mcp` slash command |
-| H2 | code | H1 | Test the slash command |
-| I1 | code | G3 | Write ADR 296 and the index row |
-| I2 | code | G3 | Update the MCP plugin document |
-| I3 | code | I1 | Add the post-1.0 roadmap note |
-| J1 | review | all | Check the work against the validation criteria |
+| Step | Agent  | After      | Purpose                                        |
+| ---- | ------ | ---------- | ---------------------------------------------- |
+| A1   | code   | -          | Add the SDK dependency                         |
+| A2   | code   | A1         | Extend the test harness                        |
+| B0   | code   | A1         | Confirm the SDK auth API surface               |
+| B1   | code   | A1         | Add config types in drone-core                 |
+| B2   | code   | B1         | Add the config schema                          |
+| B3   | code   | B1         | Add server-state fields                        |
+| B4   | code   | B1, B3     | Export the new types                           |
+| B5   | code   | B2, B4     | Test config merge and schema                   |
+| C1   | code   | A1         | Build the credential store                     |
+| C2   | code   | C1         | Test the credential store                      |
+| D1   | code   | C1, B4     | Build the SDK auth provider                    |
+| D2   | code   | D1         | Test the auth provider                         |
+| E1   | code   | D1         | Add the header provider and 401 handling       |
+| E2   | code   | A2, E1     | Test the header provider and 401               |
+| F1   | code   | A2         | Build the callback listener                    |
+| F2   | code   | D1, E1, F1 | Build the authorize flow                       |
+| F3   | code   | F2         | Test the authorize flow                        |
+| G1   | code   | E1, F2, B4 | Wire the plugin                                |
+| G2   | code   | G1         | Update the footer fragment                     |
+| G3   | code   | G1         | Register the authorize and logout tools        |
+| G4   | code   | G1         | Test the plugin integration                    |
+| H1   | code   | G1, G3     | Add the `/mcp` slash command                   |
+| H2   | code   | H1         | Test the slash command                         |
+| I1   | code   | G3         | Write ADR 296 and the index row                |
+| I2   | code   | G3         | Update the MCP plugin document                 |
+| I3   | code   | I1         | Add the post-1.0 roadmap note                  |
+| J1   | review | all        | Check the work against the validation criteria |
 
 ## 5. Steps
 
@@ -175,6 +177,7 @@ Agent: code. Depends on: none.
 Files: `drone-agent/package.json`, `pnpm-lock.yaml`.
 
 Do:
+
 1. Run this command from the repo root:
 
 ```
@@ -193,6 +196,7 @@ copy resolves for `drone-agent`. Use `pnpm why zod -r` if needed. If two copies
 resolve into `drone-agent`, stop and report. Do not continue.
 
 Check:
+
 - `grep '"@modelcontextprotocol/sdk"' drone-agent/package.json` prints the pin.
 - `grep -n 'modelcontextprotocol' pnpm-lock.yaml` shows `1.32.1`.
 
@@ -207,6 +211,7 @@ The harness must be able to serve an OAuth server. Today the absent 401 path
 has no test that can fail. Fix that first.
 
 Do:
+
 1. Extend `MockFetchOptions` with these optional fields:
 
 ```ts
@@ -238,6 +243,7 @@ Do:
    configured body.
 
 Check:
+
 - The smoke test passes.
 - Revert the `httpErrorThenOk` handling by hand. Confirm the smoke test fails.
   Then restore it. This proves the assertion discriminates.
@@ -249,6 +255,7 @@ Agent: code. Depends on: A1.
 Files: read only.
 
 Do:
+
 1. Read
    `node_modules/.pnpm/@modelcontextprotocol+sdk@1.32.1*/node_modules/@modelcontextprotocol/sdk/dist/esm/client/auth.d.ts`.
 2. Read the sibling `dist/esm/shared/auth.d.ts`.
@@ -269,6 +276,7 @@ Agent: code. Depends on: A1.
 Files: `drone-core/src/config-types.ts`.
 
 Do:
+
 1. Add this type near `DroneMcpStreamableHttpServerConfig`:
 
 ```ts
@@ -312,6 +320,7 @@ Agent: code. Depends on: B1.
 Files: `drone-core/src/config-schema.ts`.
 
 Do:
+
 1. Add this schema above `McpStreamableHttpServerConfigSchema`:
 
 ```ts
@@ -343,6 +352,7 @@ Agent: code. Depends on: B1.
 Files: `drone-core/src/mcp-types.ts`.
 
 Do:
+
 1. Add these optional fields to `DroneMcpServerState`:
 
 ```ts
@@ -369,6 +379,7 @@ Agent: code. Depends on: B1, B3.
 Files: `drone-core/src/index.ts`.
 
 Do:
+
 1. Add `DroneMcpOAuthConfig` to the config-type export block.
 2. Confirm `DroneMcpServerState` is already exported. Add nothing if it is.
 3. Run `pnpm -r run build`. Confirm exit code 0.
@@ -382,6 +393,7 @@ Agent: code. Depends on: B2, B4.
 Files: `drone-core/test/index.test.ts`.
 
 Do:
+
 1. Add a test that a project server entry replaces a user server entry. Assert
    that the resulting entry holds the project `auth` block and not the user one.
 2. Add a test that `resourceIndicator` defaults to `true` when the field is
@@ -399,6 +411,7 @@ Files: `drone-agent/src/plugins/mcp/oauth/credentials.ts` (new),
 `drone-agent/src/plugins/mcp/oauth/index.ts` (new barrel).
 
 Do:
+
 1. Define the record type. Use the field names confirmed in step B0 for the
    token fields.
 
@@ -438,9 +451,17 @@ type McpAuthFile = {
 
 ```ts
 export function mcpAuthFilePath(): string;
-export function readMcpAuthRecord(serverId: string): Promise<McpAuthRecord | undefined>;
-export function writeMcpAuthRecord(serverId: string, record: McpAuthRecord): Promise<void>;
-export function patchMcpAuthRecord(serverId: string, patch: Partial<McpAuthRecord>): Promise<McpAuthRecord>;
+export function readMcpAuthRecord(
+  serverId: string
+): Promise<McpAuthRecord | undefined>;
+export function writeMcpAuthRecord(
+  serverId: string,
+  record: McpAuthRecord
+): Promise<void>;
+export function patchMcpAuthRecord(
+  serverId: string,
+  patch: Partial<McpAuthRecord>
+): Promise<McpAuthRecord>;
 export function deleteMcpAuthRecord(serverId: string): Promise<void>;
 ```
 
@@ -469,6 +490,7 @@ Agent: code. Depends on: C1.
 Files: `drone-agent/test/mcp-oauth-credentials.test.ts` (new).
 
 Do:
+
 1. Redirect the home directory. Use `vi.mock('node:os')`. Copy the pattern in
    `drone-agent/test/mcp.test.ts`.
 2. Test: write, then read, then compare.
@@ -488,6 +510,7 @@ Agent: code. Depends on: C1, B4.
 Files: `drone-agent/src/plugins/mcp/oauth/provider.ts` (new).
 
 Do:
+
 1. Implement the `OAuthClientProvider` interface from
    `@modelcontextprotocol/sdk/client/auth.js`.
 2. Export this factory:
@@ -512,7 +535,7 @@ export function createMcpOAuthProvider(
    - `redirectUrl` returns `options.redirectUrl`.
    - `clientMetadata` returns the client metadata object. Include
      `client_name`, `redirect_uris`, `grant_types:
-     ['authorization_code', 'refresh_token']`, `response_types: ['code']`, and
+['authorization_code', 'refresh_token']`, `response_types: ['code']`, and
      `token_endpoint_auth_method: 'none'`. Add `scope` when scopes are set.
    - `clientInformation()` reads the record and returns `undefined` when there
      is no `clientId`. Include `issuer` when the record has one.
@@ -546,6 +569,7 @@ Agent: code. Depends on: D1.
 Files: `drone-agent/test/mcp-oauth-provider.test.ts` (new).
 
 Do:
+
 1. Test: `clientInformation()` returns `undefined` on an empty store.
 2. Test: `saveClientInformation` then `clientInformation()` round-trips.
 3. Test: `saveTokens` computes `expiresAt` from `expires_in`.
@@ -561,6 +585,7 @@ Agent: code. Depends on: D1.
 Files: `drone-agent/src/plugins/mcp/client.ts`.
 
 Do:
+
 1. Add this option type:
 
 ```ts
@@ -642,6 +667,7 @@ Agent: code. Depends on: A2, E1.
 Files: `drone-agent/test/mcp-client.test.ts`.
 
 Do:
+
 1. Add a test: the auth header provider is called on each request. Assert the
    recorded `Authorization` header on every request in
    `mock.requests`.
@@ -667,6 +693,7 @@ Files: `drone-agent/src/plugins/mcp/oauth/callback-server.ts` (new).
 There is no `node:http` listener in `drone-agent/src` today. This is the first.
 
 Do:
+
 1. Export a function that starts a short-lived listener:
 
 ```ts
@@ -708,16 +735,20 @@ Agent: code. Depends on: D1, E1, F1.
 Files: `drone-agent/src/plugins/mcp/oauth/flow.ts` (new).
 
 Do:
+
 1. Export a resolver that derives the redirect base:
 
 ```ts
 export function resolveRedirectBase(input: {
   serverId: string;
   configuredPort?: number;
-}): { base: string; bindHost: string; port: number } | { base: string; pasteBackOnly: true };
+}):
+  | { base: string; bindHost: string; port: number }
+  | { base: string; pasteBackOnly: true };
 ```
 
 Rules:
+
 - Read `DRONE_OAUTH_CALLBACK_URI_BASE`. When set, parse it as a URL.
 - When unset, use `http://127.0.0.1:<port>`. Derive `<port>` from a stable hash
   of `serverId` into the range 38000-38999. Override with `configuredPort` when
@@ -734,8 +765,7 @@ Rules:
 
 ```ts
 export type AuthorizeResult =
-  | { status: 'authorized' }
-  | { status: 'redirect'; authorizationUrl: string };
+  { status: 'authorized' } | { status: 'redirect'; authorizationUrl: string };
 
 export async function runMcpAuthorize(input: {
   serverId: string;
@@ -779,6 +809,7 @@ Agent: code. Depends on: F2.
 Files: `drone-agent/test/mcp-oauth-flow.test.ts` (new).
 
 Do:
+
 1. Test the redirect-base resolver. Cover: default, an explicit port, a
    loopback base, a non-loopback base with a port, a base with no port, and the
    `http://` warning path.
@@ -800,6 +831,7 @@ Agent: code. Depends on: E1, F2, B4.
 Files: `drone-agent/src/plugins/mcp/index.ts`.
 
 Do:
+
 1. For each `streamable_http` server with `auth?.enabled`, build a provider with
    `createMcpOAuthProvider`.
 2. Build a `getAuthHeaders` function:
@@ -855,6 +887,7 @@ Agent: code. Depends on: G1.
 Files: `drone-agent/src/plugins/mcp/prompt-fragments.ts`.
 
 Do:
+
 1. Extend the status renderer. For a server with `authRequired`, render this
    line:
 
@@ -875,6 +908,7 @@ Agent: code. Depends on: G1.
 Files: `drone-agent/src/plugins/mcp/index.ts`.
 
 Do:
+
 1. At plugin registration time, loop over `mcpConfig.servers`. For each
    `streamable_http` server with `auth?.enabled`, register two tools. Guard with
    a `registeredAuthServers` set.
@@ -932,6 +966,7 @@ Agent: code. Depends on: G1.
 Files: `drone-agent/test/mcp.test.ts`, `drone-agent/test/mcp-prompt-fragments.test.ts`.
 
 Do:
+
 1. Add a test that a 401 server reports `authRequired: true` in
    `mcp__server_status`.
 2. Add a test that the `authorize` tool is registered for an auth-enabled
@@ -950,6 +985,7 @@ Files: `drone-agent/src/plugins/mcp/slash-command.ts` (new),
 `drone-agent/src/plugins/mcp/index.ts`.
 
 Do:
+
 1. Register `/mcp` with `registration.registerSlashCommand`.
 2. Support these subcommands:
    - `/mcp` — list every server with its status and auth state.
@@ -971,6 +1007,7 @@ Agent: code. Depends on: H1.
 Files: `drone-agent/test/mcp-slash-command.test.ts` (new).
 
 Do:
+
 1. Test the list output with two servers.
 2. Test an unknown subcommand prints an error.
 3. Test `logout` calls `deleteMcpAuthRecord`.
@@ -984,6 +1021,7 @@ Agent: code. Depends on: G3.
 Files: `docs/adr/296-mcp-oauth-2-1-client.md` (new), `docs/adr/index.md`.
 
 Do:
+
 1. Confirm that `296` is free. Run:
    `ls docs/adr | grep '^296'`. It must print nothing.
 2. Write the ADR. Cover these points:
@@ -1019,6 +1057,7 @@ Agent: code. Depends on: G3.
 Files: `docs/agents/mcp-plugin.md`.
 
 Do:
+
 1. Add an `## Authentication (OAuth 2.1)` section. Cover:
    - When auth applies: `streamable_http` servers with an `auth` block.
    - The 401 trigger and the `auth_required` state.
@@ -1044,6 +1083,7 @@ Agent: code. Depends on: I1.
 Files: the `roadmap` project memory.
 
 Do:
+
 1. Read the `roadmap` memory.
 2. Add one entry: adopt the MCP SDK v2 package `@modelcontextprotocol/client`
    and move the MCP client onto the SDK. Mark the priority as post-1.0.
@@ -1065,6 +1105,7 @@ each failure.
 All criteria must pass before the work is "done".
 
 Build and types:
+
 1. `pnpm -r run build` exits 0.
 2. `pnpm typecheck` exits 0.
 3. LSP diagnostics are clean for every changed file. Use
@@ -1073,51 +1114,28 @@ Build and types:
 4. Run `pnpm -r run build` before the typecheck in a dependent package. A
    dependent package reads `drone-core` from `dist/`, not from source.
 
-Lint:
-5. `pnpm run lint` exits 0.
-6. Prettier reformats files after a successful ESLint run. Re-read every
-   changed file before a further edit.
+Lint: 5. `pnpm run lint` exits 0. 6. Prettier reformats files after a successful ESLint run. Re-read every
+changed file before a further edit.
 
-Tests:
-7. `pnpm test` (the fast suite) exits 0.
-8. `pnpm test:integration` (the slow suite) exits 0. The MCP plugin integration
-   tests live in this suite.
-9. Every new test asserts a discriminating condition. Prove this by reverting
-   the change and watching the test fail. Restore the change. Record each
-   proof.
+Tests: 7. `pnpm test` (the fast suite) exits 0. 8. `pnpm test:integration` (the slow suite) exits 0. The MCP plugin integration
+tests live in this suite. 9. Every new test asserts a discriminating condition. Prove this by reverting
+the change and watching the test fail. Restore the change. Record each
+proof.
 
-Code quality:
-10. No dead code. Remove every unused symbol and variable.
-11. No fluff comments. Keep only JSDoc, a complex-algorithm note, or a TODO or
-    FIXME.
-12. No duplicated logic. Two paths that must agree on one rule share one
-    function.
+Code quality: 10. No dead code. Remove every unused symbol and variable. 11. No fluff comments. Keep only JSDoc, a complex-algorithm note, or a TODO or
+FIXME. 12. No duplicated logic. Two paths that must agree on one rule share one
+function.
 
-Feature checks:
-13. A 401 from a `streamable_http` server sets `authRequired: true` in
-    `mcp__server_status`.
-14. The `authorize` tool returns an authorization URL on the first call for a
-    server with no token.
-15. A second `authorize` call with a matching `callbackUrl` stores a token with
-    `expiresAt` and reconnects the server.
-16. A bad `state` in the callback URL throws and stores no token.
-17. A static `headers.Authorization` wins over the OAuth header.
-18. `auth.resourceIndicator: false` removes the `resource` parameter from the
-    authorization request and the token request.
-19. `DRONE_OAUTH_CALLBACK_URI_BASE` with an explicit port binds that port.
-    With no port, the flow starts no listener and returns paste-back only.
-20. The credential file has mode 0600.
-21. Two concurrent writes to one server keep both changes.
-22. `/mcp` lists servers. `/mcp logout <id>` clears the record.
-23. No token, refresh token, or client secret appears in any tracked file. Run
-    `git diff` and `git status` and read the output.
+Feature checks: 13. A 401 from a `streamable_http` server sets `authRequired: true` in
+`mcp__server_status`. 14. The `authorize` tool returns an authorization URL on the first call for a
+server with no token. 15. A second `authorize` call with a matching `callbackUrl` stores a token with
+`expiresAt` and reconnects the server. 16. A bad `state` in the callback URL throws and stores no token. 17. A static `headers.Authorization` wins over the OAuth header. 18. `auth.resourceIndicator: false` removes the `resource` parameter from the
+authorization request and the token request. 19. `DRONE_OAUTH_CALLBACK_URI_BASE` with an explicit port binds that port.
+With no port, the flow starts no listener and returns paste-back only. 20. The credential file has mode 0600. 21. Two concurrent writes to one server keep both changes. 22. `/mcp` lists servers. `/mcp logout <id>` clears the record. 23. No token, refresh token, or client secret appears in any tracked file. Run
+`git diff` and `git status` and read the output.
 
-Documentation:
-24. `docs/adr/296-mcp-oauth-2-1-client.md` exists.
-25. The `docs/adr/index.md` row exists and its length matches the neighbours.
-26. `docs/agents/mcp-plugin.md` holds the auth section, the SSH recipe, and the
-    environment-variable rules.
-27. The `roadmap` memory holds the post-1.0 SDK v2 entry.
+Documentation: 24. `docs/adr/296-mcp-oauth-2-1-client.md` exists. 25. The `docs/adr/index.md` row exists and its length matches the neighbours. 26. `docs/agents/mcp-plugin.md` holds the auth section, the SSH recipe, and the
+environment-variable rules. 27. The `roadmap` memory holds the post-1.0 SDK v2 entry.
 
 ## 7. Risks and notes
 

@@ -199,23 +199,30 @@ export const mcpPlugin: DronePlugin = {
       if (!record.refreshToken || !record.authorizationServerUrl) return false;
       try {
         const metadata = record.tokenEndpoint
-          ? ({ token_endpoint: record.tokenEndpoint } as AuthorizationServerMetadata)
+          ? ({
+              token_endpoint: record.tokenEndpoint,
+            } as AuthorizationServerMetadata)
           : undefined;
-        const tokens = await refreshAuthorization(record.authorizationServerUrl, {
-          metadata,
-          clientInformation: {
-            client_id: record.clientId,
-            ...(record.clientSecret
-              ? { client_secret: record.clientSecret }
-              : {}),
-          },
-          refreshToken: record.refreshToken,
-          resource: record.resource,
-          fetchFn: createOAuthFetch(),
-        });
+        const tokens = await refreshAuthorization(
+          record.authorizationServerUrl,
+          {
+            metadata,
+            clientInformation: {
+              client_id: record.clientId,
+              ...(record.clientSecret
+                ? { client_secret: record.clientSecret }
+                : {}),
+            },
+            refreshToken: record.refreshToken,
+            resource: record.resource,
+            fetchFn: createOAuthFetch(),
+          }
+        );
         await patchMcpAuthRecord(serverId, {
           accessToken: tokens.access_token,
-          ...(tokens.refresh_token ? { refreshToken: tokens.refresh_token } : {}),
+          ...(tokens.refresh_token
+            ? { refreshToken: tokens.refresh_token }
+            : {}),
           ...(tokens.scope ? { scope: tokens.scope } : {}),
           expiresAt:
             typeof tokens.expires_in === 'number'
@@ -402,8 +409,7 @@ export const mcpPlugin: DronePlugin = {
           `mcp server ready: ${serverId} (${connection.state.transport}, discovered ${connection.state.discoveredToolCount}, mounted ${connection.state.mountedToolCount} tool(s))`
         );
       } catch (error) {
-        const message =
-          error instanceof Error ? error.message : String(error);
+        const message = error instanceof Error ? error.message : String(error);
         const authRequired = error instanceof McpAuthRequiredError;
         if (!authRequired) {
           registration.logger.warn(
@@ -437,8 +443,7 @@ export const mcpPlugin: DronePlugin = {
           promptsListTruncated: false,
           compatibilityMode:
             serverConfig.transport === 'streamable_http'
-              ? (serverConfig.compatibilityMode ??
-                mcpConfig.compatibilityMode)
+              ? (serverConfig.compatibilityMode ?? mcpConfig.compatibilityMode)
               : undefined,
           retryCount: serverConfig.retryCount ?? mcpConfig.retryCount,
           retryAttemptCount: 0,
@@ -453,7 +458,7 @@ export const mcpPlugin: DronePlugin = {
         }
         setServerState(failedState);
       }
-          }
+    }
 
     function buildRoots(): DroneMcpRoot[] {
       const defaultRoots: DroneMcpRoot[] = [
@@ -857,7 +862,6 @@ export const mcpPlugin: DronePlugin = {
       for (const [serverId, serverConfig] of configuredServers) {
         await connectServer(serverId, serverConfig, roots);
       }
-
     });
 
     registration.hooks.onShutdown(async () => {

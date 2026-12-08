@@ -12,7 +12,6 @@ import type {
   DroneMcpServerConfig,
   DroneMcpServerState,
   DronePlugin,
-  DronePluginRegistration,
   DroneSlashCommand,
   DroneSlashCommandContext,
 } from 'drone-core';
@@ -87,8 +86,7 @@ function makeDeps(overrides: {
     getServerConfig: (id: string) => configs[id],
     isAuthServer: (config: DroneMcpServerConfig) =>
       config.transport === 'streamable_http' && config.auth?.enabled === true,
-    reconnect:
-      overrides.reconnect ?? (async () => {}),
+    reconnect: overrides.reconnect ?? (async () => {}),
     requestElicitation: () => undefined,
     logger: {
       info: () => {},
@@ -120,7 +118,9 @@ describe('/mcp slash command', () => {
     const { ctx, lines } = makeCtx([]);
     const handled = await getCommand()!.handler(ctx);
     expect(handled).toBe(true);
-    expect(lines.join('\n')).toContain('- github: connected [auth: auth_required]');
+    expect(lines.join('\n')).toContain(
+      '- github: connected [auth: auth_required]'
+    );
     expect(lines.join('\n')).toContain('- files: error');
   });
 

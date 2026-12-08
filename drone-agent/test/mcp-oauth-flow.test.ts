@@ -25,15 +25,12 @@ vi.mock('node:os', async importOriginal => {
   return { ...mocked, default: mocked };
 });
 
-const { resolveRedirectBase, runMcpAuthorize } = await import(
-  '../src/plugins/mcp/oauth/flow.js'
-);
-const { startMcpCallbackServer } = await import(
-  '../src/plugins/mcp/oauth/callback-server.js'
-);
-const { readMcpAuthRecord, writeMcpAuthRecord } = await import(
-  '../src/plugins/mcp/oauth/credentials.js'
-);
+const { resolveRedirectBase, runMcpAuthorize } =
+  await import('../src/plugins/mcp/oauth/flow.js');
+const { startMcpCallbackServer } =
+  await import('../src/plugins/mcp/oauth/callback-server.js');
+const { readMcpAuthRecord, writeMcpAuthRecord } =
+  await import('../src/plugins/mcp/oauth/credentials.js');
 
 const silentLogger: DroneLogger = {
   info: () => {},
@@ -50,9 +47,7 @@ function httpGet(url: string): Promise<{ status: number; body: string }> {
       res.on('data', chunk => {
         body += String(chunk);
       });
-      res.on('end', () =>
-        resolve({ status: res.statusCode ?? 0, body })
-      );
+      res.on('end', () => resolve({ status: res.statusCode ?? 0, body }));
     });
     req.on('error', reject);
     req.end();
@@ -78,7 +73,8 @@ describe('resolveRedirectBase', () => {
     const first = resolveRedirectBase({ serverId: 'github' });
     const second = resolveRedirectBase({ serverId: 'github' });
     expect('port' in first && 'port' in second).toBe(true);
-    if (!('port' in first) || !('port' in second)) throw new Error('unreachable');
+    if (!('port' in first) || !('port' in second))
+      throw new Error('unreachable');
     expect(first.port).toBe(second.port);
     expect(first.port).toBeGreaterThanOrEqual(38000);
     expect(first.port).toBeLessThan(39000);
@@ -86,7 +82,10 @@ describe('resolveRedirectBase', () => {
   });
 
   it('honours an explicit configured port', () => {
-    const resolved = resolveRedirectBase({ serverId: 'github', configuredPort: 45000 });
+    const resolved = resolveRedirectBase({
+      serverId: 'github',
+      configuredPort: 45000,
+    });
     if (!('port' in resolved)) throw new Error('unreachable');
     expect(resolved.port).toBe(45000);
   });

@@ -58,7 +58,8 @@ async function readFileContents(path: string): Promise<McpAuthFile> {
   } catch (error) {
     throw new Error(
       `MCP auth file at ${path} is not valid JSON; refusing to overwrite it. ` +
-        `Fix or remove the file. (${(error as Error).message})`
+        `Fix or remove the file. (${(error as Error).message})`,
+      { cause: error }
     );
   }
 }
@@ -103,7 +104,11 @@ export async function patchMcpAuthRecord(
     const path = mcpAuthFilePath();
     return withPathLock(path, async () => {
       const file = await readFileContents(path);
-      const current = file.servers[serverId] ?? { issuer: '', clientId: '', redirectUri: '' };
+      const current = file.servers[serverId] ?? {
+        issuer: '',
+        clientId: '',
+        redirectUri: '',
+      };
       const next: McpAuthRecord = { ...current, ...patch };
       file.servers[serverId] = next;
       await writeFileContents(path, file);

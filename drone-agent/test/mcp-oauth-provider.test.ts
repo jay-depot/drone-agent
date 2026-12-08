@@ -21,12 +21,10 @@ vi.mock('node:os', async importOriginal => {
   return { ...mocked, default: mocked };
 });
 
-const { createMcpOAuthProvider } = await import(
-  '../src/plugins/mcp/oauth/provider.js'
-);
-const { readMcpAuthRecord } = await import(
-  '../src/plugins/mcp/oauth/credentials.js'
-);
+const { createMcpOAuthProvider } =
+  await import('../src/plugins/mcp/oauth/provider.js');
+const { readMcpAuthRecord } =
+  await import('../src/plugins/mcp/oauth/credentials.js');
 
 function makeProvider() {
   return createMcpOAuthProvider({

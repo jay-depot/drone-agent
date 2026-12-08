@@ -26,8 +26,7 @@ related:
 
 The `mcp` plugin connected to `streamable_http` MCP servers with one auth
 surface: a static `headers` record read once at connect time. Many remote MCP
-servers now require OAuth 2.1 and reject an unauthenticated request with HTTP
-401. A static record cannot hold an expiring token, so those servers were
+servers now require OAuth 2.1 and reject an unauthenticated request with HTTP 401. A static record cannot hold an expiring token, so those servers were
 unusable. This ADR adds a full OAuth 2.1 client for `streamable_http` servers:
 discovery, client registration, PKCE (S256), token exchange, refresh, and
 per-request bearer injection. It works on a laptop, over SSH, and on a headless
@@ -47,7 +46,7 @@ OAuth code, token cache, or keychain integration existed in the repo.
 ### The flow (spec-conformant)
 
 1. The server answers a request with HTTP 401 and a `WWW-Authenticate: Bearer
-   resource_metadata="..."` header.
+resource_metadata="..."` header.
 2. RFC 9728 protected-resource-metadata discovery finds the authorization
    server.
 3. RFC 8414 (and OpenID Connect) discovery finds the authorization-server

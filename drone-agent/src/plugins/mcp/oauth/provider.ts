@@ -42,9 +42,7 @@ function emptyRecord(): McpAuthRecord {
 export function createMcpOAuthProvider(
   options: McpOAuthProviderOptions
 ): OAuthClientProvider {
-  const scope = options.scopes?.length
-    ? options.scopes.join(' ')
-    : undefined;
+  const scope = options.scopes?.length ? options.scopes.join(' ') : undefined;
 
   const read = async (): Promise<McpAuthRecord> =>
     (await readMcpAuthRecord(options.serverId)) ?? emptyRecord();

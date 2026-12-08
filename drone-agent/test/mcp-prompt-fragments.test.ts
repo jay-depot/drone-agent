@@ -147,6 +147,8 @@ describe('renderStatusSection', () => {
         state: state({ id: 'github', status: 'error', authRequired: true }),
       }),
     ]) as string;
-    expect(text).toContain('- github: auth required — run mcp__github__authorize');
+    expect(text).toContain(
+      '- github: auth required — run mcp__github__authorize'
+    );
   });
 });

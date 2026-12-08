@@ -1,4 +1,8 @@
-import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import {
+  createServer,
+  type IncomingMessage,
+  type ServerResponse,
+} from 'node:http';
 import type { DroneLogger } from 'drone-core';
 
 export type McpCallbackServer = {
@@ -39,13 +43,11 @@ export async function startMcpCallbackServer(options: {
     state: string;
     rawUrl: string;
   }) => void;
-  let rejectResult: (reason: Error) => void;
   let settled = false;
 
   const result = new Promise<{ code: string; state: string; rawUrl: string }>(
-    (resolve, reject) => {
+    resolve => {
       resolveResult = resolve;
-      rejectResult = reject;
     }
   );
 
@@ -75,9 +77,11 @@ export async function startMcpCallbackServer(options: {
       options.logger.warn(
         `MCP OAuth callback rejected: state mismatch for ${requestUrl.pathname}`
       );
-      res.writeHead(400, { 'content-type': 'text/plain' }).end(
-        'State mismatch. Return to drone-agent and retry the authorization.'
-      );
+      res
+        .writeHead(400, { 'content-type': 'text/plain' })
+        .end(
+          'State mismatch. Return to drone-agent and retry the authorization.'
+        );
       return;
     }
     if (settled) {
@@ -116,9 +120,7 @@ export async function startMcpCallbackServer(options: {
       if (settled) return;
       settled = true;
       reject(
-        new Error(
-          `MCP OAuth callback timed out after ${options.timeoutMs} ms.`
-        )
+        new Error(`MCP OAuth callback timed out after ${options.timeoutMs} ms.`)
       );
     }, options.timeoutMs);
   });

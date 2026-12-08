@@ -23,8 +23,7 @@ export type OAuthFetch = (
 ) => Promise<Response>;
 
 export type AuthorizeResult =
-  | { status: 'authorized' }
-  | { status: 'redirect'; authorizationUrl: string };
+  { status: 'authorized' } | { status: 'redirect'; authorizationUrl: string };
 
 function derivePort(serverId: string): number {
   let hash = 0;
@@ -185,7 +184,10 @@ async function raceCallback(input: {
 
   let timer: NodeJS.Timeout | undefined;
   const timeoutPromise = new Promise<RaceOutcome>(resolve => {
-    timer = setTimeout(() => resolve({ kind: 'timeout' }), AUTHORIZE_TIMEOUT_MS);
+    timer = setTimeout(
+      () => resolve({ kind: 'timeout' }),
+      AUTHORIZE_TIMEOUT_MS
+    );
   });
 
   try {
@@ -262,13 +264,19 @@ export async function runMcpAuthorize(input: {
   }
 
   if ('pasteBackOnly' in resolved) {
-    return { status: 'redirect', authorizationUrl: authorizationUrl.toString() };
+    return {
+      status: 'redirect',
+      authorizationUrl: authorizationUrl.toString(),
+    };
   }
 
   const pendingState = (await readMcpAuthRecord(input.serverId))?.pending
     ?.state;
   if (!pendingState) {
-    return { status: 'redirect', authorizationUrl: authorizationUrl.toString() };
+    return {
+      status: 'redirect',
+      authorizationUrl: authorizationUrl.toString(),
+    };
   }
 
   const listener = await startMcpCallbackServer({

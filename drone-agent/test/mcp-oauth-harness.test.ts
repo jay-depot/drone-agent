@@ -33,7 +33,9 @@ describe('mcp oauth harness', () => {
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
     });
     expect(first.status).toBe(401);
-    expect(first.headers.get('www-authenticate')).toContain('resource_metadata');
+    expect(first.headers.get('www-authenticate')).toContain(
+      'resource_metadata'
+    );
 
     const second = await mock.fetch('http://localhost:9999/mcp', {
       method: 'POST',
