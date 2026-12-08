@@ -7,7 +7,7 @@ tags:
   - packaging
   - npm
 created: 2026-06-24T01:49:32.293Z
-updated: 2026-12-05T19:01:51.673Z
+updated: 2026-12-08T17:07:48.863Z
 ---
 
 # Beta Release Blocker Map
@@ -234,6 +234,8 @@ swarm-memory-scripts.ts; the `bootstrap__project` / `bootstrap__user` /
   - Merge the two skill editors.
   - Move raw form controls to the shared components.
 - Publish the deferred packages: `drone-swarm-project`, `mcp-swarm`, `drone-swarm`, `drone-extension-ui-types`.
+- **POST-1.0: adopt the MCP SDK v2 package `@modelcontextprotocol/client` and move the MCP client onto the SDK.** Today the MCP plugin hand-rolls its transport and uses only the SDK's `client/auth` module (ADR 296, pinned `@modelcontextprotocol/sdk@1.32.1`). Moving the whole client onto SDK v2 would replace the hand-rolled transport and the deferred-loading plumbing. Priority: post-1.0.
+- **POST-1.0 / open question: CIMD (Client ID Metadata Documents).** CIMD needs a hosted HTTPS client-metadata document; drone-agent hosts none, so CIMD is not supported (ADR 296 limits). Keep the question open — adopting it needs an HTTPS-hosted metadata document.
 
 ---
 
