@@ -1704,5 +1704,13 @@
   {
     "timestamp": "2026-12-08T18:41:00.033Z",
     "insight": "A checklist item can be wrong in the same direction as the code: roadmap Workstream 3 item 4 said to delete `shadcn` as an unused dependency, but `drone-coordinator-ui/src/index.css` does `@import 'shadcn/tailwind.css'` — executing the item as written would have broken the CSS. When an audit verifies a \"remove X as unused\" item, grep for imports of X before agreeing; the item's premise is a claim to verify, not an instruction to trust."
+  },
+  {
+    "timestamp": "2026-12-08T19:56:56.030Z",
+    "insight": "Planning a release-machinery change is cheap to get wrong if you trust the existing plan. The prior `plan-npm-publish-readiness` prescribed `\"prepublishOnly\": \"tsc -b\"`, which would have published a coordinator with no web UI and an agent with no bootstrap content, because those packages' real build scripts are `tsc -b && node scripts/copy-*.mjs`. Two habits caught it: (1) read the package's actual `build` script before writing a lifecycle hook that calls the compiler directly; (2) test the lifecycle event instead of assuming — I proved with a scratch package that `prepack` fires on `pack` but `prepublishOnly` does not, which decides whether the pack-based verification step actually exercises the hook."
+  },
+  {
+    "timestamp": "2026-12-08T19:57:03.478Z",
+    "insight": "When a plan adds or removes items in the bootstrap knowledge base, two hard-coded test counts must move together: `drone-agent/test/plugins/bootstrap/content-manifest.test.ts` (total item count) and `test/plugins/bootstrap/playbook-tools.test.ts` (playbook count). The copy-content build step also validates that every manifest item's file exists, so a manifest entry with a missing file breaks the build, not just the test. Any plan that touches bootstrap content must name both counts and the file-existence contract."
   }
 ]
