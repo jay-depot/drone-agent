@@ -7,7 +7,7 @@ tags:
   - packaging
   - npm
 created: 2026-06-24T01:49:32.293Z
-updated: 2026-12-08T18:40:10.000Z
+updated: 2026-12-08T22:20:00.000Z
 ---
 
 # Beta Release Blocker Map
@@ -46,18 +46,18 @@ Do not publish `drone-coordinator-ui`. Bundle its build output into the `drone-c
 
 ---
 
-## Status summary (re-verified 2026-12-08, HEAD `ef3d79c`, branch `rc/beta-1`)
+## Status summary (re-verified 2026-12-08, HEAD `7bd57482`, branch `rc/beta-1`)
 
-An audit on 2026-12-08 checked every workstream against the code. The result:
+The workstreams below were re-checked against the code on 2026-12-08. ADRs 298–300 now record the beta publish, the `--help` fix, and the integration-test readiness gating (added to `docs/adr/` by the 2026-12-08 ingest). The result:
 
 | Workstream                 | Status                                             |
 | -------------------------- | -------------------------------------------------- |
-| 1 — Packaging and publish  | COMPLETE (2026-12-08) — 0.1.0 published. See note. |
+| 1 — Packaging and publish  | COMPLETE (2026-12-08) — 0.1.0 published (ADR 298). |
 | 2 — Coordinator UI bundle  | COMPLETE (2026-12-06, `5239086`).                  |
 | 3 — Coordinator UI cleanup | COMPLETE (2026-12-06, `e619f80`).                  |
 | 4 — TUI feedback fixes     | COMPLETE (2026-12-05, `49088f8`, `03cfeef`).       |
 | 5 — Networking edge cases  | OPEN — 1 of 10 items done.                         |
-| 6 — Bootstrap overhaul     | COMPLETE (2026-12-06, ADR 294).                    |
+| 6 — Bootstrap overhaul     | COMPLETE (2026-12-06, ADR 294) — 18 items now.     |
 | 7 — In-scope roadmap items | 5.6 done; 3.8 and 5.8 open.                        |
 | Backlog                    | All items still absent.                            |
 
@@ -93,6 +93,12 @@ A completed workstream is not removed from this memory before the beta milestone
 > - `drone-agent` gained `--help`/`-h` and the CodeQL polynomial-regex in
 >   `drone-core/src/macro-parser.ts` was cleared (commit `7a6b3fb5`), both for
 >   the next release (`0.1.1`).
+>
+> **Recorded as ADR 298** (`docs/adr/298-beta-packaging-and-first-publish.md`).
+> The `--help` work is **ADR 299**; the integration-test readiness fix (commit
+> `5ff24429`, below) is **ADR 300**. Item 13 (CI release workflow) stays deferred
+> and **has no follow-up plan yet** — it still needs a plan for Trusted Publishing
+> (`id-token: write`) plus `publishConfig.provenance: true`.
 
 Action items:
 
@@ -276,7 +282,7 @@ swarm-memory-scripts.ts; the `bootstrap__project` / `bootstrap__user` /
 
 > **Re-verified 2026-12-08 — COMPLETE, all claims confirmed.**
 >
-> - `content/manifest.json` lists 17 items: 8 reference, 7 playbook, 2 template. A test asserts the count (`test/plugins/bootstrap/content-manifest.test.ts`).
+> - `content/manifest.json` **now lists 18 items: 9 reference, 7 playbook, 2 template** — the `native-dependencies` reference item was added during Workstream 1 (commit `bc45528e`). A test asserts the count (`drone-agent/test/plugins/bootstrap/content-manifest.test.ts`, expects `18`).
 > - `bootstrap__list`, `bootstrap__read`, and the `# Bootstrap` fragment are registered. The fragment hides the templates.
 > - The `cron` plugin is present with `readCrontab`, `hasEntry`, `ensureEntry` (replaces, never appends), `removeEntry`, the `DroneCronCapability`, and the three tools. Crontab only.
 > - `config__merge` is registered on the config plugin.
@@ -334,16 +340,18 @@ swarm-memory-scripts.ts; the `bootstrap__project` / `bootstrap__user` /
 
 ## Validation
 
-Before the beta release, all items must pass:
+These are the beta release gates. The beta has already been published (2026-12-08); keep these as the standing gate for the next release and for any change to the release path.
 
 1. LSP reports no errors.
 2. `pnpm run lint` passes with no errors.
 3. `pnpm -r run build` passes with no errors.
 4. `pnpm run test` passes.
-5. A test install of each published package succeeds from the registry.
-6. The command `npx drone-agent` starts the agent.
-7. The coordinator serves the web UI from the published package.
+5. `tsc -p tsconfig.test.json` passes — a build and a test run do **not** type-check test files (ADR 299).
+6. A test install of each published package succeeds from the registry.
+7. The command `npx drone-agent --help` prints usage and exits 0 (ADR 299; ships in `0.1.1`).
+8. The coordinator serves the web UI from the published package.
+9. The `integration-tests` CI job is green — the compose services are readiness-gated since commit `5ff24429` (ADR 300).
 
 ---
 
-_Last updated: 2026-12-08. Marked Workstreams 2, 3, and 4 as COMPLETE; corrected the stale claims and line numbers in Workstreams 1, 3, and 5; removed a duplicated "Release settings" / "Packages" block and a duplicated footer line. No completed workstream is removed before the beta milestone passes. Source: a read-only audit on 2026-12-08 against HEAD `ef3d79c` on branch `rc/beta-1`._
+_Last updated: 2026-12-08 (HEAD `7bd57482`). Re-checked after the 2026-12-08 ingest: Workstream 6’s manifest is now 18 items (9 reference — the `native-dependencies` item); Workstream 1 now cites ADR 298 and the `--help`/integration fixes (ADRs 299, 300); the Validation section gained the test-type-check, `--help`, and green-CI gates; the CI release workflow (WS1 item 13) is flagged as a deferred follow-up with no plan yet. No completed workstream is removed before the beta milestone passes. Prior audit: 2026-12-08 against HEAD `ef3d79c`._
