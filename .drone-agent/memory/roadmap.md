@@ -7,7 +7,7 @@ tags:
   - packaging
   - npm
 created: 2026-06-24T01:49:32.293Z
-updated: 2026-12-08T17:07:48.863Z
+updated: 2026-12-08T18:40:10.000Z
 ---
 
 # Beta Release Blocker Map
@@ -44,35 +44,28 @@ Do not publish these packages in the first beta: `drone-swarm-project`, `mcp-swa
 
 Do not publish `drone-coordinator-ui`. Bundle its build output into the `drone-coordinator` package. See Workstream 2.
 
-## Release settings
+---
 
-- Version of every published package: `0.1.0`
-- npm dist-tag: `beta`
-- Version and changelog tool: changesets
-- First publish: manual, from a developer machine
-- Later publishes: CI, after the first publish is stable
+## Status summary (re-verified 2026-12-08, HEAD `ef3d79c`, branch `rc/beta-1`)
 
-## Packages
+An audit on 2026-12-08 checked every workstream against the code. The result:
 
-Publish these packages in the first beta:
+| Workstream                 | Status                                 |
+| -------------------------- | -------------------------------------- |
+| 1 — Packaging and publish  | OPEN — 10 of 11 items not done.        |
+| 2 — Coordinator UI bundle  | COMPLETE (2026-12-06, `5239086`).      |
+| 3 — Coordinator UI cleanup | COMPLETE (2026-12-06, `e619f80`).      |
+| 4 — TUI feedback fixes     | COMPLETE (2026-12-05, `49088f8`, `03cfeef`). |
+| 5 — Networking edge cases  | OPEN — 2 of 10 items done.             |
+| 6 — Bootstrap overhaul     | COMPLETE (2026-12-06, ADR 294).        |
+| 7 — In-scope roadmap items | 5.6 done; 3.8 and 5.8 open.            |
+| Backlog                    | All items still absent.                |
 
-| Package            | Note                      |
-| ------------------ | ------------------------- |
-| drone-core         | No internal dependencies. |
-| drone-common       | Remove `private: true`.   |
-| drone-swarm-common | Remove `private: true`.   |
-| drone-agent        |                           |
-| drone-beacon       |                           |
-| drone-coordinator  |                           |
-| drone-gateway      |                           |
-
-Do not publish these packages in the first beta: `drone-swarm-project`, `mcp-swarm`, `drone-swarm`, `drone-extension-ui-types`.
-
-Do not publish `drone-coordinator-ui`. Bundle its build output into the `drone-coordinator` package. See Workstream 2.
+A completed workstream is not removed from this memory before the beta milestone passes.
 
 ---
 
-## Workstream 1 — Packaging and publish
+## Workstream 1 — Packaging and publish (OPEN)
 
 Action items:
 
@@ -97,9 +90,17 @@ Check the native dependencies:
 - `sqlite-vec`, 8 tree-sitter grammars, `web-tree-sitter`: `drone-beacon`
 - `@huggingface/transformers`: `drone-swarm-common`
 
+> **Re-verified 2026-12-08 — 10 of 11 items NOT DONE, 1 PARTIAL. Nothing landed since 2026-12-05.**
+>
+> - Items 1, 2, 4, 5, 6, 7, 8, 10, 11, 13: not done. No `LICENSE`, no repository metadata, no `prepublishOnly`, no `publishConfig`, no `.changeset/`, no release workflow (only `codeql.yml` and `integration-test.yml` in `.github/workflows/`).
+> - Item 3: PARTIAL. `drone-coordinator/package.json` now has `"files": ["dist", "bin", "dist/ui"]`. `drone-beacon` and `drone-gateway` still have no `files` field.
+> - Item 8: `@types/better-sqlite3` is still in `dependencies` in `drone-gateway/package.json`.
+> - Item 9: correction. The list mixes published and unpublished packages. The packages that stay unpublished (`drone-swarm`, `drone-extension-ui-types`, `drone-coordinator-ui`) do not need a README for the beta. The published packages that need one are `drone-core`, `drone-common`, `drone-swarm-common`.
+> - Native-dependency claims: all confirmed present where claimed. One note — `pnpm-workspace.yaml` sets `allowBuilds` so the tree-sitter packages build as WASM only, not native.
+
 ---
 
-## Workstream 2 — Coordinator UI bundle
+## Workstream 2 — Coordinator UI bundle ✅ COMPLETE (2026-12-06)
 
 The `drone-coordinator` package serves the `drone-coordinator-ui` web app. Today the coordinator reads the UI build output from a sibling path. A published coordinator package cannot find it. The UI package stays unpublished.
 
@@ -111,9 +112,17 @@ Action items:
 4. Add `dist/ui` to the `files` allowlist of `drone-coordinator`.
 5. Fix the Docker runtime stage. The stage copies a dangling symlink. It has no UI assets.
 
+> **Re-verified 2026-12-08 — all 5 items DONE (commit `5239086`, "feat(coordinator): bundle web UI into the coordinator package (#169)").**
+>
+> - Item 1: `drone-coordinator/package.json` build script is `tsc -b && node scripts/copy-ui.mjs`; `scripts/copy-ui.mjs` copies `drone-coordinator-ui/dist` to `dist/ui`.
+> - Item 2: `resolveUiDistPath()` at `drone-coordinator/src/index.ts:326` checks `path.join(__dirname, 'ui')` first.
+> - Item 3: `drone-coordinator-ui` is no longer a dependency of `drone-coordinator`.
+> - Item 4: `drone-coordinator/package.json` has `"files": ["dist", "bin", "dist/ui"]`.
+> - Item 5: `docker/drone-coordinator.Dockerfile` runtime stage removes the `drone-coordinator-ui` path instead of copying a dangling symlink.
+
 ---
 
-## Workstream 3 — Coordinator UI cleanup (Tier 1)
+## Workstream 3 — Coordinator UI cleanup (Tier 1) ✅ COMPLETE (2026-12-06)
 
 Do only these items before the beta. Defer the refactors. See the backlog.
 
@@ -128,9 +137,18 @@ Action items:
 7. Delete `components/ui/tabs.tsx`. Nothing imports it.
 8. Delete or rename `pages/trust.test.tsx`. The file tests no page named "trust".
 
+> **Re-verified 2026-12-08 — 7 of 8 items DONE; item 4 is corrected, not done as written (commit `e619f80`, "Coordinator UI cleanup (Tier 1) (#173)").**
+>
+> - Item 1: `settings.tsx` reads `/health` and renders `health?.status ?? '—'`. No hardcoded `"ok"`.
+> - Item 2: `index.html` links `/src/assets/favicon.svg`; the file exists. The `/vite.svg` link is gone.
+> - Item 3: `dist/` is untracked (`git log -- drone-coordinator-ui/dist` is empty).
+> - Item 4: CORRECTED. `lucide-react`, `postcss`, and `autoprefixer` are removed. `shadcn` stays, because `index.css` does `@import 'shadcn/tailwind.css'`. The original item was wrong to call `shadcn` unused.
+> - Item 5: only `tw-animate-css` remains; `tailwindcss-animate` is removed.
+> - Items 6, 7, 8: `scroll-area.tsx`, `tabs.tsx`, and `pages/trust.test.tsx` are all gone, with no remaining imports.
+
 ---
 
-## Workstream 4 — TUI feedback fixes
+## Workstream 4 — TUI feedback fixes ✅ COMPLETE (2026-12-05)
 
 Action items:
 
@@ -154,9 +172,17 @@ Action items:
    - Add the line-numbered red/green diff snippet. The original design planned this. Only a one-line diffstat shipped.
    - Show the `-` and `+` lines with context and line numbers. Use red and green from `state.scheme`.
 
+> **Re-verified 2026-12-08 — all 5 items DONE (commits `49088f8` (#167), `03cfeef` (#170), `ef3d79c` (#175, ADR 297)).**
+>
+> - Item 1: `drone-core/src/session-types.ts` has the `toolResult` event with `callId` and the `toolProgress` event with `callId`. `conversation-service.ts` emits `toolResult` as each call resolves. The `toolResultBatch` event stays as a fallback.
+> - Item 2: the handler moved out of `app.tsx` to `drone-agent/src/tui/hooks/useConversationEventBridge.tsx` (ADR 293, commit `116d1c25`). It commits each call on its own event. The old `app.tsx:392-457` line numbers no longer apply.
+> - Item 3: progress routes by `callId`. Progress is not dropped without a render component. `SubagentDispatchBlock.tsx` shows up to 5 action rows.
+> - Item 4: `FileReadBlock.tsx` uses `MAX_PREVIEW_LINES = 21`, `ELIDE_HEAD = 10`, `ELIDE_TAIL = 10`, with an ellipsis line. The thresholds match the item.
+> - Item 5: `FileApplyDiffBlock.tsx` parses the patch, numbers the lines, and colors `+` with `scheme.success` and `-` with `scheme.error`.
+
 ---
 
-## Workstream 5 — Networking edge cases
+## Workstream 5 — Networking edge cases (OPEN)
 
 Action items, in order of likelihood:
 
@@ -179,6 +205,19 @@ Action items, in order of likelihood:
 8. Pin the coordinator certificate on the beacon reverse-channel WebSocket.
 9. Document or fix the beacon WebSocket local-only rule. The rule rejects agents on non-RFC1918 addresses.
 10. Fix the beacon identity on first run. The id defaults to `beacon-${Date.now()}`. Each run makes a new keypair. The certificate SAN covers only `localhost` and `127.0.0.1`.
+
+> **Re-verified 2026-12-08 — 1 of 10 items done (item 9); 1 item is confirmed as expected (item 6); 8 items open. Line numbers below are current.**
+>
+> - Item 1: OPEN. Coordinator `drone-coordinator/src/index.ts:126` `useHttps: true`. Beacon `drone-beacon/src/index.ts:152` `coordinatorUseHttps: process.env.COORDINATOR_HTTPS === 'true'`. The defaults still disagree. The coordinator `--help` text was fixed, but the behaviour was not.
+> - Item 2: OPEN. `useHttps` is still declared (`config-file.ts:111`), allowlisted (`:127`), and validated (`:384`), and no code reads it.
+> - Item 3: OPEN. Beacon `drone-beacon/src/index.ts:259-261` uses `DEFAULT_PORT + 1` (=3458). Coordinator `drone-coordinator/src/index.ts:78` uses 3456.
+> - Item 4: OPEN. `spawner.ts:118-131` passes only `--beacon-host`/`--beacon-port`, no scheme flag. `routes/context.ts:71` still returns `http://`. Latent today, because the agent's swarm plugin also defaults `beaconUseHttps` to false.
+> - Item 5: OPEN. Plain `fetch()` (`plugins/swarm/connect.ts`, `providers.ts`, `hooks.ts`) and plain `new WebSocket()` (`plugins/swarm/websocket.ts:41`), with no CA or pin.
+> - Item 6: CONFIRMED as written. `drone-swarm-project/src/config.ts:52` and `mcp-swarm/src/index.ts:45` both default to `http://127.0.0.1:8080`.
+> - Item 7: OPEN. `drone-beacon/src/coordinator-client.ts` passes no `timeoutMs`. The capability exists in `coordinator-fetch.ts`; the beacon does not use it.
+> - Item 8: OPEN. `drone-beacon/src/coordinator-ws.ts:88-91` sets `rejectUnauthorized: false` with no pin. Its comment "verified via fingerprint pinning elsewhere" is false. The beacon-to-coordinator HTTP client does pin (ADR 122); this reverse-channel WebSocket does not.
+> - Item 9: ✅ DONE. `drone-beacon/src/ws-server.ts:13-33` accepts loopback, RFC1918, and link-local addresses, with `::ffff:` stripping. The policy is documented in ADR 175 and pinned by `drone-beacon/test/ws-server.test.ts`.
+> - Item 10: OPEN. Beacon id is `beacon-${Date.now()}` (`drone-beacon/src/index.ts:137`). `loadOrCreateIdentity` regenerates the keypair when the id changes (`drone-swarm-common/src/identity.ts:60`). The certificate SAN is `DNS:localhost,IP:127.0.0.1` (`drone-swarm-common/src/tls.ts:66`). Note: the certificate itself is stable across runs; only the Ed25519 identity churns.
 
 ---
 
@@ -208,13 +247,29 @@ Removed: `bootstrap__analyze` + project-detect.ts; swarm-memory.ts +
 swarm-memory-scripts.ts; the `bootstrap__project` / `bootstrap__user` /
 `bootstrap__swarm-memory` workflows; their test.
 
+> **Re-verified 2026-12-08 — COMPLETE, all claims confirmed.**
+>
+> - `content/manifest.json` lists 17 items: 8 reference, 7 playbook, 2 template. A test asserts the count (`test/plugins/bootstrap/content-manifest.test.ts`).
+> - `bootstrap__list`, `bootstrap__read`, and the `# Bootstrap` fragment are registered. The fragment hides the templates.
+> - The `cron` plugin is present with `readCrontab`, `hasEntry`, `ensureEntry` (replaces, never appends), `removeEntry`, the `DroneCronCapability`, and the three tools. Crontab only.
+> - `config__merge` is registered on the config plugin.
+> - `content/playbooks/memory-ingest.md` uses general tools only. No install tool exists.
+> - The plugin is `defaultEnabled: false`.
+> - All listed removals are gone: no `project-detect.ts`, no `swarm-memory*.ts`, no removed workflows.
+
 ---
 
 ## Workstream 7 — In-scope roadmap items
 
-1. Item 3.8 — HTTPS default. See Workstream 5, items 1 and 2.
-2. Item 5.6 — general swarm setup. The playbook model replaces this item. See Workstream 6.
-3. Item 5.8 — pre-mount check-in. Decide if some tools are always available. The mechanism exists. No default policy exists.
+1. Item 3.8 — HTTPS default. See Workstream 5, items 1 and 2. **OPEN.**
+2. Item 5.6 — general swarm setup. The playbook model replaces this item. See Workstream 6. **RESOLVED (2026-12-06).**
+3. Item 5.8 — pre-mount check-in. Decide if some tools are always available. The mechanism exists. No default policy exists. **OPEN.**
+
+> **Re-verified 2026-12-08.**
+>
+> - Item 3.8: open. See Workstream 5, items 1 and 2.
+> - Item 5.6: resolved. The swarm-setup playbook is `content/playbooks/multi-agent-swarm.md` (listed in the manifest as `multi-agent-swarm`). There is no playbook named `swarm-setup`.
+> - Item 5.8: open. The mechanism exists (`premountedTools` in `drone-core/src/persona-types.ts:59`, `applyToolPremount()` in `persona/index.ts:98`, `listMountedTools` in `plugin-system.ts:232`). The only always-available tools are the three `runtime__*` meta-tools (`plugin-engine.ts:1025-1029`). There is no global default policy and no check-in step. See the plan seed `plan-seed-premount-checkin`.
 
 ---
 
@@ -237,6 +292,17 @@ swarm-memory-scripts.ts; the `bootstrap__project` / `bootstrap__user` /
 - **POST-1.0: adopt the MCP SDK v2 package `@modelcontextprotocol/client` and move the MCP client onto the SDK.** Today the MCP plugin hand-rolls its transport and uses only the SDK's `client/auth` module (ADR 296, pinned `@modelcontextprotocol/sdk@1.32.1`). Moving the whole client onto SDK v2 would replace the hand-rolled transport and the deferred-loading plumbing. Priority: post-1.0.
 - **POST-1.0 / open question: CIMD (Client ID Metadata Documents).** CIMD needs a hosted HTTPS client-metadata document; drone-agent hosts none, so CIMD is not supported (ADR 296 limits). Keep the question open — adopting it needs an HTTPS-hosted metadata document.
 
+> **Re-verified 2026-12-08 — every backlog item is still absent, with two partial exceptions.**
+>
+> - 4.5, 4.6, 4.7: absent. The gateway registers only `persona-assignment`, `discard`, and `swarm-console`. `mention-router` appears only in a comment in `drone-gateway/src/types.ts`. No Telegram or Slack adapter, and no SDK dependency.
+> - 5.1: absent. The migration `AssetType` is `'persona' | 'skill' | 'insight' | 'principle' | 'wiki' | 'macro'`. It has no conversation/session/log member.
+> - 5.2: absent. No per-turn review and no automatic insight or skill creation. The self-improvement tools stay manual.
+> - 5.7: PARTIAL. `server-description.ts` has `PROMPT_VERSION = 2` and the `promptVersion` cache-miss branch. It has no tool-list hash, no TTL, and no manual refresh tool.
+> - 5.10.2: absent. No LLM-assisted LSP server suggestion.
+> - UI Tier 2: (a) absent, (b) absent, (c) absent — `useApi` is a dead hook kept alive only by its own test, (d) absent, (e) PARTIAL — `Input` and `Button` are adopted; raw `textarea`/`select` controls remain.
+> - Deferred packages: still `private: true` (`drone-swarm-project`, `mcp-swarm`, `drone-swarm`, `drone-extension-ui-types`).
+> - MCP SDK v2 / CIMD: absent. The SDK is pinned at `1.32.1`, the transport is hand-rolled, and CIMD is documented as unsupported.
+
 ---
 
 ## Validation
@@ -253,5 +319,4 @@ Before the beta release, all items must pass:
 
 ---
 
-_Last updated: 2026-12-05. Rewritten from the phase roadmap. Completed phases removed. Purpose changed to the first-beta blocker map. Open roadmap items expanded into action items. Sources: read-only audits of packaging, coordinator UI, networking, and the bootstrap plugin, plus a planning session with the user._
-_Last updated: 2026-12-05. Rewritten from the phase roadmap. Completed phases removed. Purpose changed to the first-beta blocker map. Open roadmap items expanded into action items. Sources: read-only audits of packaging, coordinator UI, networking, and the bootstrap plugin, plus a planning session with the user._
+_Last updated: 2026-12-08. Marked Workstreams 2, 3, and 4 as COMPLETE; corrected the stale claims and line numbers in Workstreams 1, 3, and 5; removed a duplicated "Release settings" / "Packages" block and a duplicated footer line. No completed workstream is removed before the beta milestone passes. Source: a read-only audit on 2026-12-08 against HEAD `ef3d79c` on branch `rc/beta-1`._

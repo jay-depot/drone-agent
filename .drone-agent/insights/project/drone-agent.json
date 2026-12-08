@@ -1696,5 +1696,13 @@
   {
     "timestamp": "2026-12-08T18:17:20.580Z",
     "insight": "Confirmed the one-row guarantee for the `subagent__dispatch` in-progress queue needs BOTH display mechanisms together: `preview()` (flattens whitespace, strips embedded newlines) and Ink `wrap=\"truncate-end\"` (stops width wrap). `preview()` alone still wraps at narrow widths (its 200-char cap exceeds a 100-col terminal); `truncate-end` alone still breaks on an embedded `\\n`. Also: `Markdown` must leave the running view — it emits one row per block/paragraph, so a `done:` row routed through it reflows the queue. ADR 297 records this; the wiki page `drone-agent-tui-inflight-tool-feedback-as-is` and LTM `ltm-drone-agent-pretty-tool-output-2026-07` are the related swarm-memory pages."
+  },
+  {
+    "timestamp": "2026-12-08T18:41:00.005Z",
+    "insight": "Roadmap-style blocker memories rot in two cheap-to-prevent ways that a re-audit must fix, not just annotate: (1) duplicated sections — the `roadmap` memory carried the whole \"Release settings\"/\"Packages\" block and the `_Last updated:` footer line twice, verbatim; (2) line-number anchors that point into code that has since moved (Workstream 4 cited `app.tsx:392-457/252-254/329`, but the handler moved to `tui/hooks/useConversationEventBridge.tsx` in commit 116d1c25 / ADR 293). Rule: cite file + symbol, not line numbers, in long-lived plan/roadmap text; and when a re-audit rewrites a memory, diff it against itself for repeated blocks."
+  },
+  {
+    "timestamp": "2026-12-08T18:41:00.033Z",
+    "insight": "A checklist item can be wrong in the same direction as the code: roadmap Workstream 3 item 4 said to delete `shadcn` as an unused dependency, but `drone-coordinator-ui/src/index.css` does `@import 'shadcn/tailwind.css'` — executing the item as written would have broken the CSS. When an audit verifies a \"remove X as unused\" item, grep for imports of X before agreeing; the item's premise is a claim to verify, not an instruction to trust."
   }
 ]
