@@ -299,6 +299,44 @@ describe('SubagentDispatchBlock', () => {
     ).lastFrame();
     expect(doneFrame).toContain('─────');
   });
+
+  it('keeps a multiline action on one row while running', () => {
+    const state = makeState({
+      arguments: { task: 'Analyze' },
+      status: 'running',
+      outputLines: ['msg:alpha BRAVO\ncharlie DELTA'],
+    });
+    const { lastFrame } = render(<SubagentDispatchBlock state={state} />);
+    const frame = lastFrame() ?? '';
+    const bravoRow = frame.split('\n').find(l => l.includes('BRAVO'));
+    expect(bravoRow).toBeDefined();
+    expect(bravoRow).toContain('DELTA');
+  });
+
+  it('cuts a long action to one row while running', () => {
+    const state = makeState({
+      arguments: { task: 'Analyze' },
+      status: 'running',
+      outputLines: ['msg:' + 'x'.repeat(300) + ' ENDMARKER'],
+    });
+    const { lastFrame } = render(<SubagentDispatchBlock state={state} />);
+    const frame = lastFrame() ?? '';
+    expect(frame).not.toContain('ENDMARKER');
+    expect(frame.split('\n').filter(l => l.includes('xxx'))).toHaveLength(1);
+  });
+
+  it('shows the done action as one plain-text row while running', () => {
+    const state = makeState({
+      arguments: { task: 'Analyze' },
+      status: 'running',
+      outputLines: ['done:RESULT-A\nRESULT-B'],
+    });
+    const { lastFrame } = render(<SubagentDispatchBlock state={state} />);
+    const frame = lastFrame() ?? '';
+    const aRow = frame.split('\n').find(l => l.includes('RESULT-A'));
+    expect(aRow).toBeDefined();
+    expect(aRow).toContain('RESULT-B');
+  });
 });
 
 describe('deriveHeaderTitle', () => {

@@ -52,46 +52,53 @@ export function deriveHeaderTitle(args: Record<string, unknown>): string {
   return preview(raw, HEADER_MAX);
 }
 
+/**
+ * Render one recent action on exactly one terminal row. The text is flattened
+ * with `preview()` first, so an embedded newline cannot add a row, and
+ * `wrap="truncate-end"` stops a width-driven wrap. `Markdown` is not used here:
+ * it creates one row per block, so it would reflow the queue.
+ */
 function renderAction(
   action: { kind: string; content: string },
   scheme: DroneColorScheme,
   key: number
 ): ReactNode {
+  const text = preview(action.content);
   switch (action.kind) {
     case 'reasoning':
       return (
-        <Text key={key} color={scheme.reasoning} wrap="wrap">
-          {action.content}
+        <Text key={key} color={scheme.reasoning} wrap="truncate-end">
+          {text}
         </Text>
       );
     case 'tool':
       return (
-        <Text key={key} color={scheme.toolCall} wrap="wrap">
-          ⚡ {action.content}
+        <Text key={key} color={scheme.toolCall} wrap="truncate-end">
+          ⚡ {text}
         </Text>
       );
     case 'msg':
       return (
-        <Text key={key} color={scheme.info} wrap="wrap">
-          {action.content}
+        <Text key={key} color={scheme.info} wrap="truncate-end">
+          {text}
         </Text>
       );
     case 'done':
       return (
-        <Markdown key={key} color={scheme.info}>
-          {action.content}
-        </Markdown>
+        <Text key={key} color={scheme.info} wrap="truncate-end">
+          ✓ {text}
+        </Text>
       );
     case 'error':
       return (
-        <Text key={key} color={scheme.error} wrap="wrap">
-          ✗ {action.content}
+        <Text key={key} color={scheme.error} wrap="truncate-end">
+          ✗ {text}
         </Text>
       );
     default:
       return (
-        <Text key={key} wrap="wrap">
-          {action.content}
+        <Text key={key} wrap="truncate-end">
+          {text}
         </Text>
       );
   }

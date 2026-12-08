@@ -1692,5 +1692,9 @@
   {
     "timestamp": "2026-12-08T17:19:18.488Z",
     "insight": "The MCP test harness's `createMockFetch` returned a `Response`-shaped object implementing only `text()`, not `json()`. The SDK `client/auth` module (and any SDK consumer) calls `response.json()`, so the fake silently could not serve the OAuth flow until `json()` was added. Lesson for the harness: a fetch double must implement the full surface real consumers use (`text`, `json`, `headers.get`, `status`, `body`), or an SDK-backed path has no test that can pass."
+  },
+  {
+    "timestamp": "2026-12-08T18:17:20.580Z",
+    "insight": "Confirmed the one-row guarantee for the `subagent__dispatch` in-progress queue needs BOTH display mechanisms together: `preview()` (flattens whitespace, strips embedded newlines) and Ink `wrap=\"truncate-end\"` (stops width wrap). `preview()` alone still wraps at narrow widths (its 200-char cap exceeds a 100-col terminal); `truncate-end` alone still breaks on an embedded `\\n`. Also: `Markdown` must leave the running view — it emits one row per block/paragraph, so a `done:` row routed through it reflows the queue. ADR 297 records this; the wiki page `drone-agent-tui-inflight-tool-feedback-as-is` and LTM `ltm-drone-agent-pretty-tool-output-2026-07` are the related swarm-memory pages."
   }
 ]
