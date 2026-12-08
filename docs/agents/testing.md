@@ -95,3 +95,22 @@ The root config excludes integration tests that need Docker or an LLM:
 `e2e-swarm`, `coordinator-sync`, `spawn`, `inter-agent`, `agent-beacon`, and
 `subagent/dispatch`. The `drone-agent` package config repeats this list, so a
 package-local run skips the same files.
+
+## Integration-test readiness gating
+
+The integration compose file declares a `healthcheck:` on every service, and
+the test-runner waits on `condition: service_healthy` for all of them. A plain
+`depends_on:` orders container *start* only, never *readiness*, so a cold or
+loaded host could start the test-runner before a service was listening; the
+swarm suites' `beforeAll` `waitForService` (~30 s) then threw and failed the
+whole file. The probes use `node -e` (no image ships `curl`), and the
+coordinator probe skips TLS verification (self-signed certificate; `/health` is
+exempt from the mTLS middleware). The results artifact is a bind mount
+`../test-results:/results` — a named volume never appears on the CI runner, so
+`upload-artifact` always warned "No files were found" — fed by a vitest `json`
+reporter writing `$INTEGRATION_RESULTS_DIR/integration-results.json`. See ADR
+300 (`docs/adr/300-integration-test-readiness-gating.md`).
+
+The test type-check is part of the gate: `pnpm -r build` and `vitest` do **not**
+type-check test files, so run `tsc -p tsconfig.test.json` as well. See ADR 299
+(`docs/adr/299-cli-help-and-test-typecheck-gap.md`).
