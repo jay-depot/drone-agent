@@ -244,4 +244,53 @@ describe('authorize flow', () => {
     expect(record?.expiresAt).toBeGreaterThan(Date.now());
     expect(record?.issuer).toBe('http://localhost:9999');
   });
+
+  it('omits the resource parameter when resourceIndicator is false', async () => {
+    const mock = createMockFetch({
+      protectedResourceMetadata: {
+        resource: 'http://localhost:9999/mcp',
+        authorization_servers: ['http://localhost:9999'],
+      },
+      authorizationServerMetadata: {
+        issuer: 'http://localhost:9999',
+        authorization_endpoint: 'http://localhost:9999/authorize',
+        token_endpoint: 'http://localhost:9999/token',
+        registration_endpoint: 'http://localhost:9999/register',
+        response_types_supported: ['code'],
+      },
+      clientRegistrationResponse: {
+        client_id: 'client-abc',
+        redirect_uris: ['http://127.0.0.1/callback'],
+        token_endpoint_auth_method: 'none',
+      },
+      tokenResponse: {
+        access_token: 'tok-123',
+        token_type: 'Bearer',
+        expires_in: 3600,
+      },
+    });
+    globalThis.fetch = mock.fetch;
+    process.env.DRONE_OAUTH_CALLBACK_URI_BASE = 'http://127.0.0.1';
+
+    const phase1 = await runMcpAuthorize({
+      serverId: 'demo',
+      serverUrl: 'http://localhost:9999/mcp',
+      oauthConfig: { enabled: true, resourceIndicator: false },
+      logger: silentLogger,
+    });
+    if (phase1.status !== 'redirect') throw new Error('unreachable');
+    const authorizationUrl = new URL(phase1.authorizationUrl);
+    expect(authorizationUrl.searchParams.has('resource')).toBe(false);
+    const state = authorizationUrl.searchParams.get('state');
+
+    await runMcpAuthorize({
+      serverId: 'demo',
+      serverUrl: 'http://localhost:9999/mcp',
+      oauthConfig: { enabled: true, resourceIndicator: false },
+      callbackUrl: `http://127.0.0.1/callback?code=CODE-1&state=${state}`,
+      logger: silentLogger,
+    });
+    const tokenRequest = mock.requests.find(r => r.url.endsWith('/token'));
+    expect(tokenRequest?.rawBody ?? '').not.toContain('resource=');
+  });
 });

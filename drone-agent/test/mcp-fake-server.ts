@@ -171,6 +171,8 @@ type RequestRecord = {
   params: unknown;
   url: string;
   headers: Record<string, string>;
+  /** The raw request body as a string (empty for GET/DELETE). */
+  rawBody?: string;
   /** The AbortSignal passed to fetch, if any (used to assert stream lifecycle). */
   signal?: AbortSignal;
   /** JSON-RPC id (present on both requests and responses). */
@@ -524,6 +526,7 @@ export function createMockFetch(options: MockFetchOptions = {}): MockFetch {
       params: parsed.params,
       url,
       headers,
+      rawBody: body || undefined,
       signal: init?.signal ?? undefined,
       id: parsed.id,
       result: parsed.result,
