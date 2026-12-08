@@ -42,6 +42,7 @@ import {
 import { createOAuthFetch, runMcpAuthorize } from './oauth/flow.js';
 import { refreshAuthorization } from '@modelcontextprotocol/sdk/client/auth.js';
 import type { AuthorizationServerMetadata } from '@modelcontextprotocol/sdk/shared/auth.js';
+import { registerMcpCommand } from './slash-command.js';
 
 const TOOL_PROPERTY_TYPES: DroneToolJsonSchemaProperty['type'][] = [
   'string',
@@ -815,6 +816,16 @@ export const mcpPlugin: DronePlugin = {
         },
       });
     }
+
+    registerMcpCommand(registration, {
+      listServerIds: () => Object.keys(mcpConfig.servers),
+      getServerState: serverId => serverStates.get(serverId),
+      getServerConfig: serverId => mcpConfig.servers[serverId],
+      isAuthServer,
+      reconnect: reconnectServer,
+      requestElicitation: () => registration.requestElicitation(),
+      logger: registration.logger,
+    });
 
     registration.hooks.onPluginsLoaded(async () => {
       if (!mcpConfig.enabled) {
