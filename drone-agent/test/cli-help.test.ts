@@ -11,7 +11,10 @@ describe('drone-agent --help', () => {
   });
 
   it('returns the main help invocation for -h', () => {
-    expect(parseCliInvocation(['-h'])).toMatchObject({ kind: 'help', topic: 'main' });
+    expect(parseCliInvocation(['-h'])).toMatchObject({
+      kind: 'help',
+      topic: 'main',
+    });
   });
 
   it('returns the migrate help for `migrate --help`', () => {

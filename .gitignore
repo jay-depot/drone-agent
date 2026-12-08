@@ -1,6 +1,7 @@
 node_modules/
 dist/
 *.tsbuildinfo
+test-results/
 LOCAL.md
 .drone-agent/config.json
 .drone-agent/checkpoints/
