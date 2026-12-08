@@ -1764,5 +1764,9 @@
   {
     "timestamp": "2026-12-08T23:05:53.086Z",
     "insight": "A plugin tool that returns a union (`string | DroneToolResult`, e.g. `engine.executeTool`) will not satisfy `JSON.parse(...)` directly. In a test that reads a tool result, wrap it in `toToolResultContent(...)` first. This class of error is invisible to `pnpm -r build` and `vitest` (neither type-checks test files) and is caught only by `tsc -p tsconfig.test.json` (ADR 299). The plan's own Step 14 test had this exact error; criterion 5 (the test type-check) caught it. Always run the test type-check before declaring a plan with new tests complete."
+  },
+  {
+    "timestamp": "2026-12-08T23:28:32.628Z",
+    "insight": "Adding a new DroneConversationEvent kind is a cross-cutting change: the swarm plugin's onConversationEvent hook persists EVERY event to the coordinator as a swarm_events row, and the coordinator chat-feed pagination counts raw rows. So a high-frequency event kind (ADR 293's reasoningDelta/assistantMessageDelta/streamReset, one per token) silently bloats the event store AND starves the chat feed's keyset pagination, because the noise filter (toChatFeedItem/isNoiseEvent) runs AFTER the page fetch, not in the SQL. Lesson: when a producer adds a high-volume event kind, sweep every consumer that persists or paginates over the event stream — the agent-side buffer (swarm/hooks.ts onConversationEvent) and the coordinator read path (getChatFeedEvents SQL + chat-feed noise set). Filter transient kinds at the producer (consumer-local, NOT engine dispatch, because the TUI streams off the same engine hook) plus a SQL-level exclusion so LIMIT/hasMore/cursor count only display rows."
   }
 ]
