@@ -50,16 +50,16 @@ Do not publish `drone-coordinator-ui`. Bundle its build output into the `drone-c
 
 An audit on 2026-12-08 checked every workstream against the code. The result:
 
-| Workstream                 | Status                                 |
-| -------------------------- | -------------------------------------- |
-| 1 — Packaging and publish  | OPEN — 10 of 11 items not done.        |
-| 2 — Coordinator UI bundle  | COMPLETE (2026-12-06, `5239086`).      |
-| 3 — Coordinator UI cleanup | COMPLETE (2026-12-06, `e619f80`).      |
+| Workstream                 | Status                                       |
+| -------------------------- | -------------------------------------------- |
+| 1 — Packaging and publish  | OPEN — 10 of 11 items not done.              |
+| 2 — Coordinator UI bundle  | COMPLETE (2026-12-06, `5239086`).            |
+| 3 — Coordinator UI cleanup | COMPLETE (2026-12-06, `e619f80`).            |
 | 4 — TUI feedback fixes     | COMPLETE (2026-12-05, `49088f8`, `03cfeef`). |
-| 5 — Networking edge cases  | OPEN — 1 of 10 items done.             |
-| 6 — Bootstrap overhaul     | COMPLETE (2026-12-06, ADR 294).        |
-| 7 — In-scope roadmap items | 5.6 done; 3.8 and 5.8 open.            |
-| Backlog                    | All items still absent.                |
+| 5 — Networking edge cases  | OPEN — 1 of 10 items done.                   |
+| 6 — Bootstrap overhaul     | COMPLETE (2026-12-06, ADR 294).              |
+| 7 — In-scope roadmap items | 5.6 done; 3.8 and 5.8 open.                  |
+| Backlog                    | All items still absent.                      |
 
 A completed workstream is not removed from this memory before the beta milestone passes.
 

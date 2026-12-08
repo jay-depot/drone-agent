@@ -71,21 +71,21 @@ These items are not part of this plan:
 
 These decisions are locked. Do not change them during execution.
 
-| Number | Decision |
-| --- | --- |
-| 1 | Add the MIT license text to the repository root and to each of the seven packages. Use `Copyright (c) 2026 Jason DePeaux`. |
-| 2 | Add `"engines": { "node": ">=22.0.0" }` to the seven packages. Change the root README from "node.js version 24.x" to "Node.js 22 or higher". |
-| 3 | Add `"prepack": "pnpm run build"` to the seven packages. Run `pnpm -r build` from the root before the publish. |
-| 4 | Add `"publishConfig": { "access": "public" }` to the seven packages. Add `"provenance": true` after the first publish. |
-| 5 | Remove the dead `better-sqlite3` dependency from `drone-agent`. Move the test-only `better-sqlite3` dependency of `drone-swarm-common` to `devDependencies`. Make `node-pty` optional and load it lazily. Move the embedding module from `drone-swarm-common` to `drone-beacon`. Make `@huggingface/transformers` optional. Document the native dependencies. |
-| 6 | Write the three missing READMEs. Add a "Native dependencies" section to each affected README. Add a license section to all seven. Correct the stale dependencies section of the coordinator README. Correct the Node.js version in the root README and add links to the package READMEs. |
-| 7 | Defer the CI release workflow to a separate plan. |
-| 8 | Reset the versions by hand. Use plain `pnpm -r publish` for the first publish, not `changeset publish`. Install and configure changesets. Write one `CHANGELOG.md` for each package. |
-| 9 | Verify each tarball with `pnpm --filter <package> pack --dry-run`. Install from the registry after the publish. |
-| 10 | Write this plan to the project memory key `plan-beta-packaging-and-native-deps`. Retire the memory `plan-npm-publish-readiness`. |
-| 11 | Add a `native-dependencies` reference item to the bootstrap knowledge base. Add a prerequisite step and a common-problem entry to the `standalone-agent` and `beacon` playbooks. Add a dated entry to `troubleshooting.md`. |
-| 12 | Let the beacon start when the embedding provider fails. Add an explicit `embedding.enabled` flag. |
-| 13 | Remove `peerDependencies.react` from `drone-agent`. Keep `dependencies.react`. |
+| Number | Decision                                                                                                                                                                                                                                                                                                                                                      |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1      | Add the MIT license text to the repository root and to each of the seven packages. Use `Copyright (c) 2026 Jason DePeaux`.                                                                                                                                                                                                                                    |
+| 2      | Add `"engines": { "node": ">=22.0.0" }` to the seven packages. Change the root README from "node.js version 24.x" to "Node.js 22 or higher".                                                                                                                                                                                                                  |
+| 3      | Add `"prepack": "pnpm run build"` to the seven packages. Run `pnpm -r build` from the root before the publish.                                                                                                                                                                                                                                                |
+| 4      | Add `"publishConfig": { "access": "public" }` to the seven packages. Add `"provenance": true` after the first publish.                                                                                                                                                                                                                                        |
+| 5      | Remove the dead `better-sqlite3` dependency from `drone-agent`. Move the test-only `better-sqlite3` dependency of `drone-swarm-common` to `devDependencies`. Make `node-pty` optional and load it lazily. Move the embedding module from `drone-swarm-common` to `drone-beacon`. Make `@huggingface/transformers` optional. Document the native dependencies. |
+| 6      | Write the three missing READMEs. Add a "Native dependencies" section to each affected README. Add a license section to all seven. Correct the stale dependencies section of the coordinator README. Correct the Node.js version in the root README and add links to the package READMEs.                                                                      |
+| 7      | Defer the CI release workflow to a separate plan.                                                                                                                                                                                                                                                                                                             |
+| 8      | Reset the versions by hand. Use plain `pnpm -r publish` for the first publish, not `changeset publish`. Install and configure changesets. Write one `CHANGELOG.md` for each package.                                                                                                                                                                          |
+| 9      | Verify each tarball with `pnpm --filter <package> pack --dry-run`. Install from the registry after the publish.                                                                                                                                                                                                                                               |
+| 10     | Write this plan to the project memory key `plan-beta-packaging-and-native-deps`. Retire the memory `plan-npm-publish-readiness`.                                                                                                                                                                                                                              |
+| 11     | Add a `native-dependencies` reference item to the bootstrap knowledge base. Add a prerequisite step and a common-problem entry to the `standalone-agent` and `beacon` playbooks. Add a dated entry to `troubleshooting.md`.                                                                                                                                   |
+| 12     | Let the beacon start when the embedding provider fails. Add an explicit `embedding.enabled` flag.                                                                                                                                                                                                                                                             |
+| 13     | Remove `peerDependencies.react` from `drone-agent`. Keep `dependencies.react`.                                                                                                                                                                                                                                                                                |
 
 ## Prerequisites
 
@@ -288,7 +288,7 @@ try {
       "distribution's C/C++ build tools first."
   );
 }
-const child = pty.spawn(resolvedCommand, [], { /* options unchanged */ });
+const child = pty.spawn(resolvedCommand, [], {/* options unchanged */});
 ```
 
 Reason: `node-pty` has no Linux prebuild. On Linux, the install script falls back to `node-gyp rebuild`, which needs Python and a C++ compiler. A static import also loads the native module on every agent start, even when the terminal plugin is disabled.
