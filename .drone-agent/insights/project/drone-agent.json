@@ -1768,5 +1768,13 @@
   {
     "timestamp": "2026-12-08T23:28:32.628Z",
     "insight": "Adding a new DroneConversationEvent kind is a cross-cutting change: the swarm plugin's onConversationEvent hook persists EVERY event to the coordinator as a swarm_events row, and the coordinator chat-feed pagination counts raw rows. So a high-frequency event kind (ADR 293's reasoningDelta/assistantMessageDelta/streamReset, one per token) silently bloats the event store AND starves the chat feed's keyset pagination, because the noise filter (toChatFeedItem/isNoiseEvent) runs AFTER the page fetch, not in the SQL. Lesson: when a producer adds a high-volume event kind, sweep every consumer that persists or paginates over the event stream — the agent-side buffer (swarm/hooks.ts onConversationEvent) and the coordinator read path (getChatFeedEvents SQL + chat-feed noise set). Filter transient kinds at the producer (consumer-local, NOT engine dispatch, because the TUI streams off the same engine hook) plus a SQL-level exclusion so LIMIT/hasMore/cursor count only display rows."
+  },
+  {
+    "timestamp": "2026-12-08T23:35:49.610Z",
+    "insight": "apply_diff failure mode: a patch whose hunk body is only context lines plus additions (no `-` lines) is parsed as one content-anchored hunk but cannot anchor — it fails with \"The old code (the `-` lines) was not found\", even when the context text is present verbatim. Adding a header (@@) does not help if there are still no `-` lines. Fix: always include at least one `-` line naming the line(s) being changed. When inserting next to an import, re-emit the import line as a `-`/`+` pair rather than as context. Verify each write with a follow-up read/grep (the tool can also silently no-op)."
+  },
+  {
+    "timestamp": "2026-12-08T23:35:49.617Z",
+    "insight": "Bite-proof nuance when one rule is enforced in two layers: the streaming-delta fix enforces \"these kinds are transient\" both in getChatFeedEvents SQL (drone-coordinator) and in isNoiseEvent (route backstop). Reverting ONLY the SQL exclusion failed coordinator chat tests 1 and 2 but NOT test 3 — test 3 (streamReset/reasoningDelta excluded) still passed because the route-level isNoiseEvent independently drops the deltas. Lesson: a per-layer revert does not fail every test; a test that passes under the layer you reverted is proving the OTHER layer, not nothing. Design one discriminating test per layer: assert page-math (hasMore/cursor/items) for the SQL layer, and a raw toChatFeedItem/isNoiseEvent assertion for the filter layer. Do not read \"some tests still pass on revert\" as a weak test."
   }
 ]

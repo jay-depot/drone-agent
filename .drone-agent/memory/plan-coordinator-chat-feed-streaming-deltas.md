@@ -10,7 +10,7 @@ tags:
   - swarm-plugin
   - adr-293
 created: 2026-12-08T23:28:26.715Z
-updated: 2026-12-08T23:28:26.715Z
+updated: 2026-12-08T23:35:35.575Z
 ---
 
 # Plan: Stop streaming deltas from breaking the coordinator chat feed
@@ -127,7 +127,9 @@ export const STREAM_DELTA_KINDS = new Set<string>([
 
 /** Union of the transient streaming event kinds. */
 export type StreamDeltaKind =
-  'reasoningDelta' | 'assistantMessageDelta' | 'streamReset';
+  | 'reasoningDelta'
+  | 'assistantMessageDelta'
+  | 'streamReset';
 
 /** True when an event kind is a transient streaming delta. */
 export function isStreamDeltaKind(kind: string): boolean {
@@ -307,10 +309,7 @@ Sample:
 import { describe, expect, it } from 'vitest';
 import { createSwarmContext } from '../../src/plugins/swarm/context.js';
 import { registerHooks } from '../../src/plugins/swarm/hooks.js';
-import type {
-  DroneConversationEvent,
-  DronePluginRegistration,
-} from 'drone-core';
+import type { DroneConversationEvent, DronePluginRegistration } from 'drone-core';
 
 // Reuse the makeRegistration() shape from recycle.test.ts, but capture the
 // onConversationEvent callback:
@@ -396,15 +395,15 @@ All checks must pass. The last step of the plan is this section.
 
 ## 6. Dependent files (change list)
 
-| File                                                | Change                                                           |
-| --------------------------------------------------- | ---------------------------------------------------------------- |
-| `drone-core/src/session-types.ts`                   | Add `STREAM_DELTA_KINDS`, `StreamDeltaKind`, `isStreamDeltaKind` |
-| `drone-core/src/index.ts`                           | Re-export the new value and type                                 |
-| `drone-agent/src/plugins/swarm/hooks.ts`            | Skip deltas in `onConversationEvent`                             |
-| `drone-coordinator/src/db/swarm-sessions.ts`        | Exclude deltas in `getChatFeedEvents` SQL                        |
-| `drone-coordinator/src/chat-feed.ts`                | Add deltas to `isNoiseEvent`                                     |
-| `drone-agent/test/swarm/hook-stream-deltas.test.ts` | New agent-side tests                                             |
-| `drone-coordinator/test/routes/chat.test.ts`        | New coordinator tests                                            |
+| File | Change |
+|---|---|
+| `drone-core/src/session-types.ts` | Add `STREAM_DELTA_KINDS`, `StreamDeltaKind`, `isStreamDeltaKind` |
+| `drone-core/src/index.ts` | Re-export the new value and type |
+| `drone-agent/src/plugins/swarm/hooks.ts` | Skip deltas in `onConversationEvent` |
+| `drone-coordinator/src/db/swarm-sessions.ts` | Exclude deltas in `getChatFeedEvents` SQL |
+| `drone-coordinator/src/chat-feed.ts` | Add deltas to `isNoiseEvent` |
+| `drone-agent/test/swarm/hook-stream-deltas.test.ts` | New agent-side tests |
+| `drone-coordinator/test/routes/chat.test.ts` | New coordinator tests |
 
 ## 7. Risks and notes
 
@@ -422,3 +421,33 @@ All checks must pass. The last step of the plan is this section.
 - ADR 293 — `docs/adr/293-tui-token-streaming.md` (the streaming feature).
 - `drone-coordinator/src/transcript.ts` — `KEPT_EVENT_KINDS` already drops deltas for `/transcript`.
 - Plan `plan-coordinator-ui-chat-view` (the chat-feed feature this bug affects) if it still exists.
+
+## 9. Execution summary (2026-12-08, branch `rc/beta-1`)
+
+Status: DONE. All steps executed. All validation criteria pass. Commit `f4e8f880`.
+
+### Changes landed
+
+| File | Change |
+|---|---|
+| `drone-core/src/session-types.ts` | Added `STREAM_DELTA_KINDS` (`Set<string>`), `StreamDeltaKind`, `isStreamDeltaKind`. |
+| `drone-core/src/index.ts` | Re-exported the new value and type. |
+| `drone-agent/src/plugins/swarm/hooks.ts` | `onConversationEvent` returns early on `isStreamDeltaKind(event.kind)`; deltas never enter `ctx.eventBuffer`. |
+| `drone-coordinator/src/db/swarm-sessions.ts` | `getChatFeedEvents` adds `AND type NOT IN (?, ?, ?)` built from `STREAM_DELTA_KINDS`, so LIMIT/hasMore/cursor count only displayable rows. |
+| `drone-coordinator/src/chat-feed.ts` | `isNoiseEvent` also drops stream deltas (belt-and-suspenders for the live WS path). |
+| `drone-agent/test/swarm/hook-stream-deltas.test.ts` | New: 5 cases (3 delta negatives + `reasoning`/`userMessage` positive controls). |
+| `drone-coordinator/test/routes/chat.test.ts` | Extended: 3 cases (deltas excluded + page slots; pagination with 50 deltas; streamReset/reasoningDelta excluded). |
+
+### Validation evidence
+
+- LSP: clean, no errors/warnings.
+- `pnpm -r run build`: pass.
+- `pnpm run lint`: pass.
+- `pnpm run test`: 4993 passed, 19 skipped.
+- Bite proof: reverting the agent guard fails the 3 delta tests (2 controls still pass). Reverting the SQL exclusion fails coordinator tests 1 and 2 (test 3 still passes because the route's `isNoiseEvent` backstop drops deltas). Both files restored byte-exact from `/tmp` backups.
+
+### Notes and gaps
+
+- No gaps found in the plan. The plan's code sketches matched the tree exactly.
+- The plan named a `chat-feed` unit test file for step 6; none exists, so (as the plan allowed) the route tests cover `isNoiseEvent`.
+- Manual behavior checks (5.5) were not run: they need a live beacon/coordinator and a streaming session. The route-level tests reproduce the pagination math deterministically.
