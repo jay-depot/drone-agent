@@ -139,4 +139,14 @@ describe('renderStatusSection', () => {
     expect(text).toContain('- a: connecting');
     expect(text).toContain('- b: disconnected');
   });
+
+  it('renders the auth-required line for a server that needs authorization', () => {
+    const text = renderStatusSection([
+      summary({
+        id: 'github',
+        state: state({ id: 'github', status: 'error', authRequired: true }),
+      }),
+    ]) as string;
+    expect(text).toContain('- github: auth required — run mcp__github__authorize');
+  });
 });

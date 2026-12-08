@@ -802,6 +802,15 @@ export const mcpPlugin: DronePlugin = {
         execute: async () => {
           await deleteMcpAuthRecord(serverId);
           await reconnectServer(serverId, serverConfig);
+          const state = serverStates.get(serverId);
+          if (state) {
+            state.authStatus = 'none';
+            state.authRequired = false;
+            state.authIssuer = undefined;
+            state.tokenExpiresAt = undefined;
+            state.authError = undefined;
+            setServerState(state);
+          }
           return JSON.stringify({ status: 'logged_out', serverId }, null, 2);
         },
       });
