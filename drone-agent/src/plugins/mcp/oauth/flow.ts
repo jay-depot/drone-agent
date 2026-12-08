@@ -17,7 +17,10 @@ const PORT_RANGE_START = 38000;
 const PORT_RANGE_SIZE = 1000;
 const CLIENT_VERSION = '0.1.0';
 
-type OAuthFetch = (url: string | URL, init?: RequestInit) => Promise<Response>;
+export type OAuthFetch = (
+  url: string | URL,
+  init?: RequestInit
+) => Promise<Response>;
 
 export type AuthorizeResult =
   | { status: 'authorized' }
@@ -75,7 +78,7 @@ export function resolveRedirectBase(input: {
   return { base: `http://127.0.0.1:${port}`, bindHost: '127.0.0.1', port };
 }
 
-function createOAuthFetch(): OAuthFetch {
+export function createOAuthFetch(): OAuthFetch {
   return (url, init) => {
     const headers = new Headers(init?.headers);
     headers.set('User-Agent', `drone-agent/${CLIENT_VERSION}`);
