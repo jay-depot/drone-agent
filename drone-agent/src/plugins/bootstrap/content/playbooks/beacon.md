@@ -10,6 +10,7 @@ alone; a coordinator is optional.
 
 - A built workspace (`pnpm install && pnpm -r run build` from the repo root).
 - A host that stays up, or a terminal where you can leave the beacon running.
+- A C/C++ toolchain on Linux. See the `native-dependencies` reference item.
 - Optional: the address of a coordinator, if you want swarm-wide resources.
 
 ## Steps
@@ -54,3 +55,4 @@ npm link && cd ..`.
 - **An agent shows no swarm resources.** The beacon is up but the agent has not
   connected, or the swarm plugin is off. Confirm `/plugins` shows `swarm`
   enabled, and give the agent the correct beacon URL.
+- **The native build fails.** The package needs Python and a C/C++ compiler. Install your distribution's build tools. See the `native-dependencies` reference item.

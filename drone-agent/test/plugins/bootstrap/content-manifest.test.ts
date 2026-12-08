@@ -23,14 +23,14 @@ type ManifestItem = {
 };
 
 describe('bootstrap content manifest', () => {
-  it('parses and holds 17 well-formed items', async () => {
+  it('parses and holds 18 well-formed items', async () => {
     const raw = await readFile(
       path.join(CONTENT_DIR, 'manifest.json'),
       'utf-8'
     );
     const parsed = JSON.parse(raw) as { items?: ManifestItem[] };
     expect(Array.isArray(parsed.items)).toBe(true);
-    expect(parsed.items).toHaveLength(17);
+    expect(parsed.items).toHaveLength(18);
     for (const item of parsed.items ?? []) {
       expect(typeof item.id).toBe('string');
       expect(item.id.length).toBeGreaterThan(0);

@@ -57,6 +57,13 @@
       "file": "knowledge/troubleshooting.md"
     },
     {
+      "id": "native-dependencies",
+      "kind": "reference",
+      "title": "Native dependencies",
+      "description": "Build tools, WebAssembly packages, and the embedding backend. What each package needs, and what happens when it is absent.",
+      "file": "knowledge/native-dependencies.md"
+    },
+    {
       "id": "standalone-agent",
       "kind": "playbook",
       "title": "Set up a standalone agent",

@@ -78,5 +78,10 @@ These are current bugs with workarounds. Each one has a symptom and a fix.
      tries port 3458, and the coordinator is not there.
    - Workaround: pass `--coordinator-port 3456` on the beacon, or start the
      coordinator on 3458.
+4. **The beacon stops on a musl system.**
+   - Symptom: the beacon cannot start the embedding backend on Alpine or another
+     musl system, and the startup log shows an ONNX or glibc error.
+   - Workaround: set `embedding.enabled` to `false`, or switch the embedding
+     backend to `ollama`.
 
 _This list is dated. Delete it when the fixes land._

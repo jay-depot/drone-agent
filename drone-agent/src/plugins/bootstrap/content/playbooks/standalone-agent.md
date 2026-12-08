@@ -8,8 +8,9 @@ network between processes.
 
 ## What you need
 
-- Node.js version 24 or higher.
+- Node.js 22 or higher.
 - pnpm version 11 or higher.
+- A C/C++ toolchain on Linux. See the `native-dependencies` reference item.
 - One LLM: a local Ollama server, or an API key for OpenAI, Anthropic, or
   OpenRouter.
 
@@ -52,3 +53,4 @@ https://github.com/jay-depot/drone-agent.git`, then `cd drone-agent`, then
   Export it in the same shell, or start the agent from a shell that has it.
 - **A tool the agent needs is missing.** The plugin is off. Type `/plugins` to
   see the state, then enable it with `--plugin <id>` or in `enabledPlugins`.
+- **The native build fails.** The package needs Python and a C/C++ compiler. Install your distribution's build tools. See the `native-dependencies` reference item.

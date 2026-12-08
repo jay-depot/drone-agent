@@ -23,13 +23,13 @@ function makeEngine() {
 }
 
 describe('bootstrap plugin', () => {
-  it('lists all 17 content items', async () => {
+  it('lists all 18 content items', async () => {
     const engine = makeEngine();
     await engine.initialize();
     const raw = await engine.executeTool('bootstrap__list', {});
     const parsed = JSON.parse(toToolResultContent(raw));
-    expect(parsed.count).toBe(17);
-    expect(parsed.items).toHaveLength(17);
+    expect(parsed.count).toBe(18);
+    expect(parsed.items).toHaveLength(18);
     expect(parsed.items.map((i: { id: string }) => i.id)).toContain('overview');
   });
 
