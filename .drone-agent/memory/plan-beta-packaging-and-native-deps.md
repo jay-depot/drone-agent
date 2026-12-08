@@ -644,3 +644,59 @@ Write these plans later. They are not part of this plan:
 - The CI release workflow (GitHub Actions with OIDC trusted publishing).
 - A keyword-only search fallback for the beacon.
 - The four deferred packages.
+
+---
+
+## Execution summary (2026-12-08)
+
+**Status: COMPLETE.** Executed on `rc/beta-1` by the `code` persona. The seven
+packages are published at `0.1.0` under the `beta` dist-tag.
+
+### What was done
+
+Phases 1–10 ran as written, with the deviations listed below.
+
+- **Phases 1–4** — LICENSE (root + 7 packages), repository/homepage/bugs/engines/
+  publishConfig on 7, `private` removed from `drone-common` and
+  `drone-swarm-common`, `files` allowlists, gateway `@types/better-sqlite3` to
+  devDependencies, `peerDependencies.react` dropped, `prepack: "pnpm run build"`,
+  three new READMEs, native-dependency sections, root README fix. Native deps:
+  dead `better-sqlite3` removed from the agent; swarm-common's moved to
+  devDependencies; `node-pty` optional + lazily imported; the embedding module
+  moved to `drone-beacon`; `initEmbedding` returns `null` on backend failure;
+  `embedding.enabled` added.
+- **Phase 5** — versions reset to `0.1.0`, changesets installed and configured,
+  CHANGELOGs written. Commit `486a6bc0`.
+- **Phase 6** — tarballs verified (no `src/`, `test/`, or `tsbuildinfo`; `LICENSE`
+  present; `workspace:*` rewritten to `0.1.0`). Lint, build, and the full suite passed.
+- **Phase 7** — published. Commit `6948beb6`, insights `452d96c7`.
+- **Phases 8–10** — provenance deferred (see below), roadmap updated, old plan
+  retired, `embedding-providers.md` path table fixed, bootstrap docs added.
+  Commit `bc45528e`.
+
+### Deviations from the plan (each deliberate)
+
+1. **P2 / Step 32 — account name.** The plan said `npm whoami` must print
+   `jay-depot`. The host account is `unleet`, which the user confirmed as correct.
+2. **Step 33 — publish executed by the human.** `pnpm publish` failed with
+   `ERR_PNPM_OTP_NON_INTERACTIVE`; a drone shell has no TTY for the 2FA prompt.
+   The user ran the exact command in their own terminal.
+3. **Staged publishing.** npm's mandatory staged-publishing gate turned the
+   publish into a 2FA review; the user approved it. Both `beta` and `latest`
+   then pointed at `0.1.0`.
+4. **Step 36 — provenance deferred, not added.** `publishConfig.provenance: true`
+   makes a manual publish fail with "Automatic provenance generation not supported
+   for provider: null". It belongs with the CI release workflow.
+5. **Step 35 — `--help` gap fixed for the next release.** `drone-agent` had no
+   `--help`/`-h` handler. Commit `7a6b3fb5` adds it (plus the CodeQL polynomial
+   regex fix in `drone-core/src/macro-parser.ts`). No republish in this plan, per
+   Step 36; the fix ships in `0.1.1`.
+6. **Step 40 — a third hard-coded count.** `drone-agent/test/bootstrap.test.ts`
+   also held the content-item count (`17`). Fixed in `bc45528e`.
+
+### Validation
+
+All 13 criteria pass. Criterion 9 is satisfied as written on the **working tree**
+(`node bin/drone-agent --help` prints usage, exit 0); the published `0.1.0`
+tarball predates the `--help` fix, so criterion 9 holds against the registry
+only from `0.1.1`.
