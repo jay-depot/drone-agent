@@ -26,6 +26,8 @@ export type McpAuthRecord = {
   scope?: string;
   /** In-flight flow values. Absent when no flow is in progress. */
   pending?: McpPendingAuth;
+  /** Cached RFC 9728 / RFC 8414 discovery result, to skip re-discovery. */
+  discoveryState?: unknown;
 };
 
 type McpAuthFile = {
