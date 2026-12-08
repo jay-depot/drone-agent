@@ -1,17 +1,33 @@
 {
   "name": "drone-common",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "Shared dependency-free code that runs in a browser and in node.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jay-depot/drone-agent.git",
+    "directory": "drone-common"
+  },
+  "homepage": "https://github.com/jay-depot/drone-agent#readme",
+  "bugs": {
+    "url": "https://github.com/jay-depot/drone-agent/issues"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [
     "dist"
   ],
-  "private": true,
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "MIT",
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc -b --pretty false",
-    "clean": "rm -rf dist tsconfig.tsbuildinfo"
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "prepack": "pnpm run build"
   }
 }

@@ -1,7 +1,19 @@
 {
   "name": "drone-gateway",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "Chat API integration layer for the drone swarm",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jay-depot/drone-agent.git",
+    "directory": "drone-gateway"
+  },
+  "homepage": "https://github.com/jay-depot/drone-agent#readme",
+  "bugs": {
+    "url": "https://github.com/jay-depot/drone-agent/issues"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -14,7 +26,8 @@
     "typecheck": "tsc -b --pretty false",
     "clean": "rm -rf dist tsconfig.tsbuildinfo",
     "start": "node ./bin/drone-gateway",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prepack": "pnpm run build"
   },
   "keywords": [],
   "author": "",
@@ -25,10 +38,17 @@
     "matrix-js-sdk": "^38.2.0",
     "fastify": "^5.12.6",
     "pino": "^9.6.0",
-    "better-sqlite3": "^11.8.1",
-    "@types/better-sqlite3": "^7.6.13"
+    "better-sqlite3": "^11.8.1"
   },
   "devDependencies": {
-    "@types/node": "^24.0.10"
+    "@types/node": "^24.0.10",
+    "@types/better-sqlite3": "^7.6.13"
+  },
+  "files": [
+    "dist",
+    "bin"
+  ],
+  "publishConfig": {
+    "access": "public"
   }
 }

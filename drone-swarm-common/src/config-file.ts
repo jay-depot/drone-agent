@@ -32,6 +32,8 @@ export type EmbeddingBackendId = 'onnx' | 'ollama';
  * drone-core registry, never a backend-specific tag.
  */
 export interface EmbeddingConfig {
+  /** Set to false to skip embedding setup. Search is then disabled. */
+  enabled?: boolean;
   backend: EmbeddingBackendId;
   model: string;
   ollama?: { host?: string };
@@ -258,8 +260,12 @@ function validateEmbedding(embedding: unknown, errors: string[]): void {
   if (typeof embedding.model !== 'string' || !embedding.model.trim()) {
     errors.push('"embedding.model" must be a non-empty string');
   }
+  if (embedding.enabled !== undefined && typeof embedding.enabled !== 'boolean') {
+    errors.push('"embedding.enabled" must be a boolean');
+  }
   for (const key of Object.keys(embedding)) {
     if (
+      key !== 'enabled' &&
       key !== 'backend' &&
       key !== 'model' &&
       key !== 'ollama' &&

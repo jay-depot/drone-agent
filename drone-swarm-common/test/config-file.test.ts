@@ -248,6 +248,26 @@ describe('validateConfigFile', () => {
     ).toEqual(['unknown key "embedding.extra"']);
   });
 
+  it('accepts the embedding.enabled opt-out flag', () => {
+    expect(
+      validateConfigFile({
+        embedding: {
+          enabled: false,
+          backend: 'onnx',
+          model: 'nomic-embed-text-v1.5',
+        },
+      })
+    ).toEqual([]);
+  });
+
+  it('rejects a non-boolean embedding.enabled', () => {
+    expect(
+      validateConfigFile({
+        embedding: { enabled: 'no', backend: 'onnx', model: 'x' },
+      })
+    ).toEqual(['"embedding.enabled" must be a boolean']);
+  });
+
   it('accepts a valid wikiIndex block', () => {
     expect(
       validateConfigFile({

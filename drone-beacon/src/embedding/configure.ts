@@ -4,7 +4,7 @@ import type {
 } from 'drone-core';
 import { getEmbeddingModel, listEmbeddingModelIds } from 'drone-core';
 
-import type { EmbeddingConfig } from '../config-file.js';
+import type { EmbeddingConfig } from 'drone-swarm-common';
 import { createOnnxBackend } from './backend-onnx.js';
 import { createOllamaBackend } from './backend-ollama.js';
 import { indexFingerprint, type EmbeddingIdentity } from './fingerprint.js';

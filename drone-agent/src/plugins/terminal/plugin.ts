@@ -184,7 +184,7 @@ export const terminalPlugin: DronePlugin = {
           const cols = safeParseInt(input.cols, DEFAULT_TERMINAL_COLS);
           const rows = safeParseInt(input.rows, DEFAULT_TERMINAL_ROWS);
 
-          const sessionId = manager.create(command, cwd, cols, rows);
+          const sessionId = await manager.create(command, cwd, cols, rows);
 
           return JSON.stringify({
             sessionId,

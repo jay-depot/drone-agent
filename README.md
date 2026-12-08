@@ -31,6 +31,18 @@ The `drone` agent platform aims to be "the Arch of AI agents": minimalist out of
 - `drone-swarm-project`: A kanban board swarm extension — cards move between columns, a per-project automation starts a paced agent session, and agents get injected card tools.
 - `drone-extension-ui-types`: A types-only package defining the coordinator UI extension-bundle contract (`PluginClientExport`, `UIRegion`, `UIExtensionApi`, `PluginClientRoute`).
 
+## Packages
+
+Each publishable package has its own README:
+
+- [`drone-core`](./drone-core/README.md)
+- [`drone-common`](./drone-common/README.md)
+- [`drone-swarm-common`](./drone-swarm-common/README.md)
+- [`drone-agent`](./drone-agent/README.md)
+- [`drone-beacon`](./drone-beacon/README.md)
+- [`drone-coordinator`](./drone-coordinator/README.md)
+- [`drone-gateway`](./drone-gateway/README.md)
+
 ## Current State
 
 The `drone-agent`, `drone-beacon`, and `drone-coordinator` are all implemented and functional, as are `drone-core`, `drone-swarm-common`, `drone-swarm`, and `drone-coordinator-ui`. The swarm mode is operational with agents connecting to beacons, and beacons coordinating through the coordinator. Cross-beacon messaging, shared session storage, swarm-wide insights and principles, and a swarm knowledge base (LLM Wiki) are all implemented. The gateway layer (`drone-gateway`) is in testing, with Matrix adapter support.
@@ -39,7 +51,7 @@ The `drone-agent`, `drone-beacon`, and `drone-coordinator` are all implemented a
 
 Currently, installation is a little annoying, by design. The drone-agent tools are absolutely ready for use by anyone interested in helping develop it, but it's not quite there for public consumption yet. If you're interested in using it, you will need the following:
 
-- node.js version 24.x or higher
+- Node.js 22 or higher
 - tailscale or a similar service is recommended
 - pnpm 11+
 

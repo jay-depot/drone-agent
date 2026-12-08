@@ -257,3 +257,15 @@ Upon connection, agents should send a registration message:
 - **pino** - Logging
 - **drone-core** - Shared core types
 - **drone-swarm-common** - Shared TLS and wiki storage utilities
+
+## Native dependencies
+
+The beacon uses `better-sqlite3` and `sqlite-vec`. On some platforms these fall back to a source build, which needs a C/C++ toolchain. Linux users are highly recommended to have the C/C++ build tools for their distribution installed.
+
+The tree-sitter grammars and `web-tree-sitter` load as WebAssembly and need no compiler.
+
+The embedding backend (`onnx` or `ollama`) powers semantic search. The ONNX backend needs a glibc system and about 700 MB of disk space. If the backend fails to start, the beacon still starts and search is disabled. Set `embedding.enabled` to `false` to skip the setup entirely.
+
+## License
+
+MIT

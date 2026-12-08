@@ -245,3 +245,11 @@ pnpm test
 - [ADR 256](../docs/adr/256-gateway-swarm-extension.md) — gateway as a swarm
   extension.
 - [ADR 258](../docs/adr/258-pre-approval-tokens.md) — pre-approval tokens.
+
+## Native dependencies
+
+The gateway uses `better-sqlite3`. On some platforms it falls back to a source build, which needs a C/C++ toolchain. Linux users are highly recommended to have the C/C++ build tools for their distribution installed.
+
+## License
+
+MIT

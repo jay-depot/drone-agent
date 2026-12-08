@@ -1289,6 +1289,25 @@ describe('Search Routes', () => {
     expect(body.results[0].file).toBe('/proj/src/keep.ts');
     expect(body.results[1].file).toBe('/proj/src/other.ts');
   });
+
+  it('503s when the beacon booted with no embedding provider', async () => {
+    await app.inject({
+      method: 'POST',
+      url: '/agents',
+      payload: { id: 'agent-4', personaId: null },
+    });
+    db.registerSearchPath('agent-4', '/proj');
+    // Mirrors beacon boot with `embedding.enabled: false` (or a backend that
+    // failed to start): the indexer exists but carries no provider.
+    setSearchIndexer(new SearchIndexer());
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/agents/agent-4/search?q=test',
+    });
+    expect(res.statusCode).toBe(503);
+    expect(JSON.parse(res.body).error).toBe('No embedding provider available');
+  });
 });
 
 // ── Wiki reindex route ──────────────────────────────────────────────

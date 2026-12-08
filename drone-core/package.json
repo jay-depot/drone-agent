@@ -1,7 +1,19 @@
 {
   "name": "drone-core",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "Shared contracts for drone packages",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jay-depot/drone-agent.git",
+    "directory": "drone-core"
+  },
+  "homepage": "https://github.com/jay-depot/drone-agent#readme",
+  "bugs": {
+    "url": "https://github.com/jay-depot/drone-agent/issues"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -18,11 +30,16 @@
   "files": [
     "dist"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "license": "MIT",
   "scripts": {
     "build": "tsc -b",
     "typecheck": "tsc -b --pretty false",
     "clean": "rm -rf dist tsconfig.tsbuildinfo",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prepack": "pnpm run build"
   },
   "dependencies": {
     "@sinclair/typebox": "^0.34.49"

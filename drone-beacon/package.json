@@ -1,7 +1,19 @@
 {
   "name": "drone-beacon",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "Local hub for drone swarm",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jay-depot/drone-agent.git",
+    "directory": "drone-beacon"
+  },
+  "homepage": "https://github.com/jay-depot/drone-agent#readme",
+  "bugs": {
+    "url": "https://github.com/jay-depot/drone-agent/issues"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -13,7 +25,8 @@
     "typecheck": "tsc -b --pretty false",
     "clean": "rm -rf dist tsconfig.tsbuildinfo",
     "start": "node ./bin/drone-beacon",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prepack": "pnpm run build"
   },
   "keywords": [],
   "author": "",
@@ -43,5 +56,15 @@
     "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^24.0.10",
     "@types/ws": "^8.18.1"
+  },
+  "files": [
+    "dist",
+    "bin"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "optionalDependencies": {
+    "@huggingface/transformers": "^4.3.1"
   }
 }

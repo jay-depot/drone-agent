@@ -1,7 +1,6 @@
 import fastify from 'fastify';
 import '@fastify/websocket';
 import {
-  defaultEmbeddingConfig,
   defaultRankingConfig,
   defaultWikiIndexConfig,
   loadConfigFile,
@@ -14,6 +13,7 @@ import {
   type WikiIndexConfig,
 } from 'drone-swarm-common';
 import { initEmbedding, resolveEmbeddingSpec } from './embedding-init.js';
+import { defaultEmbeddingConfig } from './embedding/configure.js';
 import { SearchIndexer } from './search-indexer.js';
 import { WikiIndexer } from './wiki-indexer.js';
 import {
@@ -313,21 +313,22 @@ async function main() {
   // Initialize database at the model's vector width.
   initDatabase(config.dbPath, embeddingSpec.dimensions);
 
-  // Build the embedding provider. Any failure is fatal: there is no fallback.
-  let embedding;
-  try {
-    embedding = await initEmbedding(
-      embeddingConfig,
-      path.join(config.configDir, 'embedding-models')
+  // Build the embedding provider. A backend failure disables search but does
+  // not stop the beacon.
+  const embedding =
+    embeddingConfig.enabled !== false
+      ? await initEmbedding(
+          embeddingConfig,
+          path.join(config.configDir, 'embedding-models')
+        )
+      : null;
+  if (embedding) {
+    logger.info(`Embedding provider ready: ${embedding.fingerprint}`);
+  } else {
+    logger.warn(
+      'Embedding provider disabled; search endpoints will return 503'
     );
-  } catch (err) {
-    console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
-    console.error(
-      'Fix the "embedding" block in the beacon config file, or set OLLAMA_HOST for the ollama backend.'
-    );
-    process.exit(1);
   }
-  logger.info(`Embedding provider ready: ${embedding.fingerprint}`);
 
   const repairedPersonas = backfillPersonaMetadata();
   if (repairedPersonas > 0) {
@@ -345,9 +346,9 @@ async function main() {
   }
   // Initialize search indexer
   const searchIndexer = new SearchIndexer(
-    embedding.provider,
+    embedding?.provider,
     5 * 60 * 1000,
-    embedding.fingerprint
+    embedding?.fingerprint ?? ''
   );
   setSearchIndexer(searchIndexer);
   searchIndexer.startPeriodicSweep();
@@ -358,9 +359,9 @@ async function main() {
   // Initialize wiki indexer over the merged (beacon + coordinator) corpus
   const wiki = config.wikiIndex ?? defaultWikiIndexConfig();
   const wikiIndexer = new WikiIndexer(
-    embedding.provider,
+    embedding?.provider,
     wiki.sweepIntervalMs,
-    embedding.fingerprint,
+    embedding?.fingerprint ?? '',
     wiki.pacingMs
   );
   setWikiIndexer(wikiIndexer);

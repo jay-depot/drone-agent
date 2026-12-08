@@ -304,3 +304,11 @@ The swarm mode includes:
 In that model, local and user config remain the base, with optional beacon/swarm overlays for collaboration use cases such as team-wide troubleshooting personas.
 
 To use swarm mode, enable the `swarm` plugin in your configuration and ensure a `drone-beacon` instance is running.
+
+## Native dependencies
+
+The terminal plugin uses `node-pty`. On Linux, `node-pty` ships no prebuilt binary, so the install falls back to `node-gyp`, which needs Python and a C/C++ compiler. Linux users are highly recommended to have the C/C++ build tools for their distribution installed. The `node-pty` module loads lazily: the terminal plugin is optional, and the rest of `drone-agent` works without it. If the module is missing, the terminal plugin reports a clear error and the agent keeps running.
+
+## License
+
+MIT
