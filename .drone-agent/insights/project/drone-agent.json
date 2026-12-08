@@ -1680,5 +1680,9 @@
   {
     "timestamp": "2026-12-06T06:27:49.583Z",
     "insight": "drone-coordinator-ui dev gap: `vite.config.ts` proxied only `/api` and `/ws` to the coordinator, but `settings.tsx` fetches the root-relative `/health`. In `pnpm dev` that request hit the SPA fallback and returned text/html, so `res.json()` threw. Added `/health` to the proxy. General rule: when a UI page fetches any non-`/api` root-relative backend path, the Vite dev proxy must forward it too, or dev silently diverges from prod. Prod worked because `/health` is registered at the root and the SPA fallback explicitly 404s `/health`."
+  },
+  {
+    "timestamp": "2026-12-08T16:20:07.572Z",
+    "insight": "A grill question can expose an architectural hazard that no code reading surfaces: in the MCP OAuth plan, the user's question \"how does this work over SSH?\" revealed that the loopback-redirect assumption breaks on every headless/remote host, which forced paste-back to become a first-class path and pushed the callback address into an env var (DRONE_OAUTH_CALLBACK_URI_BASE). Later, recon surfaced a second hazard — a shared lock key would deadlock the header-provider refresh against the reconcile that makes requests. Worth asking \"what environment is this running in?\" and \"what calls what, under which lock?\" explicitly in any plan that mixes an interactive flow with a request path."
   }
 ]
