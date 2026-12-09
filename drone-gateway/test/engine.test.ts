@@ -903,6 +903,193 @@ describe('GatewayEngine', () => {
     });
   });
 
+  describe('dispatch error containment', () => {
+    function containmentConfig(
+      surfaceConfig?: Record<string, unknown>
+    ): GatewayConfig {
+      return makeMinimalConfig({
+        serviceAdapters: [
+          makeAdapter({
+            id: 'matrix-1',
+            conversations: new Map([
+              [
+                'dm:@me:server',
+                conv([
+                  makeConvSpec('persona-assignment', {
+                    personaId: 'me',
+                    ...(surfaceConfig ? { config: surfaceConfig } : {}),
+                  }),
+                ]),
+              ],
+            ]),
+          }),
+        ],
+      });
+    }
+
+    type MatrixAdapterMock = {
+      onMessage: ReturnType<typeof vi.fn>;
+      sendMessage: ReturnType<typeof vi.fn>;
+    };
+
+    /**
+     * A two-surface conversation. A lone `persona-assignment` surface is
+     * batch-eligible (it defines `handleBatch`), so it routes through the
+     * debounced batcher; adding a second surface forces the immediate
+     * per-message dispatch path these tests exercise.
+     */
+    function immediateConfig(): GatewayConfig {
+      return makeMinimalConfig({
+        serviceAdapters: [
+          makeAdapter({
+            id: 'matrix-1',
+            conversations: new Map([
+              [
+                'dm:@me:server',
+                conv([
+                  makeConvSpec('swarm-console'),
+                  makeConvSpec('persona-assignment', { personaId: 'me' }),
+                ]),
+              ],
+            ]),
+          }),
+        ],
+      });
+    }
+
+    async function startContainmentEngine(
+      config: GatewayConfig,
+      backend: SpawnBackend
+    ): Promise<{
+      engine: InstanceType<typeof GatewayEngine>;
+      adapter: MatrixAdapterMock;
+      handler: (m: {
+        adapterId: string;
+        conversationId: string;
+        text: string;
+      }) => void;
+    }> {
+      const engine = makeEngine(config, backend);
+      await engine.start();
+      const matrix = (await import('../src/adapters/matrix.js'))
+        .MatrixServiceAdapter as unknown as ReturnType<typeof vi.fn>;
+      const adapter = matrix.mock.results.at(-1)?.value as MatrixAdapterMock;
+      const handler = adapter.onMessage.mock.calls[0][0] as (m: {
+        adapterId: string;
+        conversationId: string;
+        text: string;
+      }) => void;
+      return { engine, adapter, handler };
+    }
+
+    it('contains a rejected send, logs it, and keeps dispatching later messages', async () => {
+      const errorSpy = vi
+        .spyOn(logger, 'error')
+        .mockImplementation(() => logger);
+      try {
+        const backend = makeRespondingSpawnBackend('local');
+        const { engine, adapter, handler } = await startContainmentEngine(
+          immediateConfig(),
+          backend
+        );
+        adapter.sendMessage.mockRejectedValueOnce(new Error('send failed'));
+
+        handler({
+          adapterId: 'matrix-1',
+          conversationId: 'dm:@me:server',
+          text: 'one',
+        });
+        handler({
+          adapterId: 'matrix-1',
+          conversationId: 'dm:@me:server',
+          text: 'two',
+        });
+
+        await vi.waitFor(() =>
+          expect(adapter.sendMessage).toHaveBeenCalledTimes(2)
+        );
+        const contained = errorSpy.mock.calls.find(call =>
+          String(call[1]).includes('Dispatch failed; contained')
+        );
+        expect(contained).toBeDefined();
+        expect(contained?.[0]).toMatchObject({
+          adapterId: 'matrix-1',
+          conversationId: 'dm:@me:server',
+        });
+
+        await engine.stop();
+      } finally {
+        errorSpy.mockRestore();
+      }
+    });
+
+    it('keeps the conversation tail usable after a rejected send', async () => {
+      const backend = makeRespondingSpawnBackend('local');
+      const { engine, adapter, handler } = await startContainmentEngine(
+        immediateConfig(),
+        backend
+      );
+      adapter.sendMessage.mockRejectedValueOnce(new Error('send failed'));
+
+      handler({
+        adapterId: 'matrix-1',
+        conversationId: 'dm:@me:server',
+        text: 'one',
+      });
+      handler({
+        adapterId: 'matrix-1',
+        conversationId: 'dm:@me:server',
+        text: 'two',
+      });
+
+      await vi.waitFor(() =>
+        expect(backend.sendMessage).toHaveBeenCalledTimes(2)
+      );
+      expect(adapter.sendMessage).toHaveBeenCalledTimes(2);
+
+      await engine.stop();
+    });
+
+    it('does not poison the batcher when a batch flush send fails', async () => {
+      const backend = makeRespondingSpawnBackend('local');
+      const { engine, adapter, handler } = await startContainmentEngine(
+        containmentConfig({ batch: { debounceMs: 20 } }),
+        backend
+      );
+      adapter.sendMessage.mockRejectedValueOnce(new Error('send failed'));
+
+      handler({
+        adapterId: 'matrix-1',
+        conversationId: 'dm:@me:server',
+        text: 'a',
+      });
+      handler({
+        adapterId: 'matrix-1',
+        conversationId: 'dm:@me:server',
+        text: 'b',
+      });
+      await vi.waitFor(() =>
+        expect(adapter.sendMessage).toHaveBeenCalledTimes(1)
+      );
+
+      handler({
+        adapterId: 'matrix-1',
+        conversationId: 'dm:@me:server',
+        text: 'c',
+      });
+      handler({
+        adapterId: 'matrix-1',
+        conversationId: 'dm:@me:server',
+        text: 'd',
+      });
+      await vi.waitFor(() =>
+        expect(adapter.sendMessage).toHaveBeenCalledTimes(2)
+      );
+
+      await engine.stop();
+    });
+  });
+
   describe('shutdown disposal', () => {
     it('disposes instantiated surfaces on stop (terminating live agents)', async () => {
       const backend = makeRespondingSpawnBackend('local');

@@ -262,6 +262,26 @@ export class GatewayEngine {
     }
   }
 
+  /**
+   * Run one dispatch step and contain any failure. A rejected send, or a
+   * throwing surface, must not become an unhandled rejection. Log the failure
+   * and let the conversation continue.
+   */
+  private async runDispatch(
+    adapterId: string,
+    conversationId: string,
+    fn: () => Promise<void>
+  ): Promise<void> {
+    try {
+      await fn();
+    } catch (err) {
+      logger.error(
+        { adapterId, conversationId, err },
+        'Dispatch failed; contained (conversation continues)'
+      );
+    }
+  }
+
   private async handleMessage(msg: AdapterMessage): Promise<void> {
     logger.debug(
       { adapterId: msg.adapterId, conversationId: msg.conversationId },
@@ -301,25 +321,27 @@ export class GatewayEngine {
     const queue = exactApplies ? exact : wildcard;
     if (!queue) return;
 
-    await runOnTail(queue, async () => {
-      for (const surface of candidates) {
-        const result = await surface.handleMessage(msg);
-        if (result.handled) {
-          if (result.response) {
-            const adapter = this.adapters.get(msg.adapterId);
-            if (adapter) {
-              await adapter.sendMessage(msg.conversationId, result.response);
+    await this.runDispatch(msg.adapterId, msg.conversationId, () =>
+      runOnTail(queue, async () => {
+        for (const surface of candidates) {
+          const result = await surface.handleMessage(msg);
+          if (result.handled) {
+            if (result.response) {
+              const adapter = this.adapters.get(msg.adapterId);
+              if (adapter) {
+                await adapter.sendMessage(msg.conversationId, result.response);
+              }
             }
+            return;
           }
-          return;
         }
-      }
 
-      logger.debug(
-        { adapterId: msg.adapterId, conversationId: msg.conversationId },
-        'Message unhandled by any control surface'
-      );
-    });
+        logger.debug(
+          { adapterId: msg.adapterId, conversationId: msg.conversationId },
+          'Message unhandled by any control surface'
+        );
+      })
+    );
   }
 
   /**
@@ -333,24 +355,26 @@ export class GatewayEngine {
     conv: InstantiatedConversation,
     batch: AdapterMessage[]
   ): Promise<void> {
-    await runOnTail(conv, async () => {
-      const surface = conv.surfaces[0];
-      if (!surface?.handleBatch) return;
-      const result = await surface.handleBatch(batch);
-      if (result.handled) {
-        if (result.response) {
-          const adapter = this.adapters.get(adapterId);
-          if (adapter) {
-            await adapter.sendMessage(conversationId, result.response);
+    await this.runDispatch(adapterId, conversationId, () =>
+      runOnTail(conv, async () => {
+        const surface = conv.surfaces[0];
+        if (!surface?.handleBatch) return;
+        const result = await surface.handleBatch(batch);
+        if (result.handled) {
+          if (result.response) {
+            const adapter = this.adapters.get(adapterId);
+            if (adapter) {
+              await adapter.sendMessage(conversationId, result.response);
+            }
           }
+          return;
         }
-        return;
-      }
-      logger.debug(
-        { adapterId, conversationId },
-        'Batch unhandled by any control surface'
-      );
-    });
+        logger.debug(
+          { adapterId, conversationId },
+          'Batch unhandled by any control surface'
+        );
+      })
+    );
   }
 
   async stop(): Promise<void> {

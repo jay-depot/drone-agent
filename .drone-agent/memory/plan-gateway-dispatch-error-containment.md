@@ -28,7 +28,7 @@ an error handler:
 - `drone-gateway/src/engine.ts` line 215:
   `void this.dispatchBatch(adapterConfig.id, convId, record, batch);`
 
-The `runOnTail` helper keeps the conversation *tail* healthy. It maps a rejected
+The `runOnTail` helper keeps the conversation _tail_ healthy. It maps a rejected
 result to `undefined` for the tail. But it returns the result to the caller.
 Nobody catches that result. Node treats an unhandled promise rejection as fatal.
 The process exits.
@@ -64,7 +64,7 @@ false for the current tree. Check the tree:
 - The working tree is clean. The last commit that touched `engine.ts` is
   `520a53d2` (2026-11-09).
 
-The earlier attempt was lost. It also made the *opposite* choices to this plan:
+The earlier attempt was lost. It also made the _opposite_ choices to this plan:
 it put the catch at the two `void` call sites, and it added a log-only handler.
 This plan supersedes it.
 
@@ -72,15 +72,15 @@ After execution, correct the wiki page (a maintenance task, not a plan step).
 
 ## 3. Locked decisions
 
-| # | Decision |
-|---|---|
-| **Q1** | The catch lives inside the `runOnTail` dispatch closure, per conversation. It contains any throw in the turn, not only a failing `sendMessage`. |
+| #      | Decision                                                                                                                                                                                                                             |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Q1** | The catch lives inside the `runOnTail` dispatch closure, per conversation. It contains any throw in the turn, not only a failing `sendMessage`.                                                                                      |
 | **Q2** | The global `unhandledRejection` handler logs, cleans up, then calls `process.exit(1)`. Reason: Q1 contains the known classes. Any rejection that still reaches the global handler is a structural defect. We must see it and fix it. |
-| **Q3** | Change `shutdown` to take a code. Add a `shuttingDown` reentrancy guard. Put the cleanup calls in a `try`/`catch`, so a throwing `stop()` still reaches `process.exit`. |
-| **Q4** | Contain only. Log and drop the failed send. Do not retry. A 413 is deterministic. A network blip is the transport layer's task. Delivery reliability is a separate feature. |
-| **Q5** | Six tests. Three in `engine.test.ts`. Three in `index.test.ts`. Use the real engine. Mock the adapter only. |
-| **Q6** | One shared private helper `runDispatch(adapterId, conversationId, fn)`. Log at level `error`. |
-| **Q7** | No `uncaughtException` handler. No new ADR. Commit to branch `rc/beta-1`, not to `main`. |
+| **Q3** | Change `shutdown` to take a code. Add a `shuttingDown` reentrancy guard. Put the cleanup calls in a `try`/`catch`, so a throwing `stop()` still reaches `process.exit`.                                                              |
+| **Q4** | Contain only. Log and drop the failed send. Do not retry. A 413 is deterministic. A network blip is the transport layer's task. Delivery reliability is a separate feature.                                                          |
+| **Q5** | Six tests. Three in `engine.test.ts`. Three in `index.test.ts`. Use the real engine. Mock the adapter only.                                                                                                                          |
+| **Q6** | One shared private helper `runDispatch(adapterId, conversationId, fn)`. Log at level `error`.                                                                                                                                        |
+| **Q7** | No `uncaughtException` handler. No new ADR. Commit to branch `rc/beta-1`, not to `main`.                                                                                                                                             |
 
 ## 4. Work steps
 
@@ -180,45 +180,45 @@ stay as they are. The containment is now inside `handleMessage` and
 **2a.** Find the shutdown block inside `main()`. It looks like this:
 
 ```ts
-  const shutdown = async () => {
-    logger.info('Shutting down...');
-    await controlApi?.stop();
-    // Agents terminate over the LIVE node, so the node stops last (D13).
-    await engine.stop();
-    await nodeHandle?.stop();
-    process.exit(0);
-  };
+const shutdown = async () => {
+  logger.info('Shutting down...');
+  await controlApi?.stop();
+  // Agents terminate over the LIVE node, so the node stops last (D13).
+  await engine.stop();
+  await nodeHandle?.stop();
+  process.exit(0);
+};
 
-  process.on('SIGINT', shutdown);
-  process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
 ```
 
 **2b.** Replace it with this:
 
 ```ts
-  let shuttingDown = false;
+let shuttingDown = false;
 
-  const shutdown = async (code: number) => {
-    if (shuttingDown) return;
-    shuttingDown = true;
-    logger.info('Shutting down...');
-    try {
-      await controlApi?.stop();
-      // Agents terminate over the LIVE node, so the node stops last (D13).
-      await engine.stop();
-      await nodeHandle?.stop();
-    } catch (err) {
-      logger.error({ err }, 'Error during shutdown');
-    }
-    process.exit(code);
-  };
+const shutdown = async (code: number) => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logger.info('Shutting down...');
+  try {
+    await controlApi?.stop();
+    // Agents terminate over the LIVE node, so the node stops last (D13).
+    await engine.stop();
+    await nodeHandle?.stop();
+  } catch (err) {
+    logger.error({ err }, 'Error during shutdown');
+  }
+  process.exit(code);
+};
 
-  process.on('SIGINT', () => void shutdown(0));
-  process.on('SIGTERM', () => void shutdown(0));
-  process.on('unhandledRejection', reason => {
-    logger.error({ err: reason }, 'Unhandled rejection; shutting down');
-    void shutdown(1);
-  });
+process.on('SIGINT', () => void shutdown(0));
+process.on('SIGTERM', () => void shutdown(0));
+process.on('unhandledRejection', reason => {
+  logger.error({ err: reason }, 'Unhandled rejection; shutting down');
+  void shutdown(1);
+});
 ```
 
 **2c.** Do not add `process.on('uncaughtException', ...)`. (Q7.)
@@ -278,7 +278,7 @@ the handler for `'unhandledRejection'`. Assert it exists. Call it with a new
 `Error`. Assert:
 
 - `callOrder` equals `['node.start', 'controlApi.stop', 'engine.stop',
-  'node.stop']`.
+'node.stop']`.
 - `mockExit` was called with `1`.
 
 **Test 5 — the reentrancy guard stops a second shutdown.** Start `main()`.
@@ -379,3 +379,65 @@ All criteria must pass.
   must record the decisions in section 3.
 - The `engine.test.ts` header comment says `sendMessage` "resolves only". After
   Step 3 this is no longer true. Update the comment if it exists.
+
+## 8. Execution summary (2026-12-09)
+
+Executed on branch `rc/beta-1`. All steps 1–7 are DONE.
+
+**Code (matches section 4 exactly).**
+
+- `drone-gateway/src/engine.ts`: added the private `runDispatch(adapterId,
+  conversationId, fn)` helper (JSDoc, `logger.error` on catch) directly above
+  `handleMessage`. Wrapped both dispatch sites in it: the `handleMessage` tail
+  call (`this.runDispatch(msg.adapterId, msg.conversationId, () => runOnTail(...))`)
+  and the `dispatchBatch` tail call. The two `void` call sites (line 166
+  `handleMessage`, line 215 `dispatchBatch`) are unchanged.
+- `drone-gateway/src/index.ts`: `shutdown` now takes a `code`, has a
+  `shuttingDown` reentrancy guard, and wraps the cleanup calls in `try`/`catch`
+  (logging `Error during shutdown`) so a throwing `stop()` still reaches
+  `process.exit(code)`. `SIGINT`/`SIGTERM` call `shutdown(0)`; a new
+  `process.on('unhandledRejection', ...)` logs and calls `shutdown(1)`. No
+  `uncaughtException` handler was added (Q7).
+
+**Tests (six, Q5).**
+
+- `engine.test.ts`: new `describe('dispatch error containment')` with three
+  tests — (1) a rejected send is contained, logged, and does not stop later
+  messages; (2) the conversation tail stays usable after a rejected send; (3) a
+  batch-flush send failure does not poison the batcher. Tests 1 and 2 drive the
+  **immediate** dispatch path (a two-surface conversation, `immediateConfig()`),
+  because a lone `persona-assignment` surface is batch-eligible and would
+  coalesce under the default 500 ms debounce. Test 3 uses a batch-eligible
+  conversation. The real `GatewayEngine` is used; only the adapter is mocked.
+- `index.test.ts`: the existing SIGTERM shutdown test was updated to call the
+  now-fire-and-forget handler and `vi.waitFor` the exit (it previously awaited
+  the handler). Three new tests — (4) the `unhandledRejection` handler cleans up
+  (call order `node.start, controlApi.stop, engine.stop, node.stop`) then exits
+  1; (5) the reentrancy guard drops a second concurrent shutdown; (6) a throwing
+  cleanup still exits 1. Helpers `captureProcessHandlers` and
+  `restoreShutdownMocks` were added, and the `main` suite's `process.argv` now
+  points at an existing config path so `loadConfig`'s real `existsSync` guard
+  does not call `process.exit(1)` (which the mocked exit would otherwise
+  swallow, injecting a spurious early exit).
+
+**Validation (section 6) — all pass.**
+
+1. LSP clean for the whole workspace.
+2. `pnpm --filter drone-gateway test`: 696 passed (45 files). Tests 1 and 4 were
+   proven to FAIL when the matching source change is reverted (both fail as
+   expected).
+3. `pnpm run test`: 5001 passed, 19 skipped.
+5. `pnpm run lint`: zero errors (prettier reformatted the touched files).
+6. `pnpm -r run build`: zero errors.
+7. `npx tsc -p tsconfig.test.json`: zero errors (ADR 299).
+8. `runDispatch` present in `engine.ts` (3 hits); `unhandledRejection` present in
+   `index.ts`; the two `void` sites unchanged.
+9. No dead code, no unused variables, no fluff comments (the only new comment is
+   the `runDispatch` JSDoc plus two test-file explanatory comments).
+
+**Deviations from the plan.** None in the source changes. Two necessary test
+adjustments were required by the plan's own step text and are recorded above:
+the immediate-path config for tests 1–2, and the existing-config-path argv fix
+for the `main` suite. The plan's follow-up about an `engine.test.ts` header
+comment mentioning `sendMessage` "resolves only" does not apply — no such
+comment exists in the tree.
