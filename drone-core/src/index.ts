@@ -192,7 +192,9 @@ export type { DroneLspPlatformKey, DroneLspPlatformSpec } from './lsp-types.js';
 export {
   commandExistsOnPath,
   resolveDroneExecutable,
+  defaultStandardDirs,
   type ResolveDroneExecutableOptions,
+  type DefaultStandardDirsOptions,
 } from './utils.js';
 
 // ── MCP types ───────────────────────────────────────────────────────

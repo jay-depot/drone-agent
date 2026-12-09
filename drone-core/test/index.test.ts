@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { mkdtemp, writeFile, rm, chmod } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   applyAgentConfigLayer,
   deepMerge,
@@ -12,6 +15,7 @@ import {
   type DroneImageContent,
   type PartialDroneAgentConfig,
   commandExistsOnPath,
+  defaultStandardDirs,
   resolveDroneExecutable,
 } from '../src/index.js';
 
@@ -713,5 +717,95 @@ describe('resolveDroneExecutable', () => {
         fallbackArgv1: '/also/definitely/not/real',
       })
     ).rejects.toThrow(/fallback path/);
+  });
+
+  it('resolves a bare name from a standard install directory when PATH misses it', async () => {
+    const tmpDir = await mkdtemp(join(tmpdir(), 'drone-resolve-'));
+    try {
+      const fakeExecutable = join(tmpDir, 'drone-agent-fake');
+      await writeFile(fakeExecutable, '#!/bin/sh\nexit 0\n');
+      await chmod(fakeExecutable, 0o755);
+
+      const result = await resolveDroneExecutable({
+        commandName: 'drone-agent-fake',
+        env: { PATH: '/nonexistent' },
+        standardDirs: [tmpDir],
+      });
+
+      expect(result).toBe(fakeExecutable);
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('names the PATH in effect and the absolute-path config keys in the error', async () => {
+    let message = '';
+    try {
+      await resolveDroneExecutable({
+        commandName: 'no-such-binary-xyz',
+        env: { PATH: '/usr/bin:/bin' },
+        standardDirs: [],
+      });
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    expect(message).toContain('/usr/bin:/bin');
+    expect(message).toContain('agentPath');
+    expect(message).toContain('spawn-agent-path');
+  });
+});
+
+describe('defaultStandardDirs', () => {
+  it('returns the Linux order', () => {
+    const dirs = defaultStandardDirs({
+      platform: 'linux',
+      homedir: '/home/x',
+      execPath: '/opt/node/bin/node',
+      env: {},
+    });
+    expect(dirs).toEqual([
+      '/opt/node/bin',
+      '/home/x/.local/bin',
+      '/home/x/.local/share/pnpm/bin',
+      '/usr/local/bin',
+    ]);
+  });
+
+  it('prefers PNPM_HOME over the platform default on Linux', () => {
+    const dirs = defaultStandardDirs({
+      platform: 'linux',
+      homedir: '/home/x',
+      execPath: '/opt/node/bin/node',
+      env: { PNPM_HOME: '/custom/pnpm' },
+    });
+    expect(dirs).toContain('/custom/pnpm/bin');
+    expect(dirs).not.toContain('/home/x/.local/share/pnpm/bin');
+  });
+
+  it('includes the macOS directories', () => {
+    const dirs = defaultStandardDirs({
+      platform: 'darwin',
+      homedir: '/Users/x',
+      execPath: '/opt/node/bin/node',
+      env: {},
+    });
+    expect(dirs).toContain('/Users/x/.local/bin');
+    expect(dirs).toContain('/Users/x/Library/pnpm/bin');
+    expect(dirs).toContain('/usr/local/bin');
+    expect(dirs).toContain('/opt/homebrew/bin');
+  });
+
+  it('includes the Windows npm and pnpm directories', () => {
+    const dirs = defaultStandardDirs({
+      platform: 'win32',
+      homedir: 'C:\\Users\\x',
+      execPath: 'C:\\Program Files\\nodejs\\node.exe',
+      env: {
+        APPDATA: 'C:\\Users\\x\\AppData\\Roaming',
+        LOCALAPPDATA: 'C:\\Users\\x\\AppData\\Local',
+      },
+    });
+    expect(dirs).toContain('C:\\Users\\x\\AppData\\Roaming\\npm');
+    expect(dirs).toContain('C:\\Users\\x\\AppData\\Local\\pnpm\\bin');
   });
 });

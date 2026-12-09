@@ -2,7 +2,8 @@
 
 import { access } from 'node:fs/promises';
 import { constants as fsConstants } from 'node:fs';
-import { sep, join } from 'node:path';
+import { sep, join, win32, posix } from 'node:path';
+import { homedir as osHomedir } from 'node:os';
 
 import type { DroneLogger, DroneToolResult } from './session-types.js';
 
@@ -104,6 +105,31 @@ export function toToolResultContent(result: string | DroneToolResult): string {
   return typeof result === 'string' ? result : result.content;
 }
 
+function executableExtensions(env: NodeJS.ProcessEnv): string[] {
+  return process.platform === 'win32'
+    ? (env.PATHEXT ?? '.EXE;.CMD;.BAT;.COM')
+        .split(';')
+        .map(ext => ext.toLowerCase())
+    : [''];
+}
+
+async function resolveInDirectory(
+  command: string,
+  directory: string,
+  extensions: string[]
+): Promise<string | null> {
+  for (const ext of extensions) {
+    const candidate = join(directory, command + ext);
+    try {
+      await access(candidate, fsConstants.X_OK);
+      return candidate;
+    } catch {
+      // Not in this directory; try the next extension or directory.
+    }
+  }
+  return null;
+}
+
 /**
  * Returns true when `command` resolves to an executable file on PATH.
  * Respects absolute/relative paths and (on Windows) `PATHEXT`. We avoid
@@ -125,33 +151,99 @@ export async function commandExistsOnPath(
     }
   }
 
-  const pathEnv = env.PATH ?? '';
   const pathSep = process.platform === 'win32' ? ';' : ':';
-  const exts =
-    process.platform === 'win32'
-      ? (env.PATHEXT ?? '.EXE;.CMD;.BAT;.COM')
-          .split(';')
-          .map(ext => ext.toLowerCase())
-      : [''];
-  const directories = pathEnv.split(pathSep).filter(Boolean);
+  const extensions = executableExtensions(env);
+  const directories = (env.PATH ?? '').split(pathSep).filter(Boolean);
   for (const directory of directories) {
-    for (const ext of exts) {
-      const candidate = join(directory, command + ext);
-      try {
-        await access(candidate, fsConstants.X_OK);
-        return true;
-      } catch {
-        // continue
-      }
+    if (await resolveInDirectory(command, directory, extensions)) {
+      return true;
     }
   }
   return false;
+}
+
+export interface DefaultStandardDirsOptions {
+  env?: NodeJS.ProcessEnv;
+  platform?: NodeJS.Platform;
+  execPath?: string;
+  homedir?: string;
+}
+
+/**
+ * The standard install directories to probe when a bare command name is not on
+ * PATH. A systemd user unit or a cron job starts with a small PATH. The list is
+ * computed in the current process, so it does not depend on PATH.
+ */
+export function defaultStandardDirs(
+  options: DefaultStandardDirsOptions = {}
+): string[] {
+  const {
+    env = process.env,
+    platform = process.platform,
+    execPath = process.execPath,
+    homedir = osHomedir(),
+  } = options;
+
+  const pathModule = platform === 'win32' ? win32 : posix;
+  const dirs: string[] = [
+    pathModule.dirname(execPath),
+    pathModule.join(homedir, '.local', 'bin'),
+  ];
+
+  const pnpmHome =
+    env.PNPM_HOME && env.PNPM_HOME.trim() !== ''
+      ? env.PNPM_HOME
+      : platform === 'win32'
+        ? pathModule.join(
+            env.LOCALAPPDATA ?? pathModule.join(homedir, 'AppData', 'Local'),
+            'pnpm'
+          )
+        : platform === 'darwin'
+          ? pathModule.join(homedir, 'Library', 'pnpm')
+          : pathModule.join(homedir, '.local', 'share', 'pnpm');
+  dirs.push(pathModule.join(pnpmHome, 'bin'));
+
+  if (platform === 'win32') {
+    dirs.push(
+      pathModule.join(
+        env.APPDATA ?? pathModule.join(homedir, 'AppData', 'Roaming'),
+        'npm'
+      )
+    );
+  } else {
+    dirs.push('/usr/local/bin');
+    if (platform === 'darwin') {
+      dirs.push('/opt/homebrew/bin');
+    }
+  }
+
+  return dirs;
 }
 
 export interface ResolveDroneExecutableOptions {
   commandName?: string;
   env?: NodeJS.ProcessEnv;
   fallbackArgv1?: string;
+  /**
+   * Override the standard install directories probed when PATH lookup fails.
+   * Defaults to defaultStandardDirs({ env }). This is the test seam.
+   */
+  standardDirs?: string[];
+}
+
+function resolutionErrorMessage(
+  commandName: string,
+  fallbackArgv1: string | undefined,
+  env: NodeJS.ProcessEnv
+): string {
+  const pathInEffect = env.PATH && env.PATH.trim() !== '' ? env.PATH : '(empty)';
+  const fallback = fallbackArgv1 ? ` or fallback path "${fallbackArgv1}"` : '';
+  return (
+    `Unable to resolve executable "${commandName}" from PATH (${pathInEffect})` +
+    `${fallback}, or the standard install directories. ` +
+    `If it is installed, set its absolute path (gateway config "agentPath", ` +
+    `beacon "--spawn-agent-path").`
+  );
 }
 
 export async function resolveDroneExecutable(
@@ -161,19 +253,32 @@ export async function resolveDroneExecutable(
     commandName = 'drone-agent',
     env = process.env,
     fallbackArgv1,
+    standardDirs,
   } = options;
 
   if (await commandExistsOnPath(commandName, env)) {
     return commandName;
   }
 
+  const isBareName = !commandName.includes(sep) && !commandName.includes('/');
+  if (isBareName) {
+    const extensions = executableExtensions(env);
+    const dirs = standardDirs ?? defaultStandardDirs({ env });
+    for (const directory of dirs) {
+      const resolved = await resolveInDirectory(
+        commandName,
+        directory,
+        extensions
+      );
+      if (resolved) {
+        return resolved;
+      }
+    }
+  }
+
   if (fallbackArgv1 && (await commandExistsOnPath(fallbackArgv1, env))) {
     return fallbackArgv1;
   }
 
-  throw new Error(
-    fallbackArgv1
-      ? `Unable to resolve executable "${commandName}" from PATH or fallback path "${fallbackArgv1}".`
-      : `Unable to resolve executable "${commandName}" from PATH.`
-  );
+  throw new Error(resolutionErrorMessage(commandName, fallbackArgv1, env));
 }
