@@ -13,7 +13,7 @@ tags:
   - gateway
   - beacon
 created: 2026-12-09T22:02:56.649Z
-updated: 2026-12-09T22:02:56.649Z
+updated: 2026-12-09T22:13:33.557Z
 ---
 
 # Plan — BUG-004: bare-name executable resolution fails under systemd/cron PATHs (G6/G8)
@@ -420,3 +420,65 @@ Run every item in the Validation Criteria section. Report each result.
 Write a short project memory that records the `swarm-tools` half: `deliver()`
 ignores the spawn result and always exits 0. That half is in the external
 `~/drone-workspace/swarm-tools` project, not in this repo.
+
+---
+
+## EXECUTION SUMMARY (2026-12-09, branch rc/beta-1)
+
+**Status: COMPLETE. All 10 steps done. All 11 validation criteria PASS.**
+
+Commits: `6c4de411` (plan memory), `db27e353` (the fix), `05a9f6fa` (lint +
+auto-insight). Plus ADR 307, doc update, and this memory summary.
+
+### What was done
+
+- **Step 1–2.** `drone-core/src/utils.ts`: added private `executableExtensions`
+  and `resolveInDirectory`; refactored `commandExistsOnPath` to use them
+  (public behaviour unchanged); added exported `defaultStandardDirs`; rewrote
+  `resolveDroneExecutable` (PATH → standard dirs for a bare name →
+  `fallbackArgv1` → throw) and added `resolutionErrorMessage`.
+- **Step 3.** Exported `defaultStandardDirs` + `type DefaultStandardDirsOptions`
+  from `drone-core/src/index.ts`.
+- **Step 4.** Built `drone-core`.
+- **Step 5.** Deleted `drone-gateway/src/which.ts` + `test/which.test.ts`
+  (dead). No `which` reference in CONTEXT.md/README beyond the English word.
+- **Step 6.** Added 6 tests to `drone-core/test/index.test.ts` (Linux order,
+  PNPM_HOME wins, macOS, Windows, temp-dir fallback, error message).
+- **Step 7.** Wrote `docs/adr/307-executable-resolution-standard-dirs.md`; index
+  row inserted above the 306 row.
+- **Step 8.** Rewrote `docs/agents/executable-resolution-refactor.md`
+  (Reasoning/API/Status + a "Standard install directories" section).
+- **Step 9.** Monorepo audit: `drone-swarm`, `drone-swarm-project`,
+  `mcp-swarm`, `drone-coordinator` are CLEAN (no local binary spawn/resolve).
+  `drone-swarm-common/src/spawner.ts:166` spawns `spawnerConfig.agentPath`
+  unresolved; its only caller is the beacon, which resolves at
+  `index.ts:409`. CLEAN, recorded as a LATENT HAZARD for a future caller.
+- **Step 10.** Validation: LSP clean; `pnpm run lint` 0; `pnpm -r run build` 0;
+  `pnpm run test` 5008 passed / 19 skipped / 0 failed; `tsc -p
+  tsconfig.test.json` 0. Regression test PROVEN to bite (fails on revert of
+  Steps 1–2, passes on restore).
+
+### Plan gaps (2) — resolved by judgement
+
+1. The plan's literal Windows test could not pass on a Linux host: the plan's
+   `defaultStandardDirs` used host `join`, producing mixed-separator Windows
+   paths. **Fix:** `defaultStandardDirs` now selects the path module by the
+   injected `platform` (`win32` vs `posix`). The plan's directory order and
+   contents are unchanged. This also better fulfils the plan's D3 ("all inputs
+   injectable").
+2. The plan's `rejects.toThrow(predicate)` for test 6 is unsupported by this
+   vitest version (throws `TypeError: ... reading 'constructor'`). **Fix:**
+   explicit `try/catch` + `expect(message).toContain(...)`.
+
+### Report attribution correction
+
+The report named `drone-swarm-common` as the home of `resolveDroneExecutable`
+and `commandExistsOnPath`. They live in `drone-core/src/utils.ts`. The plan
+recorded this; confirmed during execution.
+
+### Follow-up (still not in this repo)
+
+The `swarm-tools` half: `deliver()` ignores the spawn result and always exits 0.
+External project `~/drone-workspace/swarm-tools`. Not written as a separate
+memory here because that project is out of scope; noted in ADR 307 "Out of
+scope" and in the project insights.

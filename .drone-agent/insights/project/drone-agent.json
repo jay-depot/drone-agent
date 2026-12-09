@@ -1804,5 +1804,9 @@
   {
     "timestamp": "2026-12-09T21:34:22.632Z",
     "insight": "file__apply_diff: a single patch containing two `@@` section headers but no line numbers is parsed as ONE content-anchored hunk. The second `@@` line is then read as file content, the old-change zone is not found, and the whole hunk fails with \"old code not found\". When a plan lists two edits far apart in one file (e.g. an import at the top and a block at the bottom), submit each change in its own file__apply_diff call, or give the hunks real `@@ -start,count +start,count @@` headers. Reproduced this session against drone-gateway/src/adapters/matrix.ts (transcript of the failure: \"Hunk 0: The old code (the `-` lines) was not found\")."
+  },
+  {
+    "timestamp": "2026-12-09T22:13:26.140Z",
+    "insight": "BUG-004 status correction: the resolvers `resolveDroneExecutable` and `commandExistsOnPath` live in `drone-core/src/utils.ts`, NOT in `drone-swarm-common` as the original bug report claimed. The report's module attribution was wrong. Confirmed while executing plan-bug-004."
   }
 ]
