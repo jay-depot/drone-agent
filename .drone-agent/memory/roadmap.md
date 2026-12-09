@@ -7,7 +7,7 @@ tags:
   - packaging
   - npm
 created: 2026-06-24T01:49:32.293Z
-updated: 2026-12-08T22:49:24.381Z
+updated: 2026-12-09T18:14:59.284Z
 ---
 
 # Beta Release Blocker Map
@@ -44,177 +44,153 @@ Do not publish these packages in the first beta: `drone-swarm-project`, `mcp-swa
 
 Do not publish `drone-coordinator-ui`. Bundle its build output into the `drone-coordinator` package. See Workstream 2.
 
-## Release settings
+---
 
-- Version of every published package: `0.1.0`
-- npm dist-tag: `beta`
-- Version and changelog tool: changesets
-- First publish: manual, from a developer machine
-- Later publishes: CI, after the first publish is stable
+## Current position (2026-12-09)
 
-## Packages
+The first beta is PUBLISHED. All seven packages are live at `0.1.0` on the `beta` dist-tag (ADR 298). The one open releasable blocker is Workstream 5 items 4, 5, 7, 8, and 10; every other workstream is complete.
 
-Publish these packages in the first beta:
+| Workstream                 | Status                                             |
+| -------------------------- | -------------------------------------------------- |
+| 1 — Packaging and publish  | COMPLETE (2026-12-08) — 0.1.0 published (ADR 298). |
+| 2 — Coordinator UI bundle  | COMPLETE (2026-12-06, `5239086`).                  |
+| 3 — Coordinator UI cleanup | COMPLETE (2026-12-06, `e619f80`).                  |
+| 4 — TUI feedback fixes     | COMPLETE (2026-12-05, `49088f8`, `03cfeef`).       |
+| 5 — Networking edge cases  | PARTIAL — items 1, 2, 3, 9 done; item 6 confirmed as designed; items 4, 5, 7, 8, 10 open. |
+| 6 — Bootstrap overhaul     | COMPLETE (2026-12-06, ADR 294) — 18 items now.     |
+| 7 — In-scope roadmap items | COMPLETE — 3.8 (ADR 302), 5.6 (Workstream 6), 5.8 (ADR 301). |
+| Backlog                    | All items still absent.                            |
 
-| Package            | Note                      |
-| ------------------ | ------------------------- |
-| drone-core         | No internal dependencies. |
-| drone-common       | Remove `private: true`.   |
-| drone-swarm-common | Remove `private: true`.   |
-| drone-agent        |                           |
-| drone-beacon       |                           |
-| drone-coordinator  |                           |
-| drone-gateway      |                           |
+A completed workstream stays in this memory while the beta milestone is open.
 
-Do not publish these packages in the first beta: `drone-swarm-project`, `mcp-swarm`, `drone-swarm`, `drone-extension-ui-types`.
-
-Do not publish `drone-coordinator-ui`. Bundle its build output into the `drone-coordinator` package. See Workstream 2.
+> **Memory drift note (2026-12-09).** Commit `1849c952` (the Workstream 7 execution) overwrote this memory with a stale, pre-audit copy. That copy restored the duplicate "Release settings"/"Packages" block and the duplicate footer line, and dropped the status summary. The 2026-12-08 re-verification (commits `dbd961a4`, `de5bee37`, `f98c8e93`) was correct and is restored here, with the Workstream 7 outcome added. Re-read a memory file after any plan that edits it.
 
 ---
 
-## Workstream 1 — Packaging and publish
+## Workstream 1 — Packaging and publish ✅ COMPLETE (2026-12-08)
 
-Action items:
+> **DONE 2026-12-08.** The seven packages were published at `0.1.0` under the `beta` and `latest` dist-tags. Executed by `plan-beta-packaging-and-native-deps`. `npm view <pkg>@beta version` prints `0.1.0` for all seven; a clean `npm install drone-agent@beta` installs and runs. npm's mandatory staged-publishing gate applied. Commits on `rc/beta-1`: `486a6bc0`, `6948beb6`, `452d96c7`.
+>
+> **Deviations / still open:**
+>
+> - Item 7 (`prepublishOnly`) was implemented as `prepack: "pnpm run build"`, because `tsc -b` alone ships no UI and no bootstrap content.
+> - Item 4 (`bin` in `files`) is a no-op; npm always ships `bin` targets.
+> - `publishConfig.provenance: true` is **deferred**: it makes a manual publish fail with "Automatic provenance generation not supported for provider: null". Add it with the CI release workflow (Trusted Publishing).
+> - Item 13 (CI release workflow) is deferred to a follow-up plan, because npm cannot attach a Trusted Publisher to a package that does not exist yet. **No follow-up plan exists yet.**
+> - `drone-agent` gained `--help`/`-h` and the CodeQL polynomial-regex in `drone-core/src/macro-parser.ts` was cleared (commit `7a6b3fb5`), both for the next release (`0.1.1`).
+>
+> **Recorded as ADR 298** (`docs/adr/298-beta-packaging-and-first-publish.md`). The `--help` work is **ADR 299**; the integration-test readiness fix (commit `5ff24429`) is **ADR 300**.
+>
+> **Native dependencies as implemented:** the dead `better-sqlite3` was removed from `drone-agent`; `drone-swarm-common`'s moved to `devDependencies`; `node-pty` is optional and lazily imported; the embedding module moved from `drone-swarm-common` to `drone-beacon` (its only consumer); `@huggingface/transformers` is an `optionalDependencies` entry of `drone-beacon`. `pnpm-workspace.yaml` `allowBuilds` lets only `better-sqlite3`, `node-pty`, and `onnxruntime-node` run install scripts; the tree-sitter bindings are WASM-only.
 
-1. Add a LICENSE file at the repo root. Every package declares "MIT". No LICENSE file exists.
-2. Add `repository`, `homepage`, and `bugs` fields to every published package.
-3. Add a `files` allowlist to `drone-beacon`, `drone-coordinator`, and `drone-gateway`. These packages have no `files` field. Without it, npm packs `src/`, `test/`, and `*.tsbuildinfo`.
-4. Add `bin` to the `files` array of `drone-agent`. The current value is `["dist"]`. It excludes `bin/`. The command `npx drone-agent` then breaks.
-5. Remove `private: true` from `drone-common` and `drone-swarm-common`.
-6. Add a `publishConfig` block where needed. No package has one today.
-7. Add a `prepublishOnly` script to every published package. The script must run the build. The directory `dist/` is gitignored. Without the script, npm packs an empty package.
-8. Move `@types/better-sqlite3` from `dependencies` to `devDependencies` in `drone-gateway`.
-9. Add a README to every published package. These packages have no README: `drone-core`, `drone-common`, `drone-swarm-common`, `drone-swarm`, `drone-extension-ui-types`, `drone-coordinator-ui`.
-10. Use `pnpm publish` for every publish. Do not use `npm publish`. The npm command does not rewrite the `workspace:` protocol.
-11. Install and configure changesets.
-12. Publish the first beta by hand: `pnpm changeset publish --tag beta`.
-13. Add a GitHub Actions release workflow. Use OIDC trusted publishing. Do this immediately after the first manual publish.
+Action items (all now done):
+
+1. Add a LICENSE file at the repo root and in each of the seven packages. Done (MIT, `Copyright (c) 2026 Jason DePeaux`).
+2. Add `repository`, `homepage`, and `bugs` fields to every published package. Done.
+3. Add a `files` allowlist to `drone-beacon`, `drone-coordinator`, and `drone-gateway`. Done.
+4. Add `bin` to the `files` array of `drone-agent`. Done (a no-op; npm always ships `bin` targets).
+5. Remove `private: true` from `drone-common` and `drone-swarm-common`. Done.
+6. Add a `publishConfig` block where needed. Done (`{ "access": "public" }` on all seven).
+7. Add a `prepublishOnly` script to every published package. Done as `prepack: "pnpm run build"`.
+8. Move `@types/better-sqlite3` from `dependencies` to `devDependencies` in `drone-gateway`. Done.
+9. Add a README to every published package. Done (`drone-core`, `drone-common`, `drone-swarm-common`).
+10. Use `pnpm publish` for every publish. Done (`pnpm -r publish --tag beta`).
+11. Install and configure changesets. Done.
+12. Publish the first beta by hand. Done (2026-12-08).
+13. Add a GitHub Actions release workflow (OIDC trusted publishing). **DEFERRED — no plan yet.**
 
 Check the native dependencies:
 
-- `better-sqlite3`: `drone-agent`, `drone-beacon`, `drone-coordinator`, `drone-swarm-common`, `drone-gateway`
-- `node-pty`: `drone-agent`
+- `better-sqlite3`: `drone-beacon`, `drone-coordinator`, `drone-gateway` (removed from `drone-agent`; `drone-swarm-common` devDependencies)
+- `node-pty`: `drone-agent` (optional, lazy)
 - `sqlite-vec`, 8 tree-sitter grammars, `web-tree-sitter`: `drone-beacon`
-- `@huggingface/transformers`: `drone-swarm-common`
+- `@huggingface/transformers`: `drone-beacon` (optional; moved from `drone-swarm-common`)
 
 ---
 
-## Workstream 2 — Coordinator UI bundle
+## Workstream 2 — Coordinator UI bundle ✅ COMPLETE (2026-12-06)
 
-The `drone-coordinator` package serves the `drone-coordinator-ui` web app. Today the coordinator reads the UI build output from a sibling path. A published coordinator package cannot find it. The UI package stays unpublished.
+The `drone-coordinator` package serves the `drone-coordinator-ui` web app. The UI package stays unpublished; its build output is bundled into the coordinator tarball.
+
+Action items (all done, commit `5239086`):
+
+1. Add a build step that copies `drone-coordinator-ui/dist` into `drone-coordinator/dist/ui`. Done (`scripts/copy-ui.mjs`).
+2. Add a first branch to `resolveUiDistPath()` in `drone-coordinator/src/index.ts` that checks `path.join(__dirname, 'ui')`. Done.
+3. Remove the `drone-coordinator-ui` dependency from `drone-coordinator/package.json`. Done.
+4. Add `dist/ui` to the `files` allowlist of `drone-coordinator`. Done.
+5. Fix the Docker runtime stage. Done.
+
+---
+
+## Workstream 3 — Coordinator UI cleanup (Tier 1) ✅ COMPLETE (2026-12-06)
+
+Done in commit `e619f80` (#173). Tier 2 refactors deferred to the backlog.
 
 Action items:
 
-1. Add a build step that copies `drone-coordinator-ui/dist` into `drone-coordinator/dist/ui`.
-2. Add a first branch to `resolveUiDistPath()` in `drone-coordinator/src/index.ts` (line 326). The branch must check `path.join(__dirname, 'ui')`.
-3. Remove the `drone-coordinator-ui` dependency from `drone-coordinator/package.json`.
-4. Add `dist/ui` to the `files` allowlist of `drone-coordinator`.
-5. Fix the Docker runtime stage. The stage copies a dangling symlink. It has no UI assets.
+1. Fix `settings.tsx` to read the status from the health payload. Done.
+2. Fix the favicon. Done (`/src/assets/favicon.svg`).
+3. Untrack `dist/` in the UI package. Done.
+4. Remove unused dependencies. Done for `lucide-react`, `postcss`, `autoprefixer`. **`shadcn` was NOT removed** — `index.css` does `@import 'shadcn/tailwind.css'`; the original item was wrong to call it unused.
+5. Remove one of the two animation libraries. Done (`tw-animate-css` stays; `tailwindcss-animate` removed).
+6. Delete `components/ui/scroll-area.tsx`. Done.
+7. Delete `components/ui/tabs.tsx`. Done.
+8. Delete or rename `pages/trust.test.tsx`. Done.
 
 ---
 
-## Workstream 3 — Coordinator UI cleanup (Tier 1)
+## Workstream 4 — TUI feedback fixes ✅ COMPLETE (2026-12-05)
 
-Do only these items before the beta. Defer the refactors. See the backlog.
+Done in commits `49088f8` (#167), `03cfeef` (#170), `ef3d79c` (#175, ADR 297).
 
 Action items:
 
-1. Fix `settings.tsx`. The page shows the coordinator status as `"ok"` (line 63). Read the status from the health payload.
-2. Fix the favicon. `index.html` (line 5) links `/vite.svg`. No `public/` directory exists. The request returns 404. Add a favicon or remove the link.
-3. Untrack `dist/` in the UI package.
-4. Remove unused dependencies: `lucide-react`, `postcss`, `autoprefixer`, `shadcn`.
-5. Remove one of the two animation libraries. `index.css` imports `tw-animate-css` (line 2) and `tailwindcss-animate` (line 6).
-6. Delete `components/ui/scroll-area.tsx`. Nothing imports it.
-7. Delete `components/ui/tabs.tsx`. Nothing imports it.
-8. Delete or rename `pages/trust.test.tsx`. The file tests no page named "trust".
+1. Fix the event seam: emit a per-call `toolResult` event with a `callId`, and add `callId` to `toolProgress`. Done.
+2. Commit each finished tool call to the static zone at once. Done; the handler lives in `drone-agent/src/tui/hooks/useConversationEventBridge.tsx`.
+3. Fix the subagent in-progress feedback (route by call id, do not drop progress). Done; `SubagentDispatchBlock.tsx` shows up to 5 action rows.
+4. Change the `file__read` result block. Done (`FileReadBlock.tsx`, `MAX_PREVIEW_LINES = 21`, `ELIDE_HEAD = 10`, `ELIDE_TAIL = 10`).
+5. Change the `file__apply_diff` result block. Done (`FileApplyDiffBlock.tsx` renders a line-numbered red/green diff).
 
 ---
 
-## Workstream 4 — TUI feedback fixes
+## Workstream 5 — Networking edge cases (PARTIAL)
 
-Action items:
+Action items, in order of likelihood. **Items 1, 2, and 3 are DONE** (2026-12-08, ADR 302, plan `plan-ws7-https-defaults-and-premount`): the beacon dials the coordinator over HTTPS on port 3456 by default, a shared constant (`drone-swarm-common/src/coordinator-defaults.ts`) holds both defaults so they cannot drift, and the `useHttps` config key is deleted. **Item 9 is DONE** (ADR 175). **Item 6 is confirmed as designed; do not change it.** Items 4, 5, 7, 8, and 10 stay open for a follow-up plan.
 
-1. Fix the event seam. This is the base fix for items 2 and 3.
-   - Emit a per-call result event as each tool promise resolves. Use the reserved singular `toolResult` event. Nothing emits it today.
-   - Add a `callId` field to the `toolProgress` event. The event has no call id today.
-   - Change `drone-agent/src/runtime/conversation-service.ts`. The tool loop uses `Promise.all` (lines 826-850). It emits one `toolResultBatch` after all calls resolve (lines 946-956).
-   - Change the event type in `drone-core/src/session-types.ts`.
-   - Run `pnpm -r run build` after the `drone-core` change. Dependent packages read the built output.
-2. Commit each finished tool call to the static zone at once.
-   - Change the `toolResultBatch` handler in `drone-agent/src/tui/app.tsx` (lines 392-457). Commit each call on its own event. Today the handler commits the whole batch in one loop (lines 445-453).
-3. Fix the subagent in-progress feedback.
-   - Route progress by call id. The current code matches by tool name (`app.tsx:252-254`). Two parallel subagent calls collide.
-   - Do not drop progress when a tool has no render component (`app.tsx:329`).
-   - Improve `SubagentDispatchBlock.tsx`. The block shows only the last action line. Show more activity.
-4. Change the `file__read` result block.
-   - Raise the preview cap from 10 to 21 lines.
-   - If the content has 21 lines or fewer, show all lines.
-   - If the content has 22 lines or more, show the first 10 lines, then an ellipsis line, then the last 10 lines.
-5. Change the `file__apply_diff` result block.
-   - Add the line-numbered red/green diff snippet. The original design planned this. Only a one-line diffstat shipped.
-   - Show the `-` and `+` lines with context and line numbers. Use red and green from `state.scheme`.
-
----
-
-## Workstream 5 — Networking edge cases
-
-Action items, in order of likelihood. **Items 1, 2, and 3 are DONE** (2026-12-08, ADR 302, plan `plan-ws7-https-defaults-and-premount`): the beacon dials the coordinator over HTTPS on port 3456 by default, a shared constant (`drone-swarm-common/src/coordinator-defaults.ts`) holds both defaults so they cannot drift, and the `useHttps` config key is deleted. Items 4, 5, 7, 8, and 10 stay open for a follow-up plan; item 6 is confirmed as designed; item 9 is done (ADR 175).
-
-1. Fix the HTTPS default mismatch. The coordinator defaults to HTTPS on. The beacon dials the coordinator over HTTP by default. A default install cannot connect. The beacon logs "Running in offline mode".
-   - `drone-coordinator/src/index.ts:126` — coordinator `useHttps: true`
-   - `drone-beacon/src/index.ts:152` — beacon `coordinatorUseHttps` is off unless `COORDINATOR_HTTPS=true`
-   - Decide one rule for the outbound HTTPS setting.
-2. Make `useHttps` in the config file work, or remove it.
-   - The key is declared and allowlisted in `drone-swarm-common/src/config-file.ts` (lines 111, 127, 384).
-   - No code reads it. This is a config lie.
-3. Fix the beacon default coordinator port. The beacon uses 3458 (`drone-beacon/src/index.ts:259-261`). The coordinator listens on 3456 (`drone-coordinator/src/index.ts:73`).
-4. Fix spawning when the beacon uses HTTPS.
-   - The spawner passes no HTTPS flag (`drone-swarm-common/src/spawner.ts:118-131`).
-   - `getBeaconUrl()` always returns `http://` (`drone-beacon/src/routes/context.ts:71`).
-5. Add TLS trust to the agent-to-beacon path.
-   - The plugin uses plain `fetch()` and `new WebSocket()` with no CA or pin.
-   - A self-signed HTTPS beacon is rejected.
-6. Fix the loopback default in `drone-swarm-project` and `mcp-swarm`. Both default to the coordinator web port 8080 on loopback.
-7. Add a timeout to the beacon-to-coordinator HTTP client. There is no default timeout.
-8. Pin the coordinator certificate on the beacon reverse-channel WebSocket.
-9. Document or fix the beacon WebSocket local-only rule. The rule rejects agents on non-RFC1918 addresses.
-10. Fix the beacon identity on first run. The id defaults to `beacon-${Date.now()}`. Each run makes a new keypair. The certificate SAN covers only `localhost` and `127.0.0.1`.
+1. Fix the HTTPS default mismatch. **DONE (ADR 302, commit `1849c952`).** Both sides read `DEFAULT_COORDINATOR_USE_HTTPS`; the beacon dials HTTPS on 3456 by default with a `--no-coordinator-https` opt-out.
+2. Make `useHttps` in the config file work, or remove it. **DONE (ADR 302).** The key is deleted from `ServerConfigFile`, `ALLOWED_KEYS`, and the validator; a config file that contains it is rejected with `unknown key "useHttps"`.
+3. Fix the beacon default coordinator port. **DONE (ADR 302).** The beacon default is `DEFAULT_COORDINATOR_PORT` (3456).
+4. Fix spawning when the beacon uses HTTPS. **OPEN.** The spawner passes no HTTPS flag (`drone-swarm-common/src/spawner.ts:118-131`), and `getBeaconUrl()` always returns `http://` (`drone-beacon/src/routes/context.ts:72`). Latent today, because the agent's swarm plugin also defaults `beaconUseHttps` to false.
+5. Add TLS trust to the agent-to-beacon path. **OPEN.** Plain `fetch()` (`drone-agent/src/plugins/swarm/connect.ts`, `providers.ts`, `hooks.ts`) and plain `new WebSocket()` (`plugins/swarm/websocket.ts:41`), with no CA or pin. A self-signed HTTPS beacon is rejected.
+6. Fix the loopback default in `drone-swarm-project` and `mcp-swarm`. **CONFIRMED as designed; do not change.** `drone-swarm-project/src/config.ts:52` and `mcp-swarm/src/index.ts:45` both default to `http://127.0.0.1:8080`.
+7. Add a timeout to the beacon-to-coordinator HTTP client. **OPEN.** `drone-beacon/src/coordinator-client.ts` passes no `timeoutMs`. The capability exists in `coordinator-fetch.ts`; the beacon does not use it.
+8. Pin the coordinator certificate on the beacon reverse-channel WebSocket. **OPEN.** `drone-beacon/src/coordinator-ws.ts:88-91` sets `rejectUnauthorized: false` with no pin. Its comment "verified via fingerprint pinning elsewhere" is false. The beacon-to-coordinator HTTP client pins (ADR 122); this reverse-channel WebSocket does not.
+9. Document or fix the beacon WebSocket local-only rule. **DONE (ADR 175).** `drone-beacon/src/ws-server.ts:13-33` accepts loopback, RFC1918, and link-local addresses, with `::ffff:` stripping; `drone-beacon/test/ws-server.test.ts` pins it.
+10. Fix the beacon identity on first run. **OPEN.** Beacon id is `beacon-${Date.now()}` (`drone-beacon/src/index.ts:151`). `loadOrCreateIdentity` regenerates the keypair when the id changes (`drone-swarm-common/src/identity.ts:60`). The certificate SAN is `DNS:localhost,IP:127.0.0.1` (`drone-swarm-common/src/tls.ts:66`). The certificate itself is stable across runs; only the Ed25519 identity churns.
 
 ---
 
 ## Workstream 6 — Bootstrap overhaul (COMPLETE, 2026-12-06)
 
-Done on branch `feat/bootstrap-plugin-overhaul` as plan-bootstrap-kb-and-playbooks
-(ADR 294). `first-run.tsx` is unchanged. The bootstrap plugin is now a knowledge
-base plus setup playbooks, reached through the `bootstrap__list` and
-`bootstrap__read` tools and a `# Bootstrap` header prompt fragment. The plugin
-stays opt-in (`--plugin bootstrap`).
+Done on branch `feat/bootstrap-plugin-overhaul` as plan-bootstrap-kb-and-playbooks (ADR 294). `first-run.tsx` is unchanged. The bootstrap plugin is a knowledge base plus setup playbooks, reached through the `bootstrap__list` and `bootstrap__read` tools and a `# Bootstrap` header prompt fragment. The plugin stays opt-in (`--plugin bootstrap`).
 
 Delivered:
 
-- Knowledge base: 8 reference items and 7 playbooks under
-  `drone-agent/src/plugins/bootstrap/content/`, listed in one `manifest.json`.
-- Two tools: `bootstrap__list` and `bootstrap__read`, plus the `# Bootstrap`
-  fragment that hides the templates.
-- The `cron` plugin: marker-keyed, idempotent entries. `readCrontab`,
-  `hasEntry`, `ensureEntry` (replace, never append), `removeEntry`. Offers the
-  `DroneCronCapability`. Tools `cron__list`, `cron__ensure`, `cron__remove`.
-  Crontab only. This fixes the old duplicate-append bug.
+- Knowledge base: 9 reference items, 7 playbooks, and 2 templates under `drone-agent/src/plugins/bootstrap/content/`, listed in one `manifest.json` (18 items; a test asserts the count).
+- Two tools: `bootstrap__list` and `bootstrap__read`, plus the `# Bootstrap` fragment that hides the templates.
+- The `cron` plugin: marker-keyed, idempotent entries. `readCrontab`, `hasEntry`, `ensureEntry` (replace, never append), `removeEntry`. Offers the `DroneCronCapability`. Tools `cron__list`, `cron__ensure`, `cron__remove`. Crontab only.
 - `config__merge` on the config plugin, for the coordinator `sessionEnd` trigger.
-- Memory ingest fully decomposed into the `memory-ingest` playbook (general tools
-  only; no installer tool).
+- Memory ingest fully decomposed into the `memory-ingest` playbook (general tools only; no installer tool).
 
-Removed: `bootstrap__analyze` + project-detect.ts; swarm-memory.ts +
-swarm-memory-scripts.ts; the `bootstrap__project` / `bootstrap__user` /
-`bootstrap__swarm-memory` workflows; their test.
+Removed: `bootstrap__analyze` + project-detect.ts; swarm-memory.ts + swarm-memory-scripts.ts; the `bootstrap__project` / `bootstrap__user` / `bootstrap__swarm-memory` workflows; their test.
 
 ---
 
 ## Workstream 7 — In-scope roadmap items
 
-1. (DONE 2026-12-08) Item 3.8 — HTTPS default. Fixed with Workstream 5 items 1 and 2 (ADR 302). New defaults: the coordinator serves HTTPS on 3456; the beacon dials HTTPS on 3456; `--no-coordinator-https` opts out.
-2. Item 5.6 — general swarm setup. The playbook model replaces this item. See Workstream 6.
-3. (DONE 2026-12-08) Item 5.8 — pre-mount check-in. The policy is the new `defaultMounted` tool flag (ADR 301): `subagent__return` is the only default-mounted tool. The engine mounts it at start, it is always visible, and the persona sweep skips it.
+1. (DONE 2026-12-08) Item 3.8 — HTTPS default. Fixed with Workstream 5 items 1–3 (ADR 302). New defaults: the coordinator serves HTTPS on 3456; the beacon dials HTTPS on 3456; `--no-coordinator-https` opts out.
+2. (RESOLVED 2026-12-06) Item 5.6 — general swarm setup. The playbook model replaces this item (`content/playbooks/multi-agent-swarm.md`). See Workstream 6.
+3. (DONE 2026-12-08) Item 5.8 — pre-mount check-in. The policy is the new `defaultMounted` tool flag (ADR 301): `subagent__return` is the only default-mounted tool. The engine mounts it at start (`mountDefaultMountedTools`), it is always visible, and the persona sweep skips it.
 
 ---
 
@@ -241,17 +217,18 @@ swarm-memory-scripts.ts; the `bootstrap__project` / `bootstrap__user` /
 
 ## Validation
 
-Before the beta release, all items must pass:
+These are the beta release gates. The beta has already been published (2026-12-08); keep these as the standing gate for the next release and for any change to the release path.
 
 1. LSP reports no errors.
 2. `pnpm run lint` passes with no errors.
 3. `pnpm -r run build` passes with no errors.
 4. `pnpm run test` passes.
-5. A test install of each published package succeeds from the registry.
-6. The command `npx drone-agent` starts the agent.
-7. The coordinator serves the web UI from the published package.
+5. `tsc -p tsconfig.test.json` passes — a build and a test run do **not** type-check test files (ADR 299).
+6. A test install of each published package succeeds from the registry.
+7. The command `npx drone-agent --help` prints usage and exits 0 (ADR 299; ships in `0.1.1`).
+8. The coordinator serves the web UI from the published package.
+9. The `integration-tests` CI job is green — the compose services are readiness-gated since commit `5ff24429` (ADR 300).
 
 ---
 
-_Last updated: 2026-12-05. Rewritten from the phase roadmap. Completed phases removed. Purpose changed to the first-beta blocker map. Open roadmap items expanded into action items. Sources: read-only audits of packaging, coordinator UI, networking, and the bootstrap plugin, plus a planning session with the user._
-_Last updated: 2026-12-05. Rewritten from the phase roadmap. Completed phases removed. Purpose changed to the first-beta blocker map. Open roadmap items expanded into action items. Sources: read-only audits of packaging, coordinator UI, networking, and the bootstrap plugin, plus a planning session with the user._
+_Last updated: 2026-12-09. Restored the 2026-12-08 re-verification (lost when commit `1849c952` overwrote this file with a stale copy) and added the Workstream 7 outcome: items 3.8 and 5.8 DONE (ADRs 302, 301), Workstream 5 items 1–3 DONE (ADR 302). The beta is published; the remaining open releasable blocker is Workstream 5 items 4, 5, 7, 8, 10. Separate follow-up: WS1 item 13 (CI Trusted Publishing + `publishConfig.provenance`) still has no plan._
