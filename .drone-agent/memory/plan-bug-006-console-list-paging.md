@@ -55,7 +55,7 @@ export const DEFAULT_LIST_LIMIT = 50;
 
 Replace the body of `drone-gateway/src/console/format.ts`. Depends on: none.
 
-```ts
+````ts
 import { DEFAULT_MAX_CHUNK_CHARS } from '../split-message.js';
 
 export function formatJson(value: unknown): string {
@@ -100,7 +100,7 @@ export function enforceReplyBudget(text: string): string {
   const limit = DEFAULT_MAX_CHUNK_CHARS.toLocaleString('en-US');
   return `Reply too large (${size} chars; limit ${limit}). Narrow with --limit/--status, or use the drone-swarm CLI for bulk export.`;
 }
-```
+````
 
 `enforceReplyBudget` takes no `json` argument. The budget applies to JSON output too, so the function does not branch on the format.
 
@@ -296,6 +296,7 @@ includeArchived: {
 Depends on: Steps 1–4.
 
 Update `drone-gateway/test/console-format.test.ts`:
+
 - Change all `truncationTail` and `formatList` calls to the new signatures.
 - Keep the complete-page case: `truncationTail(5, 5, 0, 50)` returns `''`.
 - Add a middle-page case: `truncationTail(50, 2384, 0, 50)` returns `… 2334 more (showing 1 to 50 of 2384; use --limit/--offset)`.
@@ -306,12 +307,14 @@ Update `drone-gateway/test/console-format.test.ts`:
 - Add a budget case: `enforceReplyBudget('x'.repeat(20_001))` contains `Reply too large`; `enforceReplyBudget('ok')` returns `'ok'`.
 
 Update `drone-gateway/test/console-commands.test.ts`:
+
 - Change the "list ignores non-numeric limit" case. It now expects `limit: 50` and `offset: 0` and `includeArchived: false`.
 - Add a default-page case: `swarm.session.list` with no flags calls `listSessions` with `{ status: undefined, limit: 50, offset: 0, includeArchived: false }`.
 - Add an `--include-archived` case: the call carries `includeArchived: true`.
 - Add a persona paging case: 60 personas with `--limit 10` returns 10 lines and the tail `… 50 more (showing 1 to 10 of 60; use --limit/--offset)`.
 
 Add a case to `drone-gateway/test/swarm-console-surface.test.ts`:
+
 - A command that returns a 20,001-character string is refused with a reply that contains `Reply too large`.
 
 ### Step 9 — tester — Coordinator tests
@@ -319,12 +322,14 @@ Add a case to `drone-gateway/test/swarm-console-surface.test.ts`:
 Depends on: Step 5.
 
 Add cases to `drone-coordinator/test/routes/swarm.test.ts`:
+
 - `GET /sessions` with no query excludes archived sessions from `sessions` and from `count`.
 - `GET /sessions?includeArchived=1` includes archived sessions.
 - `GET /sessions?status=archived` includes archived sessions.
 - `GET /sessions?limit=0` returns an empty `sessions` array.
 
 Add a case to `drone-coordinator/test/db.test.ts`:
+
 - `listSwarmSessions({ limit: 0 })` returns no rows.
 
 ### Step 10 — tester — Beacon and mcp-swarm tests
@@ -332,9 +337,11 @@ Add a case to `drone-coordinator/test/db.test.ts`:
 Depends on: Steps 6, 7.
 
 Add a case to `drone-beacon/test/sessions.test.ts`:
+
 - `GET /sessions?includeArchived=1` forwards `includeArchived: '1'` to the coordinator client.
 
 Add a case to `mcp-swarm/test/mapping.test.ts`:
+
 - The `swarm.session.list` path builder puts `includeArchived` in the querystring.
 
 ### Step 11 — coder — Write ADR 308 and the changeset
@@ -347,8 +354,8 @@ Write `.changeset/bug-006-console-list-paging.md`:
 
 ```md
 ---
-"drone-gateway": patch
-"drone-coordinator": patch
+'drone-gateway': patch
+'drone-coordinator': patch
 ---
 
 drone-gateway: the swarm-console list commands now page by default (50 rows) and refuse a reply larger than 20,000 characters. `swarm.session.list` hides archived sessions unless `--include-archived` is given.

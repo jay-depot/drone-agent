@@ -152,7 +152,7 @@ export function listSwarmSessions(options?: {
   const sortDir = options?.sortDirection === 'ASC' ? 'ASC' : 'DESC';
   query += ` ORDER BY ${sortCol} ${sortDir}`;
 
-  if (options?.limit) {
+  if (options?.limit !== undefined) {
     query += ' LIMIT ?';
     params.push(options.limit);
   }

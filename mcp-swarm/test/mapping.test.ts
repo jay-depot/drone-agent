@@ -53,6 +53,9 @@ describe('capability catalog', () => {
     expect(sessions?.path({ status: 'active', exclude: '' })).toBe(
       '/api/sessions?status=active'
     );
+    expect(
+      sessions?.path({ status: '', exclude: '', includeArchived: '1' })
+    ).toBe('/api/sessions?includeArchived=1');
     const wiki = CAPABILITY_MAPPINGS.find(
       m => m.capability.name === 'swarm.wiki.read'
     );

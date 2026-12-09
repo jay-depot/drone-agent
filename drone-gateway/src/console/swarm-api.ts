@@ -17,6 +17,7 @@ export interface SwarmApi {
     status?: string;
     limit?: number;
     offset?: number;
+    includeArchived?: boolean;
   }): Promise<{ sessions: unknown[]; count: number }>;
   getSession(id: string): Promise<unknown>;
   sendSessionMessage(

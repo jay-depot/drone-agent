@@ -1,4 +1,5 @@
 import { createConsoleRegistry } from '../console/commands.js';
+import { enforceReplyBudget } from '../console/format.js';
 import { parseCommand } from '../console/parse.js';
 import type { SurfaceFactory } from './types.js';
 
@@ -46,7 +47,7 @@ export const createSwarmConsoleSurface: SurfaceFactory = (
           json: parsed.json,
           api: ctx.swarm,
         });
-        return { response, handled: true };
+        return { response: enforceReplyBudget(response), handled: true };
       } catch (err) {
         return {
           response: `Error: ${err instanceof Error ? err.message : String(err)}`,

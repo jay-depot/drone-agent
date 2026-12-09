@@ -1045,6 +1045,12 @@ describe('Swarm Session & Events', () => {
     expect(countSwarmSessions({ status: 'archived' })).toBe(1);
   });
 
+  it('listSwarmSessions with limit 0 returns no rows', () => {
+    createSwarmSession('ss1', null, 'b1');
+    createSwarmSession('ss2', null, 'b1');
+    expect(listSwarmSessions({ limit: 0 })).toHaveLength(0);
+  });
+
   it('archiveSwarmSession transitions processed to archived', () => {
     createSwarmSession('ss1', null, 'b1');
     updateSwarmSessionStatus('ss1', 'processed');
