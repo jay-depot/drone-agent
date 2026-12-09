@@ -1,7 +1,11 @@
 ---
 tags: [decision, adr, streaming, coordinator, swarm, tui]
 related:
-  [293-tui-token-streaming.md, 202-session-chat-view-blob-delivery.md, 288-per-call-tool-result-events-and-call-id.md]
+  [
+    293-tui-token-streaming.md,
+    202-session-chat-view-blob-delivery.md,
+    288-per-call-tool-result-events-and-call-id.md,
+  ]
 ---
 
 # 303 — Stream-delta events are transient and are not persisted

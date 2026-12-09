@@ -8,7 +8,7 @@ tags:
   - cache
   - disk-source-of-truth
 created: 2026-12-09T18:25:11.940Z
-updated: 2026-12-09T18:25:11.940Z
+updated: 2026-12-09T18:35:12.746Z
 ---
 
 # Plan: remove the memory plugin cache
@@ -205,3 +205,28 @@ All must pass.
 
 - `followup-memory-edit-action` — records the old sanitized-key cache miss; D1 removes its cause.
 - `drone-agent-memory-manage-edit-and-capability-locking-2026-10-26` (wiki) — why the lock lives in the capability.
+
+---
+
+## Outcome (2026-12-09) — COMPLETE
+
+Executed on branch `rc/beta-1`, all 6 steps. All 8 validation criteria PASS. Fix commit `573d742a`.
+
+**Shipped**
+
+- Removed `const cache = new Map()` from `drone-agent/src/plugins/memory/index.ts` (and its comment).
+- `store`, `recall`, and `edit` now call `readMemoryEntry(...)` directly. `delete` no longer touches a cache.
+- The three `withKeyLock` wraps stay in `store`, `delete`, and `edit`. `list`, `search`, and the prompt fragment are unchanged. `MemoryEditAbort` and the frontmatter format are unchanged.
+- Removed one stale step comment (`// onPluginsLoaded: ... load cache`). It was the only remaining `cache` token, so criterion 7 required its removal; it was also false.
+- Side effect: `recall`'s sanitized-key cache miss is gone (it fell out of D1). The `followup-memory-edit-action` follow-up cause is removed.
+
+**Tests added** (`drone-agent/test/memory-index.test.ts`, +2): write the `.md` out of band with `writeMemoryEntry`, then assert `recall`/`edit` see the new body.
+
+**Red baseline (Step 2, before the fix):** both cases FAIL, receiving the stale body (`first body`/`first body!`). 19 passed / 2 failed.
+
+**After the fix:** memory-index 21/21 pass; full fast suite 4995 passed / 19 skipped; `tsc -p tsconfig.test.json` 0; lint 0; `pnpm -r run build` 0; LSP clean; file 425 lines.
+
+**Deviations**
+
+- The plan's Step 3g said "do not add a comment" — fine. But the plan did not mention the *existing* stale `// ... load cache` comment, which criterion 7 (grep for `cache`) forces you to delete. Deleting it is consistent with the project's "remove step comments" rule.
+- `pnpm run lint` runs prettier repo-wide and reformatted two unrelated tracked files (`docs/adr/303-stream-delta-events-not-persisted.md`, `docs/adr/index.md`). Those are separate housekeeping changes, not part of this fix; they are committed separately.

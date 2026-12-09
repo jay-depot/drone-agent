@@ -50,16 +50,16 @@ Do not publish `drone-coordinator-ui`. Bundle its build output into the `drone-c
 
 The first beta is PUBLISHED. All seven packages are live at `0.1.0` on the `beta` dist-tag (ADR 298). The one open releasable blocker is Workstream 5 items 4, 5, 7, 8, and 10; every other workstream is complete.
 
-| Workstream                 | Status                                             |
-| -------------------------- | -------------------------------------------------- |
-| 1 — Packaging and publish  | COMPLETE (2026-12-08) — 0.1.0 published (ADR 298). |
-| 2 — Coordinator UI bundle  | COMPLETE (2026-12-06, `5239086`).                  |
-| 3 — Coordinator UI cleanup | COMPLETE (2026-12-06, `e619f80`).                  |
-| 4 — TUI feedback fixes     | COMPLETE (2026-12-05, `49088f8`, `03cfeef`).       |
+| Workstream                 | Status                                                                                    |
+| -------------------------- | ----------------------------------------------------------------------------------------- |
+| 1 — Packaging and publish  | COMPLETE (2026-12-08) — 0.1.0 published (ADR 298).                                        |
+| 2 — Coordinator UI bundle  | COMPLETE (2026-12-06, `5239086`).                                                         |
+| 3 — Coordinator UI cleanup | COMPLETE (2026-12-06, `e619f80`).                                                         |
+| 4 — TUI feedback fixes     | COMPLETE (2026-12-05, `49088f8`, `03cfeef`).                                              |
 | 5 — Networking edge cases  | PARTIAL — items 1, 2, 3, 9 done; item 6 confirmed as designed; items 4, 5, 7, 8, 10 open. |
-| 6 — Bootstrap overhaul     | COMPLETE (2026-12-06, ADR 294) — 18 items now.     |
-| 7 — In-scope roadmap items | COMPLETE — 3.8 (ADR 302), 5.6 (Workstream 6), 5.8 (ADR 301). |
-| Backlog                    | All items still absent.                            |
+| 6 — Bootstrap overhaul     | COMPLETE (2026-12-06, ADR 294) — 18 items now.                                            |
+| 7 — In-scope roadmap items | COMPLETE — 3.8 (ADR 302), 5.6 (Workstream 6), 5.8 (ADR 301).                              |
+| Backlog                    | All items still absent.                                                                   |
 
 A completed workstream stays in this memory while the beta milestone is open.
 
