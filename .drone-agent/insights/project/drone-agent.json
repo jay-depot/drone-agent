@@ -1816,5 +1816,9 @@
   {
     "timestamp": "2026-12-09T22:56:47.701Z",
     "insight": "apply_diff rejected several pure-insertion hunks in this session (\"The old code (the `-` lines) was not found in any form\") even when the context lines matched exactly — a hunk made only of context + additions with no `-` line failed. Workaround that worked reliably: include at least one real `-`/`+` replacement pair (e.g. rewrite the preceding line too), or anchor with a `@@ -start,count +start,count @@` header. When a change is insertion-only, convert it to a replacement of an adjacent identical-or-nearby line. This matches the known recurring apply_diff defect class (ADR 266 pure-insertion ambiguity / ADR 273 matching cascade)."
+  },
+  {
+    "timestamp": "2026-12-09T23:28:24.236Z",
+    "insight": "file__apply_diff fails (\"old code was not found in any form\") when a single hunk spans two non-adjacent regions separated by a large block — e.g. an edit to ControlApiConfig followed by an edit to GatewayConfig with the whole SwarmExtensionConfig interface between them. Splitting such an edit into one small hunk per region (each anchored on 3-5 lines of immediately-surrounding context) applies cleanly on the first try. When a large or multi-region hunk fails, do not retry it verbatim; break it into per-region hunks."
   }
 ]

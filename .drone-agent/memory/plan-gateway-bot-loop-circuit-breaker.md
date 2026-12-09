@@ -8,7 +8,7 @@ tags:
   - circuit-breaker
   - multi-bot
 created: 2026-12-09T23:18:40.968Z
-updated: 2026-12-09T23:18:40.968Z
+updated: 2026-12-09T23:28:14.421Z
 ---
 
 # PLAN — BUG-007: drone-gateway per-surface bot-loop circuit breaker
@@ -50,6 +50,7 @@ updated: 2026-12-09T23:18:40.968Z
 ## 4. Steps (dependency order 1->2->3->4->(5,6,7)->(8->9,10,11,12)->13)
 
 Step 1 [coder]: types.ts — add
+
 ```ts
 export interface LoopGuardConfig {
   /** Whether the breaker is armed. Default true. */
@@ -60,12 +61,15 @@ export interface LoopGuardConfig {
   extraBotIds?: string[];
 }
 ```
+
 and on `GatewayConfig` after `controlApi`:
+
 ```ts
   loopGuard?: LoopGuardConfig;
 ```
 
 Step 2 [coder]: create `src/loop-guard.ts`:
+
 ```ts
 import { logger } from './logger.js';
 
@@ -90,7 +94,11 @@ export class LoopGuard {
     this.botIds = options.botIds;
   }
 
-  shouldDrop(adapterId: string, conversationId: string, senderId: string | undefined): boolean {
+  shouldDrop(
+    adapterId: string,
+    conversationId: string,
+    senderId: string | undefined
+  ): boolean {
     if (!this.enabled) return false;
     const key = `${adapterId}${KEY_SEPARATOR}${conversationId}`;
     if (senderId === undefined || !this.botIds.has(senderId)) {
@@ -101,8 +109,16 @@ export class LoopGuard {
     this.counts.set(key, next);
     if (next <= this.maxConsecutiveBotTurns) return false;
     if (next === this.maxConsecutiveBotTurns + 1) {
-      logger.warn({ adapterId, conversationId, senderId, count: next, max: this.maxConsecutiveBotTurns },
-        'Bot-loop breaker tripped; dropping inbound bot message');
+      logger.warn(
+        {
+          adapterId,
+          conversationId,
+          senderId,
+          count: next,
+          max: this.maxConsecutiveBotTurns,
+        },
+        'Bot-loop breaker tripped; dropping inbound bot message'
+      );
     }
     return true;
   }
@@ -112,6 +128,7 @@ export class LoopGuard {
 Step 3 [coder]: load.ts — import `LoopGuardConfig`; add `parseLoopGuard(raw, warn)` (mirror `parseControlApi`: absent -> undefined; non-object -> warn+undefined; `enabled` boolean; `maxConsecutiveBotTurns` positive integer; `extraBotIds` array of non-empty strings; each invalid field warned+dropped). Wire into the built config after `controlApi`: `loopGuard: parseLoopGuard(gatewayConfig.loopGuard, msg => logger.warn(`Config field ${msg}.`))`.
 
 Step 4 [coder]: engine.ts — import `{ LoopGuard, DEFAULT_MAX_CONSECUTIVE_BOT_TURNS }`; add `private loopGuard: LoopGuard;`; in the constructor after `registerBuiltInSurfaces(...)` set `this.loopGuard = this.createLoopGuard();`; add:
+
 ```ts
   private createLoopGuard(): LoopGuard {
     const cfg = this.config.loopGuard;
@@ -128,11 +145,15 @@ Step 4 [coder]: engine.ts — import `{ LoopGuard, DEFAULT_MAX_CONSECUTIVE_BOT_T
     });
   }
 ```
+
 In `start()` add a log line `'Loop guard configured'` with `{ enabled, maxConsecutiveBotTurns, botIds: [...this.loopGuard.botIds] }`. In `handleMessage`, make the guard the FIRST statement:
+
 ```ts
-    if (this.loopGuard.shouldDrop(msg.adapterId, msg.conversationId, msg.senderId)) {
-      return;
-    }
+if (
+  this.loopGuard.shouldDrop(msg.adapterId, msg.conversationId, msg.senderId)
+) {
+  return;
+}
 ```
 
 Step 5 [coder->tester]: `test/loop-guard.test.ts` (new). Cases: K allowed / (K+1)th dropped; human resets; unknown + missing sender never count; per-conversation key; per-adapter key; different bot id counts against same surface; disabled inert; logs exactly once on first trip (spy on logger.warn for text `breaker tripped`).
@@ -175,3 +196,23 @@ Step 13 [reviewer]: run all validation. Then PROVE the tests discriminate (rever
 - A cross-process guard for bots not configured as adapters (`extraBotIds` is the config seam; full solution later).
 - Persisting the counter across restart; a per-room budget override.
 - Splitting `config/load.ts` (passes 750 lines; separate task).
+
+## 7. Completion summary (2026-12-09)
+
+**Status: DONE.** Commit `7eadd012` on branch `rc/beta-1`. All 13 steps executed; all validation criteria pass.
+
+**Shipped (12 files, +647/-1):**
+- `drone-gateway/src/types.ts` — `LoopGuardConfig` + `GatewayConfig.loopGuard`.
+- `drone-gateway/src/loop-guard.ts` (NEW) — `LoopGuard` class + `DEFAULT_MAX_CONSECUTIVE_BOT_TURNS = 4`.
+- `drone-gateway/src/config/load.ts` — `parseLoopGuard` + wiring (now 813 lines — past the 750 soft threshold; split still deferred).
+- `drone-gateway/src/engine.ts` — `createLoopGuard()`, a `'Loop guard configured'` info line in `start()`, and the guard as the FIRST statement of `handleMessage` (above the batch path).
+- Tests: `test/loop-guard.test.ts` (NEW, 11 cases), `parseLoopGuard` block in `test/config-load.test.ts` (8 cases), `describe('bot-loop breaker')` in `test/engine.test.ts` (4 cases).
+- Docs: `docs/adr/309-gateway-bot-loop-circuit-breaker.md`, an index row above 308, a **Loop Guard** term + config block in `drone-gateway/CONTEXT.md`, a `loopGuard` example in `drone-gateway/README.md`, and `.changeset/gateway-bot-loop-breaker.md` (patch).
+
+**Validation (all green):** `pnpm -r run build` 0 errors; `pnpm run lint` 0 errors; `pnpm typecheck` 0 errors (incl. `tsc -p tsconfig.test.json`); `pnpm --filter drone-gateway test` 732 passed; `pnpm run test` 5049 passed / 19 skipped. LSP clean.
+
+**Revert-and-prove (all three discriminate):** reverting `next <= max` → 7 loop-guard tests fail; reverting the guard call in `handleMessage` → the engine drop test and the extraBotIds test fail; reverting the `extraBotIds` loop in `createLoopGuard` → the engine extraBotIds test fails. Each was restored from a `/tmp` backup and re-verified green.
+
+**Deviation from plan:** none material. The plan's step-4 code sketch used `this.config.serviceAdapters[].config.userId`; implemented exactly. No design decision changed.
+
+**Follow-up drift:** `drone-gateway/src/config/load.ts` now passes 750 lines (still a separate split task, per §6).
