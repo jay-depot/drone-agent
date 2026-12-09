@@ -1800,5 +1800,9 @@
   {
     "timestamp": "2026-12-09T20:29:55.680Z",
     "insight": "drone-gateway/test/index.test.ts: `main()` calls `loadConfig(configPath)`, and `loadConfig` does a REAL `existsSync(configPath)` check (only `loadGatewayConfig` from `config/load.js` is mocked) and calls `process.exit(1)` when the file is absent. Because the test spies on `process.exit` to make it a no-op, that call still records a spurious `exit(1)` on the mock. Any test that waits for `mockExit` to have been called with 1 (e.g. the shutdown-path tests) is satisfied prematurely by this phantom exit, and any `toHaveBeenCalledTimes(1)` assertion on `mockExit` breaks. Fix: point `process.argv` at an EXISTING file (e.g. the test file itself via `fileURLToPath(import.meta.url)`) in the `main` suite's `beforeEach`, so the `existsSync` guard passes. General lesson: when a unit under test has a real filesystem existence guard in front of a mocked loader, the guard is not covered by the mock and must be satisfied separately."
+  },
+  {
+    "timestamp": "2026-12-09T21:34:22.632Z",
+    "insight": "file__apply_diff: a single patch containing two `@@` section headers but no line numbers is parsed as ONE content-anchored hunk. The second `@@` line is then read as file content, the old-change zone is not found, and the whole hunk fails with \"old code not found\". When a plan lists two edits far apart in one file (e.g. an import at the top and a block at the bottom), submit each change in its own file__apply_diff call, or give the hunks real `@@ -start,count +start,count @@` headers. Reproduced this session against drone-gateway/src/adapters/matrix.ts (transcript of the failure: \"Hunk 0: The old code (the `-` lines) was not found\")."
   }
 ]
