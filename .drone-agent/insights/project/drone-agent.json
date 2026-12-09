@@ -1808,5 +1808,13 @@
   {
     "timestamp": "2026-12-09T22:13:26.140Z",
     "insight": "BUG-004 status correction: the resolvers `resolveDroneExecutable` and `commandExistsOnPath` live in `drone-core/src/utils.ts`, NOT in `drone-swarm-common` as the original bug report claimed. The report's module attribution was wrong. Confirmed while executing plan-bug-004."
+  },
+  {
+    "timestamp": "2026-12-09T22:56:45.495Z",
+    "insight": "When a plan's code snippet passes a new key to an injected interface (here `includeArchived` to `SwarmApi.listSessions`), sweep the interface AND every implementation/mock before editing call sites. The plan for BUG-006 (Step 3) assumed the console API already carried the key; it did not, so the console opt-out (D6) would have been inert and the change would not typecheck. Fix: extend `drone-gateway/src/console/swarm-api.ts` and `drone-gateway/src/coordinator-client.ts` (querystring) in the same change. Cross-cutting-interface principle applies even when the plan omits the sweep."
+  },
+  {
+    "timestamp": "2026-12-09T22:56:47.701Z",
+    "insight": "apply_diff rejected several pure-insertion hunks in this session (\"The old code (the `-` lines) was not found in any form\") even when the context lines matched exactly — a hunk made only of context + additions with no `-` line failed. Workaround that worked reliably: include at least one real `-`/`+` replacement pair (e.g. rewrite the preceding line too), or anchor with a `@@ -start,count +start,count @@` header. When a change is insertion-only, convert it to a replacement of an adjacent identical-or-nearby line. This matches the known recurring apply_diff defect class (ADR 266 pure-insertion ambiguity / ADR 273 matching cascade)."
   }
 ]

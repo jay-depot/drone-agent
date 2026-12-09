@@ -400,3 +400,41 @@ All of the items below must pass.
 - After you change a shared type, run `pnpm -r run build` before you trust the language server. The dependent packages read the built `dist/`.
 - Run the linter last. The linter runs prettier. Prettier reformats the files. Re-read a file before you edit it again.
 - This project checks in `.drone-agent` contents. Commit the ADR, the plan memory, and the insights together with the code. Do not commit them to `main`.
+
+## Completion summary (executed 2026-12-09, commit 85c81f4a on rc/beta-1)
+
+All 13 steps executed. Every step landed as written; one plan gap was filled.
+
+**Delivered:**
+- New `drone-gateway/src/console/limits.ts` with `DEFAULT_LIST_LIMIT = 50`.
+- `drone-gateway/src/console/format.ts`: rewritten `truncationTail(shown, total, offset, limit)`,
+  `formatList(...)`, new `overrunTail` (limit 0 / offset > total / offset >= total), and
+  `enforceReplyBudget` (refuses > 20,000 chars, reuses `DEFAULT_MAX_CHUNK_CHARS`).
+- `drone-gateway/src/console/commands.ts`: shared `paginate` helper; all four `*.list` commands gain
+  `--limit`/`--offset` in `valueFlags`; `swarm.session.list` pages on the server, adds
+  `--include-archived`, defaults `limit: 50`.
+- `drone-gateway/src/surfaces/swarm-console.ts`: budget enforced once after `command.run`.
+- `drone-coordinator/src/routes/swarm.ts`: new `resolveSessionExclude` helper; `GET /sessions` hides
+  archived by default, honors `includeArchived`, explicit `status`/`exclude`; `limit: 0` passes through.
+- `drone-coordinator/src/db/swarm-sessions.ts`: `listSwarmSessions` honors `limit: 0`.
+- `drone-beacon/src/routes/sessions.ts`: proxy forwards `includeArchived`.
+- `mcp-swarm/src/mapping.ts`: `swarm.session.list` schema exposes `includeArchived`.
+- Tests: 2 new in console-format, 3 new in console-commands, 2 new in swarm-console-surface (budget +
+  oversize JSON), 4 new in coordinator routes, 1 new in coordinator db, 1 new in beacon, 1 new in mcp-swarm.
+- `docs/adr/308-gateway-console-list-paging-and-reply-budget.md` + index row;
+  `.changeset/bug-006-console-list-paging.md`.
+
+**Plan gap filled (deviation, judged necessary):** Step 3's `swarm.session.list` snippet passes
+`includeArchived` to `api.listSessions`, but neither the `SwarmApi` interface
+(`drone-gateway/src/console/swarm-api.ts`) nor its implementation
+(`drone-gateway/src/coordinator-client.ts`) declared that key. Added `includeArchived?: boolean` to both
+and made the client emit `includeArchived=1` in the querystring. Without this the change would not
+typecheck and the console opt-out (D6) would be inert.
+
+**Validation:** all 17 criteria pass. `pnpm -r run build`, `pnpm run typecheck` (incl. `tsconfig.test.json`),
+`pnpm run lint`, and `pnpm run test` (5026 passed, 19 skipped) all green; LSP clean.
+
+**Criteria 11 and 15 had no test in Step 8's list** (budget-covers-JSON, help-text default). Added
+`refuses an oversize --json reply` (surface test) and `names the default page size for every list command`
+(console-commands test) to close them. The help-text test asserts the shared tokens separately, because
+`swarm.session.list`'s usage carries `[--include-archived]` between `[--offset <n>]` and the default.
