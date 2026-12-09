@@ -100,6 +100,14 @@ Config lives under `~/.drone-gateway/` by default (override the file with
     "port": 8090, // default
     "token": "…", // optional Bearer token; unset = trust loopback
   },
+  "loopGuard": {
+    // Per-surface bot-loop circuit breaker. Bounds consecutive bot turns in
+    // one conversation (the adapter drops only its OWN userId, so two bots in
+    // one room can drive each other). On by default.
+    "enabled": true, // default
+    "maxConsecutiveBotTurns": 4, // default; K pass, the (K+1)th is dropped
+    "extraBotIds": [], // default; extra bot ids for cross-host peers
+  },
 }
 ```
 

@@ -40,6 +40,7 @@ import {
   UnknownConversationError,
   InjectionNotEnabledError,
 } from './errors.js';
+import { LoopGuard, DEFAULT_MAX_CONSECUTIVE_BOT_TURNS } from './loop-guard.js';
 
 /** Default batch debounce (ms) when neither the surface nor the gateway sets one. */
 export const DEFAULT_DEBOUNCE_MS = 500;
@@ -121,6 +122,7 @@ export class GatewayEngine {
   private surfaceRegistry = new SurfaceRegistry();
   private node: ExtensionNodeHandle | undefined;
   private scheduleService: ScheduleService;
+  private loopGuard: LoopGuard;
 
   constructor(
     config: GatewayConfig,
@@ -133,6 +135,7 @@ export class GatewayEngine {
     this.swarm = swarm;
     this.node = node;
     registerBuiltInSurfaces(this.surfaceRegistry);
+    this.loopGuard = this.createLoopGuard();
     this.scheduleService = new ScheduleService({
       getNode: () => this.node,
       getWakeupStore: adapterId => this.getWakeupStore(adapterId),
@@ -152,10 +155,35 @@ export class GatewayEngine {
     }
   }
 
+  private createLoopGuard(): LoopGuard {
+    const cfg = this.config.loopGuard;
+    const botIds = new Set<string>();
+    for (const adapter of this.config.serviceAdapters) {
+      const userId = adapter.config.userId;
+      if (typeof userId === 'string' && userId.trim() !== '')
+        botIds.add(userId);
+    }
+    for (const id of cfg?.extraBotIds ?? []) botIds.add(id);
+    return new LoopGuard({
+      enabled: cfg?.enabled ?? true,
+      maxConsecutiveBotTurns:
+        cfg?.maxConsecutiveBotTurns ?? DEFAULT_MAX_CONSECUTIVE_BOT_TURNS,
+      botIds,
+    });
+  }
+
   async start(): Promise<void> {
     logger.info(
       `Starting gateway with ${this.config.serviceAdapters.length} adapter(s) ` +
         `(spawn backends: ${this.backends.types().join(', ') || 'none'})`
+    );
+    logger.info(
+      {
+        enabled: this.loopGuard.enabled,
+        maxConsecutiveBotTurns: this.loopGuard.maxConsecutiveBotTurns,
+        botIds: [...this.loopGuard.botIds],
+      },
+      'Loop guard configured'
     );
 
     const scheduleEnabled = new Set<string>();
@@ -283,6 +311,12 @@ export class GatewayEngine {
   }
 
   private async handleMessage(msg: AdapterMessage): Promise<void> {
+    if (
+      this.loopGuard.shouldDrop(msg.adapterId, msg.conversationId, msg.senderId)
+    ) {
+      return;
+    }
+
     logger.debug(
       { adapterId: msg.adapterId, conversationId: msg.conversationId },
       'Handling message'

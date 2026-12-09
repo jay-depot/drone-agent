@@ -476,6 +476,147 @@ describe('GatewayEngine', () => {
   });
 
   describe('spawn mode inference and beacon resolution', () => {
+    describe('bot-loop breaker', () => {
+      function botLoopConfig(
+        overrides: Partial<GatewayConfig> = {}
+      ): GatewayConfig {
+        return makeMinimalConfig({
+          serviceAdapters: [
+            makeAdapter({
+              id: 'matrix-1',
+              config: { userId: '@botA:server' },
+              conversations: new Map([
+                [
+                  'dm:@me:server',
+                  conv([
+                    makeConvSpec('swarm-console'),
+                    makeConvSpec('persona-assignment', { personaId: 'me' }),
+                  ]),
+                ],
+              ]),
+            }),
+          ],
+          ...overrides,
+        });
+      }
+
+      async function startEngine(config: GatewayConfig): Promise<{
+        send: (m: {
+          conversationId: string;
+          text: string;
+          senderId?: string;
+        }) => void;
+        sent: SentMessage[];
+        engine: InstanceType<typeof GatewayEngine>;
+      }> {
+        const sent: SentMessage[] = [];
+        const engine = makeEngine(config, makeRespondingSpawnBackend());
+        await engine.start();
+        const matrix = (await import('../src/adapters/matrix.js'))
+          .MatrixServiceAdapter as unknown as ReturnType<typeof vi.fn>;
+        const adapter = matrix.mock.results.at(-1)?.value as {
+          onMessage: ReturnType<typeof vi.fn>;
+          sendMessage: ReturnType<typeof vi.fn>;
+        };
+        adapter.sendMessage.mockImplementation(
+          async (conversationId: string, text: string) => {
+            sent.push({ conversationId, text });
+          }
+        );
+        const handler = adapter.onMessage.mock.calls[0][0] as (m: {
+          adapterId: string;
+          conversationId: string;
+          text: string;
+          senderId?: string;
+          conversationKind: 'dm' | 'room';
+        }) => void;
+        const send = (m: {
+          conversationId: string;
+          text: string;
+          senderId?: string;
+        }): void => {
+          handler({ adapterId: 'matrix-1', conversationKind: 'dm', ...m });
+        };
+        return { send, sent, engine };
+      }
+
+      const settle = (): Promise<void> =>
+        new Promise(resolve => setTimeout(resolve, 50));
+
+      it('passes K bot turns, drops the (K+1)th, and recovers on a human', async () => {
+        const { send, sent, engine } = await startEngine(botLoopConfig());
+        for (let i = 0; i < 5; i++) {
+          send({
+            conversationId: 'dm:@me:server',
+            text: `bot${i}`,
+            senderId: '@botA:server',
+          });
+        }
+        await vi.waitFor(() => expect(sent).toHaveLength(4));
+        await settle();
+        expect(sent).toHaveLength(4);
+
+        send({
+          conversationId: 'dm:@me:server',
+          text: 'human',
+          senderId: '@human:server',
+        });
+        await vi.waitFor(() => expect(sent).toHaveLength(5));
+        await settle();
+        expect(sent).toHaveLength(5);
+        await engine.stop();
+      });
+
+      it('never drops a human message', async () => {
+        const { send, sent, engine } = await startEngine(botLoopConfig());
+        for (let i = 0; i < 10; i++) {
+          send({
+            conversationId: 'dm:@me:server',
+            text: `human${i}`,
+            senderId: '@human:server',
+          });
+        }
+        await vi.waitFor(() => expect(sent).toHaveLength(10));
+        await settle();
+        expect(sent).toHaveLength(10);
+        await engine.stop();
+      });
+
+      it('treats an extraBotIds peer as a bot', async () => {
+        const { send, sent, engine } = await startEngine(
+          botLoopConfig({ loopGuard: { extraBotIds: ['@peer:other'] } })
+        );
+        for (let i = 0; i < 5; i++) {
+          send({
+            conversationId: 'dm:@me:server',
+            text: `peer${i}`,
+            senderId: '@peer:other',
+          });
+        }
+        await vi.waitFor(() => expect(sent).toHaveLength(4));
+        await settle();
+        expect(sent).toHaveLength(4);
+        await engine.stop();
+      });
+
+      it('is inert when disabled', async () => {
+        const { send, sent, engine } = await startEngine(
+          botLoopConfig({ loopGuard: { enabled: false } })
+        );
+        for (let i = 0; i < 6; i++) {
+          send({
+            conversationId: 'dm:@me:server',
+            text: `bot${i}`,
+            senderId: '@botA:server',
+          });
+        }
+        await vi.waitFor(() => expect(sent).toHaveLength(6));
+        await settle();
+        expect(sent).toHaveLength(6);
+        await engine.stop();
+      });
+    });
+
     function personaConfig(
       surfaceConfig: Record<string, unknown> | undefined
     ): GatewayConfig {

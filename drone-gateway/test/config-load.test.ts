@@ -754,6 +754,94 @@ describe('loadGatewayConfig controlApi parsing', () => {
   });
 });
 
+describe('loadGatewayConfig loopGuard parsing', () => {
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = mkdtempSync(path.join(os.tmpdir(), 'gateway-loop-guard-test-'));
+  });
+
+  afterEach(async () => {
+    await rm(tmpDir, { recursive: true, force: true });
+  });
+
+  async function load(config: Record<string, unknown>): Promise<GatewayConfig> {
+    const configPath = path.join(tmpDir, 'config.json');
+    writeFileSync(configPath, JSON.stringify(config));
+    const { loadGatewayConfig } = await import('../src/config/load.js');
+    return loadGatewayConfig(configPath);
+  }
+
+  it('leaves loopGuard undefined when absent', async () => {
+    const config = await load({ coordinatorUrl: 'http://coordinator:8080' });
+    expect(config.loopGuard).toBeUndefined();
+  });
+
+  it('parses a valid loopGuard block', async () => {
+    const config = await load({
+      coordinatorUrl: 'http://coordinator:8080',
+      loopGuard: {
+        enabled: false,
+        maxConsecutiveBotTurns: 2,
+        extraBotIds: ['@peer:other'],
+      },
+    });
+    expect(config.loopGuard).toEqual({
+      enabled: false,
+      maxConsecutiveBotTurns: 2,
+      extraBotIds: ['@peer:other'],
+    });
+  });
+
+  it('ignores a non-object loopGuard', async () => {
+    const config = await load({
+      coordinatorUrl: 'http://coordinator:8080',
+      loopGuard: 42,
+    });
+    expect(config.loopGuard).toBeUndefined();
+  });
+
+  it('drops a non-positive maxConsecutiveBotTurns', async () => {
+    const config = await load({
+      coordinatorUrl: 'http://coordinator:8080',
+      loopGuard: { maxConsecutiveBotTurns: 0 },
+    });
+    expect(config.loopGuard).toEqual({});
+  });
+
+  it('drops a non-integer maxConsecutiveBotTurns', async () => {
+    const config = await load({
+      coordinatorUrl: 'http://coordinator:8080',
+      loopGuard: { maxConsecutiveBotTurns: 2.5 },
+    });
+    expect(config.loopGuard).toEqual({});
+  });
+
+  it('drops a non-array extraBotIds', async () => {
+    const config = await load({
+      coordinatorUrl: 'http://coordinator:8080',
+      loopGuard: { extraBotIds: '@peer:other' },
+    });
+    expect(config.loopGuard).toEqual({});
+  });
+
+  it('drops an extraBotIds array with non-string entries', async () => {
+    const config = await load({
+      coordinatorUrl: 'http://coordinator:8080',
+      loopGuard: { extraBotIds: ['@peer:other', 42] },
+    });
+    expect(config.loopGuard).toEqual({});
+  });
+
+  it('drops a non-boolean enabled', async () => {
+    const config = await load({
+      coordinatorUrl: 'http://coordinator:8080',
+      loopGuard: { enabled: 'yes' },
+    });
+    expect(config.loopGuard).toEqual({});
+  });
+});
+
 describe('loadGatewayConfig injection parsing', () => {
   let tmpDir: string;
 

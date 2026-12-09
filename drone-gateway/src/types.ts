@@ -137,6 +137,20 @@ export interface ControlApiConfig {
 }
 
 /**
+ * Per-surface bot-loop circuit breaker. Counts consecutive inbound bot
+ * messages per (adapter, conversation); the message that would exceed
+ * `maxConsecutiveBotTurns` is dropped, and any human message resets the count.
+ */
+export interface LoopGuardConfig {
+  /** Whether the breaker is armed. Default true. */
+  enabled?: boolean;
+  /** The consecutive-bot-turn budget (K). Default 4. */
+  maxConsecutiveBotTurns?: number;
+  /** Extra bot sender ids to treat as bots (cross-host peers). Default []. */
+  extraBotIds?: string[];
+}
+
+/**
  * Settings for the gateway's swarm extension node. Resolved only when
  * `coordinatorUrl` is set; `coordinatorUrl` presence is what enables the
  * extension, so this block carries tuning and identity only.
@@ -176,6 +190,7 @@ export interface GatewayConfig {
   batch?: { debounceMs?: number };
   agentPath?: string; // path to drone-agent binary (local mode)
   controlApi?: ControlApiConfig;
+  loopGuard?: LoopGuardConfig;
   serviceAdapters: ResolvedServiceAdapter[];
 }
 

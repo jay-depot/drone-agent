@@ -92,6 +92,10 @@ _Avoid_: teardown, cleanup, destroy
 An optional per-conversation allowlist (`allowedSenders: string[]`) enforced by the engine at dispatch time. When set, only listed `senderId`s match the conversation; other senders fall through to the wildcard. Unset means every sender is allowed. Authorization lives at the conversation level, never inside a surface.
 _Avoid_: ACL, permission list, access list
 
+**Loop Guard**:
+The engine's per-surface bot-loop circuit breaker (`loop-guard.ts`). The Matrix adapter drops only its **own** `userId` from inbound, so one bot's post is ordinary inbound for every other bot in the room; two `active` bots can drive each other without end. The guard counts consecutive inbound **bot** messages per `(adapterId, conversationId)` and drops the message that would exceed the budget `K`. It runs as the **first** statement of `GatewayEngine.handleMessage`, above the batch path, so a dropped message makes no surface call and spends no tokens (the same effect as a **Discard Control Surface**). The counter resets on any non-bot inbound (including a missing sender). The bot id set is derived from `config.serviceAdapters[].config.userId`, plus the optional `config.loopGuard.extraBotIds` for cross-host peers. On by default (`enabled: true`, `maxConsecutiveBotTurns: 4`); a single-bot gateway cannot trip it, because the adapter drops its own `userId`. In-memory only — a restart clears the counter (accepted). One `warn` logs on the first trip; no notice is posted (a notice is itself inbound stimulus). It gates inbound dispatch only — not **Wake Tick** posts, the internal `postMessage` seam, or the **Injection API**.
+_Avoid_: rate limiter, throttle, dedup, turn cap
+
 **Mention Router**:
 A control surface that watches for `!persona` mentions in a conversation and routes those messages to the specified persona. Falls through (unhandled) if no mention is detected, allowing other control surfaces to process the message.
 _Avoid_: Mention handler, persona mention, dispatch surface
@@ -209,6 +213,11 @@ _Avoid_: poster, message sender
       host: string                   # Default 127.0.0.1 (loopback only).
       port: number                   # Default 8090.
       token?: string                 # Optional Bearer token; unset = trust loopback.
+    }
+    loopGuard?: {                     # Per-surface bot-loop circuit breaker (Loop Guard).
+      enabled: boolean               #   Default true.
+      maxConsecutiveBotTurns: number #   Budget K. Default 4 (K pass, K+1 dropped).
+      extraBotIds: string[]          #   Extra bot ids for cross-host peers. Default [].
     }
     agentPath?: string                # For local spawn backend
   adapters/

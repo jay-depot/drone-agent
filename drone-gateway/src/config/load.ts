@@ -12,6 +12,7 @@ import type {
   ControlSurfaceSpec,
   ControlApiConfig,
   SwarmExtensionConfig,
+  LoopGuardConfig,
 } from '../types.js';
 import { isSurfaceMode, SURFACE_MODES } from '../surfaces/mode.js';
 import {
@@ -297,6 +298,65 @@ function parseControlApi(
 }
 
 /**
+ * Parse the optional `loopGuard` block. Absent leaves the breaker on its
+ * engine-applied defaults (`enabled: true`, K=4, no extra ids). A non-object
+ * block is warned about and ignored. Each present field is validated
+ * independently; an invalid field is warned about and dropped so the engine
+ * default applies.
+ */
+function parseLoopGuard(
+  raw: unknown,
+  warn: (msg: string) => void
+): LoopGuardConfig | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    warn('loopGuard is not an object; ignoring');
+    return undefined;
+  }
+  const bag = raw as Record<string, unknown>;
+  const parsed: LoopGuardConfig = {};
+
+  if (bag.enabled !== undefined) {
+    if (typeof bag.enabled !== 'boolean') {
+      warn('loopGuard.enabled must be a boolean; ignoring');
+    } else {
+      parsed.enabled = bag.enabled;
+    }
+  }
+
+  if (bag.maxConsecutiveBotTurns !== undefined) {
+    if (
+      typeof bag.maxConsecutiveBotTurns !== 'number' ||
+      !Number.isInteger(bag.maxConsecutiveBotTurns) ||
+      bag.maxConsecutiveBotTurns < 1
+    ) {
+      warn(
+        'loopGuard.maxConsecutiveBotTurns must be a positive integer; ignoring'
+      );
+    } else {
+      parsed.maxConsecutiveBotTurns = bag.maxConsecutiveBotTurns;
+    }
+  }
+
+  if (bag.extraBotIds !== undefined) {
+    if (
+      !Array.isArray(bag.extraBotIds) ||
+      !bag.extraBotIds.every(
+        entry => typeof entry === 'string' && entry.trim() !== ''
+      )
+    ) {
+      warn(
+        'loopGuard.extraBotIds must be an array of non-empty strings; ignoring'
+      );
+    } else {
+      parsed.extraBotIds = bag.extraBotIds as string[];
+    }
+  }
+
+  return parsed;
+}
+
+/**
  * Expand a leading `~` to the home directory and resolve a relative path
  * against the config directory.
  */
@@ -476,6 +536,9 @@ export async function loadGatewayConfig(
         : undefined,
     agentPath: gatewayConfig.agentPath as string | undefined,
     controlApi: parseControlApi(gatewayConfig.controlApi, msg =>
+      logger.warn(`Config field ${msg}.`)
+    ),
+    loopGuard: parseLoopGuard(gatewayConfig.loopGuard, msg =>
       logger.warn(`Config field ${msg}.`)
     ),
     serviceAdapters: [],
