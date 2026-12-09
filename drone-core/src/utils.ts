@@ -236,7 +236,8 @@ function resolutionErrorMessage(
   fallbackArgv1: string | undefined,
   env: NodeJS.ProcessEnv
 ): string {
-  const pathInEffect = env.PATH && env.PATH.trim() !== '' ? env.PATH : '(empty)';
+  const pathInEffect =
+    env.PATH && env.PATH.trim() !== '' ? env.PATH : '(empty)';
   const fallback = fallbackArgv1 ? ` or fallback path "${fallbackArgv1}"` : '';
   return (
     `Unable to resolve executable "${commandName}" from PATH (${pathInEffect})` +
