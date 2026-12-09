@@ -9,7 +9,7 @@ tags:
   - 413
   - bug-002
 created: 2026-12-09T21:23:47.231Z
-updated: 2026-12-09T21:23:47.231Z
+updated: 2026-12-09T21:34:16.001Z
 ---
 
 # Plan — BUG-002: report the true inject failure, and map an oversize send to 413
@@ -64,7 +64,7 @@ The `500` branch discards all of this.
   `injection failed` marker stays.
 - **D5 — Scope is the size case only.** No `code` key is added to the other
   error branches. The `code` key is available for the next branch that needs it.
-- **D6 — The reply path does not change.** A typed oversize error on a *reply*
+- **D6 — The reply path does not change.** A typed oversize error on a _reply_
   still propagates into `runDispatch`'s catch and is logged (ADR 305). Only the
   control API maps the type to a status code.
 - **D7 — The mapping is reactive.** The control API does not measure the text
@@ -72,15 +72,15 @@ The `500` branch discards all of this.
 
 ## Files to change
 
-| File | Change |
-| --- | --- |
-| `drone-gateway/src/errors.ts` | Add `MessageTooLargeError`. |
-| `drone-gateway/src/adapters/matrix.ts` | Add the oversize guard and the translation in `sendMessage`. |
-| `drone-gateway/src/control-api/server.ts` | Map `MessageTooLargeError` to `413`. Add the message to the generic `500`. |
-| `drone-gateway/test/matrix-adapter.test.ts` | Add adapter translation tests. |
-| `drone-gateway/test/control-api-server.test.ts` | Add control API mapping tests. |
-| `docs/adr/306-gateway-inject-error-mapping.md` | New ADR. |
-| `docs/adr/index.md` | Add one row for ADR 306. |
+| File                                            | Change                                                                     |
+| ----------------------------------------------- | -------------------------------------------------------------------------- |
+| `drone-gateway/src/errors.ts`                   | Add `MessageTooLargeError`.                                                |
+| `drone-gateway/src/adapters/matrix.ts`          | Add the oversize guard and the translation in `sendMessage`.               |
+| `drone-gateway/src/control-api/server.ts`       | Map `MessageTooLargeError` to `413`. Add the message to the generic `500`. |
+| `drone-gateway/test/matrix-adapter.test.ts`     | Add adapter translation tests.                                             |
+| `drone-gateway/test/control-api-server.test.ts` | Add control API mapping tests.                                             |
+| `docs/adr/306-gateway-inject-error-mapping.md`  | New ADR.                                                                   |
+| `docs/adr/index.md`                             | Add one row for ADR 306.                                                   |
 
 No `CONTEXT.md` change. The glossary does not describe HTTP status codes.
 No `src/inject/client.ts` change. That client already forwards the body `error`
@@ -173,32 +173,32 @@ keeps its behaviour.
    `InjectionNotEnabledError` branch and before the generic `500` branch:
 
 ```ts
-        if (err instanceof MessageTooLargeError) {
-          return reply.code(413).send({
-            ok: false,
-            error: err.message,
-            code: 'message_too_large',
-            ...(err.platformCode ? { errcode: err.platformCode } : {}),
-          });
-        }
+if (err instanceof MessageTooLargeError) {
+  return reply.code(413).send({
+    ok: false,
+    error: err.message,
+    code: 'message_too_large',
+    ...(err.platformCode ? { errcode: err.platformCode } : {}),
+  });
+}
 ```
 
 3. Replace the generic `500` branch. The current lines are:
 
 ```ts
-        logger.error({ err }, 'Injection failed');
-        return reply.code(500).send({ ok: false, error: 'injection failed' });
+logger.error({ err }, 'Injection failed');
+return reply.code(500).send({ ok: false, error: 'injection failed' });
 ```
 
 The new lines are:
 
 ```ts
-        const detail = err instanceof Error ? err.message : String(err);
-        logger.error({ err }, 'Injection failed');
-        return reply.code(500).send({
-          ok: false,
-          error: `injection failed: ${detail}`,
-        });
+const detail = err instanceof Error ? err.message : String(err);
+logger.error({ err }, 'Injection failed');
+return reply.code(500).send({
+  ok: false,
+  error: `injection failed: ${detail}`,
+});
 ```
 
 ### Step 4 — Add adapter translation tests (agent: tester; depends on: Step 2)
@@ -225,13 +225,13 @@ into the new block as needed). Add these tests:
    - Reject with `{ errcode: 'M_TOO_LARGE' }` (no `httpStatus`).
    - Assert a `MessageTooLargeError`. Assert
      `message === 'Message too large for matrix-1/!test:matrix.org (M_TOO_LARGE)'`.
-   This test discriminates the `||` in the guard.
+     This test discriminates the `||` in the guard.
 
 3. `does not map a non-size rejection`
    - Reject with `{ httpStatus: 403, errcode: 'M_FORBIDDEN', data: { error: 'Forbidden' } }`.
    - Assert the error is NOT a `MessageTooLargeError`. Assert the raw error
      propagates.
-   This test discriminates the guard signals.
+     This test discriminates the guard signals.
 
 ### Step 5 — Add control API mapping tests (agent: tester; depends on: Step 3)
 
@@ -314,3 +314,41 @@ pass.
 10. A manual check with the `inject-message` helper against a live gateway
     returns `413` and the body from D3 for an oversize text. (Optional. Run only
     when a live gateway is available.)
+
+## Completion summary (2026-12-09)
+
+Executed on branch `rc/beta-1`. Code commit: `0adcd0ed`.
+
+- **Step 1** — `MessageTooLargeError` added to `drone-gateway/src/errors.ts` (the
+  existing three classes unchanged).
+- **Step 2** — `isOversizeMatrixError` (duck-typed guard, no `MatrixError`
+  import) and `oversizeDetails` added to `src/adapters/matrix.ts`; the
+  translating `catch` inserted between the send `try` and the typing-off
+  `finally`. The existing mid-split-failure test keeps its behaviour (the guard
+  returns `false` for a plain `Error`).
+- **Step 3** — `src/control-api/server.ts` imports the type, maps it to `413`
+  (`{ ok:false, error, code:'message_too_large', errcode? }`), and the generic
+  `500` body becomes `{ ok:false, error:'injection failed: <err.message>' }`.
+- **Steps 4–5** — six tests added: three in `test/matrix-adapter.test.ts` (a new
+  `oversize rejection mapping` block) and three in `test/control-api-server.test.ts`.
+- **Step 6** — ADR `docs/adr/306-gateway-inject-error-mapping.md` written; index
+  row inserted above the 305 row (index.md line 8, 305 now line 9).
+- **Step 7** — review passed: the type is raised only by the adapter and only for
+  a size rejection; the control API holds no Matrix specifics; the 413 body
+  matches D3; the 500 body matches D4; the reply path is untouched; no dead code,
+  unused import, or fluff comment.
+- **Step 8** — full validation gate passed: LSP clean; `pnpm -r run build`,
+  `pnpm -r run typecheck`, `pnpm run lint`, `pnpm run test` (5007 passed / 19
+  skipped), `pnpm --filter drone-gateway test` (702 passed), and
+  `tsc -p tsconfig.test.json` all exit 0.
+  - **Criterion 8 (discrimination) proven**: reverting the Step 2 `catch` fails 2
+    adapter tests; reverting the Step 3 branch fails 3 control-API tests. Source
+    restored from `/tmp` backups afterwards (verified byte-identical, gateway
+    suite green again).
+  - **Criterion 10 skipped**: no live gateway available.
+
+Gateway test count: 696 → 702.
+
+Note (plan vs code): Step 4 states the send goes through `sendHtmlMessage`.
+Confirmed — `BasicMarkdownRenderer.render` always returns a non-null
+`formattedBody`, so the mock target is correct.
