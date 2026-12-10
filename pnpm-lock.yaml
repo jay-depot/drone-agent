@@ -211,6 +211,9 @@ importers:
       better-sqlite3:
         specifier: ^11.8.1
         version: 11.10.0
+      drone-common:
+        specifier: workspace:*
+        version: link:../drone-common
       drone-core:
         specifier: workspace:*
         version: link:../drone-core
