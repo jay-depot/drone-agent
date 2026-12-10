@@ -1,5 +1,4 @@
 import WebSocket from 'ws';
-import type { TlsIdentity } from 'drone-swarm-common/tls';
 import { logger } from './logger.js';
 import { announceFingerprint } from './fingerprint-announce.js';
 import { triggerCoordinatorSync } from './routes/context.js';
@@ -37,7 +36,7 @@ interface CommandMessage {
 
 let ws: WebSocket | null = null;
 let coordinatorUrl = '';
-let tlsIdentity: TlsIdentity | undefined;
+let tlsIdentity: { certPem: string; keyPem: string } | undefined;
 let reconnectTimer: NodeJS.Timeout | null = null;
 let stopped = false;
 let attempts = 0;
@@ -49,7 +48,7 @@ let coordinatorCertPem: string | undefined;
  */
 export function startCoordinatorWsClient(
   url: string,
-  identity?: TlsIdentity,
+  identity?: { certPem: string; keyPem: string },
   pinnedCertPem?: string
 ): void {
   coordinatorUrl = url;

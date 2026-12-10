@@ -1,6 +1,5 @@
 import http from 'http';
 import https from 'https';
-import type { TlsIdentity } from './tls.js';
 
 /**
  * Create a fetch-compatible function that pins the peer TLS certificate.
@@ -15,7 +14,7 @@ import type { TlsIdentity } from './tls.js';
 export interface PinnedFetchOptions {
   baseUrl: string;
   expectedCertPem?: string;
-  tlsIdentity?: TlsIdentity;
+  tlsIdentity?: { certPem: string; keyPem: string };
   timeoutMs?: number;
 }
 
@@ -109,7 +108,7 @@ export function createPinnedFetch(options: PinnedFetchOptions): typeof fetch {
 export function createCoordinatorFetch(
   baseUrl: string,
   expectedCoordinatorCertPem?: string,
-  tlsIdentity?: TlsIdentity,
+  tlsIdentity?: { certPem: string; keyPem: string },
   timeoutMs?: number
 ): typeof fetch {
   return createPinnedFetch({
