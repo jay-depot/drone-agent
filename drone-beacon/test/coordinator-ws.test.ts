@@ -33,11 +33,15 @@ vi.mock('../src/routes/context.js', async () => {
 class FakeWebSocket extends EventEmitter {
   static instances: FakeWebSocket[] = [];
   static OPEN = 1;
+  static lastOptions: Record<string, unknown> | undefined;
   sent: string[] = [];
   readyState = FakeWebSocket.OPEN;
+  options: Record<string, unknown> | undefined;
 
-  constructor() {
+  constructor(_url?: string, options?: Record<string, unknown>) {
     super();
+    this.options = options;
+    FakeWebSocket.lastOptions = options;
     FakeWebSocket.instances.push(this);
   }
 
@@ -220,6 +224,47 @@ describe('beacon reverse-channel client', () => {
       .map(call => String(call[0]))
       .find(msg => msg.includes('Connecting to coordinator reverse channel'));
     expect(connectLog).toContain('(client certificate: present)');
+  });
+
+  it('passes rejectUnauthorized: false in the WS options', () => {
+    startClient('https://coord.test:3456');
+    expect(FakeWebSocket.lastOptions).toMatchObject({
+      rejectUnauthorized: false,
+    });
+  });
+
+  it('destroys the socket on a coordinator fingerprint mismatch', () => {
+    startCoordinatorWsClient(
+      'https://coord.test:3456',
+      undefined,
+      'ab'.repeat(32)
+    );
+    const ws = FakeWebSocket.instances.at(-1)!;
+    const destroy = vi.fn();
+    ws.emit('upgrade', {
+      socket: {
+        getPeerCertificate: () => ({ fingerprint256: 'cd'.repeat(32) }),
+        destroy,
+      },
+    });
+    expect(destroy).toHaveBeenCalledTimes(1);
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('fingerprint mismatch on WS upgrade')
+    );
+  });
+
+  it('accepts a matching coordinator fingerprint', () => {
+    const fp = 'ab'.repeat(32);
+    startCoordinatorWsClient('https://coord.test:3456', undefined, fp);
+    const ws = FakeWebSocket.instances.at(-1)!;
+    const destroy = vi.fn();
+    ws.emit('upgrade', {
+      socket: {
+        getPeerCertificate: () => ({ fingerprint256: fp.toUpperCase() }),
+        destroy,
+      },
+    });
+    expect(destroy).not.toHaveBeenCalled();
   });
 
   it('resets reconnect backoff after a successful open', async () => {

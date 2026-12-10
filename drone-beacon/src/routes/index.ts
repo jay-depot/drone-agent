@@ -28,6 +28,7 @@ export {
   setSearchIndexer,
   setRankingConfig,
   setBeaconAddress,
+  setBeaconUseHttps,
   setBeaconInfo,
   triggerCoordinatorSync,
 } from './context.js';

@@ -23,6 +23,7 @@ function coordinatorFetch(url: string, init?: RequestInit): Promise<Response> {
 let coordinatorClient: CoordinatorClient | undefined;
 let beaconHost = 'localhost';
 let beaconPort = 3457;
+let beaconUseHttps = false;
 
 export { setBeaconInfo, getBeaconInfo } from '../beacon-info.js';
 export type { BeaconInfo } from '../beacon-info.js';
@@ -68,8 +69,13 @@ export function setBeaconAddress(host: string, port: number) {
   beaconPort = port;
 }
 
+export function setBeaconUseHttps(useHttps: boolean) {
+  beaconUseHttps = useHttps;
+}
+
 export function getBeaconUrl(): string {
-  return `http://${beaconHost}:${beaconPort}`;
+  const scheme = beaconUseHttps ? 'https' : 'http';
+  return `${scheme}://${beaconHost}:${beaconPort}`;
 }
 
 /**

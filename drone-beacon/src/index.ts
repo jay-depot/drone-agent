@@ -37,6 +37,7 @@ import {
   registerRoutes,
   setCoordinatorClient,
   setBeaconAddress,
+  setBeaconUseHttps,
   setBeaconInfo,
   triggerCoordinatorSync,
   setSearchIndexer,
@@ -417,6 +418,8 @@ export async function main() {
     maxConcurrentSpawns: config.maxConcurrentSpawns,
     beaconHost: config.host === '0.0.0.0' ? 'localhost' : config.host,
     beaconPort: config.port,
+    useHttps: config.useHttps,
+    beaconCertPath: path.join(config.configDir, 'beacon-cert.pem'),
   };
   initSpawner(spawnerConfig);
   logger.info(
@@ -435,6 +438,7 @@ export async function main() {
     config.host === '0.0.0.0' ? 'localhost' : config.host,
     config.port
   );
+  setBeaconUseHttps(config.useHttps);
 
   setBeaconInfo({
     id: config.beaconId,
@@ -475,7 +479,11 @@ export async function main() {
     // Start the reverse-channel WebSocket client so the coordinator can push
     // spawn/message commands to this beacon (instead of calling it inbound).
     const coordinatorBase = `${config.coordinatorUseHttps ? 'https' : 'http'}://${config.coordinatorHost}:${config.coordinatorPort}`;
-    startCoordinatorWsClient(coordinatorBase, tlsIdentity);
+    startCoordinatorWsClient(
+      coordinatorBase,
+      tlsIdentity,
+      coordinatorTlsFingerprint
+    );
 
     try {
       const result = await coordinatorClient.registerBeacon(

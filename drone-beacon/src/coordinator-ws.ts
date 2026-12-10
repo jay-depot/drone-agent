@@ -1,5 +1,6 @@
 import WebSocket from 'ws';
 import type { TlsIdentity } from 'drone-swarm-common/tls';
+import { pinWsUpgrade } from 'drone-swarm-common';
 import { logger } from './logger.js';
 import { announceFingerprint } from './fingerprint-announce.js';
 import { triggerCoordinatorSync } from './routes/context.js';
@@ -38,6 +39,7 @@ interface CommandMessage {
 let ws: WebSocket | null = null;
 let coordinatorUrl = '';
 let tlsIdentity: TlsIdentity | undefined;
+let expectedFingerprint: string | undefined;
 let reconnectTimer: NodeJS.Timeout | null = null;
 let stopped = false;
 let attempts = 0;
@@ -48,10 +50,12 @@ let attempts = 0;
  */
 export function startCoordinatorWsClient(
   url: string,
-  identity?: TlsIdentity
+  identity?: TlsIdentity,
+  pinnedFingerprint?: string
 ): void {
   coordinatorUrl = url;
   tlsIdentity = identity;
+  expectedFingerprint = pinnedFingerprint;
   stopped = false;
   connect();
 }
@@ -85,9 +89,10 @@ function connect(): void {
   const wsUrl = protocol + coordinatorUrl.slice(coordinatorUrl.indexOf('//'));
 
   const options: WebSocket.ClientOptions = {
-    // Certificate is verified externally against pinned fingerprint
     // codeql[js/disabling-certificate-verification]
-    rejectUnauthorized: false, // self-signed coordinator cert; verified via fingerprint pinning elsewhere
+    // Self-signed coordinator cert; the peer certificate is pinned below via
+    // pinWsUpgrade (a fingerprint mismatch destroys the socket).
+    rejectUnauthorized: false,
   };
   if (tlsIdentity) {
     options.cert = tlsIdentity.certPem;
@@ -101,6 +106,12 @@ function connect(): void {
     scheduleReconnect();
     return;
   }
+
+  pinWsUpgrade(ws, expectedFingerprint, observed =>
+    logger.warn(
+      `Coordinator TLS fingerprint mismatch on WS upgrade (got ${observed}); refusing socket`
+    )
+  );
 
   ws.on('open', () => {
     logger.info('Connected to coordinator reverse channel');
