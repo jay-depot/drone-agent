@@ -78,6 +78,14 @@ export interface CoordinatorClient {
   ): Promise<{ status: 'pending' | 'approved' | 'rejected' }>;
   confirmFingerprint(): Promise<void>;
   pollForApproval(): Promise<BeaconStatusResponse>;
+  /**
+   * Ask the coordinator's CA to sign a CSR for this node's identity key
+   * (ADR 317). Returns undefined when the node is not (yet) approved or the
+   * coordinator is unreachable — the enrollment timer retries.
+   */
+  issueClientCert(
+    csrPem: string
+  ): Promise<{ certPem: string; notAfter: number } | undefined>;
   heartbeat(): Promise<void>;
   fetchPersonas(): Promise<Persona[]>;
   fetchSkills(): Promise<Skill[]>;
@@ -216,7 +224,14 @@ export interface SessionInfo {
 
 export interface CoordinatorClientOptions {
   identity: BeaconIdentity;
-  tlsIdentity: TlsIdentity;
+  tlsIdentity?: TlsIdentity;
+  /**
+   * Mutable client-certificate holder (ADR 317). When set it is presented as
+   * the mTLS client certificate instead of `tlsIdentity`; the object is read
+   * per request, so renewal can swap its contents without recreating the
+   * client.
+   */
+  clientCert?: { certPem: string; keyPem: string };
   useHttps?: boolean;
   /** Coordinator TLS certificate PEM to pin as the `ca` value. */
   expectedCoordinatorCertPem?: string;
@@ -233,7 +248,7 @@ export function createCoordinatorClient(
   const cfetch = createCoordinatorFetch(
     baseUrl,
     options.expectedCoordinatorCertPem,
-    options.tlsIdentity,
+    options.clientCert ?? options.tlsIdentity,
     options.timeoutMs
   );
 
@@ -307,6 +322,38 @@ export function createCoordinatorClient(
         }
       } catch (err) {
         logger.warn(`Failed to announce fingerprint confirmation: ${err}`);
+      }
+    },
+
+    async issueClientCert(
+      csrPem: string
+    ): Promise<{ certPem: string; notAfter: number } | undefined> {
+      const timestamp = Date.now();
+      const signature = signBeaconPayload(
+        options.identity.privateKeyPem,
+        `${config.beaconId}:${timestamp}:${csrPem}`
+      );
+      try {
+        const res = await cfetch(`${baseUrl}/api/beacons/trust/issue`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            nodeId: config.beaconId,
+            timestamp,
+            csrPem,
+            sig: signature,
+          }),
+        });
+        if (!res.ok) {
+          logger.warn(
+            `Client-cert issuance unavailable: ${res.status} (node may be pending approval)`
+          );
+          return undefined;
+        }
+        return (await res.json()) as { certPem: string; notAfter: number };
+      } catch (err) {
+        logger.warn(`Client-cert issuance failed: ${err}`);
+        return undefined;
       }
     },
 

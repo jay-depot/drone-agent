@@ -1,5 +1,4 @@
 import { createCoordinatorFetch } from './coordinator-client.js';
-import type { TlsIdentity } from 'drone-swarm-common/tls';
 import {
   dequeueDueOutbox,
   markOutboxDelivered,
@@ -15,8 +14,9 @@ const DEFAULT_MAX_ATTEMPTS = 10;
 export interface OutboxFlusherOptions {
   /** Returns the coordinator base URL, or undefined when not configured. */
   getBaseUrl: () => string | undefined;
-  /** Beacon TLS identity, presented as the mTLS client certificate. */
-  tlsIdentity?: TlsIdentity;
+  /** Beacon client certificate (PEM pair), presented as the mTLS client
+  * certificate. A mutable holder reference is read per request. */
+  tlsIdentity?: { certPem: string; keyPem: string };
   /** Expected coordinator TLS certificate PEM to pin as the `ca` value. */
   expectedCoordinatorCertPem?: string;
   /** Request timeout for outbound coordinator HTTP calls, in milliseconds. */

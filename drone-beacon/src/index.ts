@@ -50,6 +50,7 @@ import {
   setOutboxEnabled,
 } from './coordinator-client.js';
 import { createOutboxFlusher } from './outbox-flusher.js';
+import { createClientCertEnrollment } from './client-cert-enrollment.js';
 import { resolveDroneExecutable } from 'drone-core';
 import {
   initCoordinatorTrust,
@@ -431,6 +432,10 @@ export async function main() {
 
   // Set up coordinator client if configured
   let coordinatorClient: CoordinatorClient | undefined;
+  let clientCertHolder: { certPem: string; keyPem: string } | undefined;
+  let clientCertEnrollment:
+    | ReturnType<typeof createClientCertEnrollment>
+    | undefined;
   if (config.coordinatorHost && config.coordinatorPort) {
     const coordinatorBase = `${config.coordinatorUseHttps ? 'https' : 'http'}://${config.coordinatorHost}:${config.coordinatorPort}`;
 
@@ -456,9 +461,19 @@ export async function main() {
     });
     const coordinatorCertPem = getCoordinatorCertPem();
 
+    // ADR 317: when the coordinator link is HTTPS, present a mutable
+    // client-cert holder as the mTLS identity. Seeded with the legacy RSA
+    // pair (D11 transition); the enrollment timer swaps in the CA-issued
+    // cert once the node holds one, and per-request readers (pinned fetch,
+    // WS reconnect) pick up the swap with no re-wiring.
+    clientCertHolder = config.coordinatorUseHttps
+      ? { certPem: tlsIdentity.certPem, keyPem: tlsIdentity.keyPem }
+      : undefined;
+
     const coordinatorClientOptions: CoordinatorClientOptions = {
       identity,
       tlsIdentity,
+      clientCert: clientCertHolder,
       useHttps: config.coordinatorUseHttps,
       expectedCoordinatorCertPem: coordinatorCertPem,
       timeoutMs: DEFAULT_COORDINATOR_REQUEST_TIMEOUT_MS,
@@ -478,7 +493,11 @@ export async function main() {
 
     // Start the reverse-channel WebSocket client so the coordinator can push
     // spawn/message commands to this beacon (instead of calling it inbound).
-    startCoordinatorWsClient(coordinatorBase, tlsIdentity, coordinatorCertPem);
+    startCoordinatorWsClient(
+      coordinatorBase,
+      clientCertHolder ?? tlsIdentity,
+      coordinatorCertPem
+    );
 
     try {
       const result = await coordinatorClient.registerBeacon(
@@ -539,6 +558,21 @@ export async function main() {
       logger.warn(
         `Failed to register with coordinator: ${err}. Running in offline mode.`
       );
+    }
+
+    // ADR 317: with an HTTPS coordinator link, keep a CA-issued client cert
+    // enrolled and renewed. Starts even when registration failed — the timer
+    // retries every 60 s until the node holds a cert.
+    if (config.coordinatorUseHttps && clientCertHolder) {
+      clientCertEnrollment = createClientCertEnrollment({
+        configDir: config.configDir,
+        nodeId: beaconId,
+        identity,
+        issue: csr => coordinatorClient!.issueClientCert(csr),
+        holder: clientCertHolder,
+      });
+      clientCertEnrollment.start();
+      logger.info('Client-cert enrollment scheduled (ADR 317)');
     }
   }
 
@@ -633,7 +667,7 @@ export async function main() {
     setOutboxEnabled(true);
     outboxFlusher = createOutboxFlusher({
       getBaseUrl: () => coordinatorClient?.getBaseUrl(),
-      tlsIdentity,
+      tlsIdentity: clientCertHolder ?? tlsIdentity,
       expectedCoordinatorCertPem: getCoordinatorCertPem(),
       timeoutMs: DEFAULT_COORDINATOR_REQUEST_TIMEOUT_MS,
       intervalMs: Math.min(config.syncIntervalMinutes * 60 * 1000, 60000),
@@ -658,6 +692,7 @@ export async function main() {
       clearInterval(spawnRootsRescanInterval);
     }
     outboxFlusher?.stop();
+    clientCertEnrollment?.stop();
 
     cleanupAllSpawns();
     await app.close();
