@@ -25,6 +25,10 @@ export type ResumeArgvInput = {
   beaconHost?: string;
   /** CLI --beacon-port, only when explicitly set. */
   beaconPort?: number;
+  /** CLI --beacon-https / --no-beacon-https, only when explicitly set. */
+  beaconUseHttps?: boolean;
+  /** CLI --beacon-cert-path, only when explicitly set. */
+  beaconCertPath?: string;
 };
 
 /**
@@ -47,6 +51,15 @@ export function buildResumeArgv(input: ResumeArgvInput): string[] {
   }
   if (input.beaconPort !== undefined) {
     argv.push('--beacon-port', String(input.beaconPort));
+  }
+  if (input.beaconUseHttps === true) {
+    argv.push('--beacon-https');
+  }
+  if (input.beaconUseHttps === false) {
+    argv.push('--no-beacon-https');
+  }
+  if (input.beaconCertPath) {
+    argv.push('--beacon-cert-path', input.beaconCertPath);
   }
   return argv;
 }
