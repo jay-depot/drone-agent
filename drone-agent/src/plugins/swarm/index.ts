@@ -25,6 +25,7 @@ import type { SwarmConfig } from './config.js';
 import {
   DEFAULT_BEACON_HOST,
   DEFAULT_BEACON_PORT,
+  DEFAULT_BEACON_CERT_PATH,
   BeaconConfigInjector,
 } from './config.js';
 import { createSwarmContext } from './context.js';
@@ -124,12 +125,18 @@ export function createSwarmPlugin(
     register: async registration => {
       // Read user configuration from config.json
       const userSwarmConfig = registration.getConfig().swarm ?? {};
+      // CLI-provided values (`config`) win over config-file values
+      // (`userSwarmConfig`); defaults come last.
       const beaconHost =
-        userSwarmConfig.beaconHost ?? config.beaconHost ?? DEFAULT_BEACON_HOST;
+        config.beaconHost ?? userSwarmConfig.beaconHost ?? DEFAULT_BEACON_HOST;
       const beaconPort =
-        userSwarmConfig.beaconPort ?? config.beaconPort ?? DEFAULT_BEACON_PORT;
+        config.beaconPort ?? userSwarmConfig.beaconPort ?? DEFAULT_BEACON_PORT;
       const beaconUseHttps =
-        userSwarmConfig.beaconUseHttps ?? config.beaconUseHttps ?? false;
+        config.beaconUseHttps ?? userSwarmConfig.beaconUseHttps ?? false;
+      const beaconCertPath =
+        config.beaconCertPath ??
+        userSwarmConfig.beaconCertPath ??
+        DEFAULT_BEACON_CERT_PATH;
       // The engine owns the session id (host-seeded via --session-id /
       // DRONE_SESSION_ID); read it from `_runtime` rather than minting. The
       // plugin-config values stay as a fallback for hosts that predate the

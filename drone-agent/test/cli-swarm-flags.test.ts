@@ -48,6 +48,31 @@ describe('parseCliInvocation — swarm spawn flags', () => {
     );
   });
 
+  it('parses --beacon-https and --no-beacon-https', () => {
+    expect(
+      parseCliInvocation(['--beacon-https']).options.beaconUseHttps
+    ).toBe(true);
+    expect(
+      parseCliInvocation(['--no-beacon-https']).options.beaconUseHttps
+    ).toBe(false);
+  });
+
+  it('parses --beacon-cert-path', () => {
+    const inv = parseCliInvocation([
+      '--beacon-cert-path',
+      '/home/u/.drone-beacon/beacon-cert.pem',
+    ]);
+    expect(inv.options.beaconCertPath).toBe(
+      '/home/u/.drone-beacon/beacon-cert.pem'
+    );
+  });
+
+  it('leaves the beacon scheme/cert options undefined when unset', () => {
+    const inv = parseCliInvocation([]);
+    expect(inv.options.beaconUseHttps).toBeUndefined();
+    expect(inv.options.beaconCertPath).toBeUndefined();
+  });
+
   it('parses --task and --working-dir without throwing', () => {
     const inv = parseCliInvocation([
       '--swarm',

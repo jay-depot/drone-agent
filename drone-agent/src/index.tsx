@@ -126,11 +126,15 @@ async function main(): Promise<void> {
       modelOverride: invocation.options.modelOverride,
       beaconHost: invocation.options.beaconHost,
       beaconPort: invocation.options.beaconPort,
+      beaconUseHttps: invocation.options.beaconUseHttps,
+      beaconCertPath: invocation.options.beaconCertPath,
     },
     swarmConfig: {
       sessionId: invocation.options.sessionId,
       beaconHost: invocation.options.beaconHost,
       beaconPort: invocation.options.beaconPort,
+      beaconUseHttps: invocation.options.beaconUseHttps,
+      beaconCertPath: invocation.options.beaconCertPath,
     },
     buildFragmentMessages: async () => {
       const engine = getEngine();

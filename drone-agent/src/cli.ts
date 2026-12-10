@@ -13,6 +13,10 @@ export type CliOptions = {
   beaconHost?: string;
   /** Beacon port override (falls through to swarm config). */
   beaconPort?: number;
+  /** Beacon HTTPS override (falls through to swarm config). */
+  beaconUseHttps?: boolean;
+  /** Path to the beacon certificate for pinning (falls through to swarm config). */
+  beaconCertPath?: string;
   /** Initial task for a beacon-spawned agent (becomes the first user turn). */
   task?: string;
   /** Working directory for a beacon-spawned agent (already set as process cwd). */
@@ -85,6 +89,9 @@ const HELP_MAIN =
     '  --spawn-id <id>              Spawn record id (set by the swarm spawner)',
     '  --beacon-host <host>         Beacon host override',
     '  --beacon-port <port>         Beacon port override',
+    '  --beacon-https               Connect to the beacon over HTTPS',
+    '  --no-beacon-https            Connect to the beacon over plain HTTP',
+    '  --beacon-cert-path <path>    Beacon TLS certificate to pin (loopback beacons)',
     '  --task <text>                Initial task for a spawned agent',
     '  --working-dir <dir>          Working directory for the session',
     '  --extension-hint <hint>      Origin hint set by the spawning extension',
@@ -232,6 +239,12 @@ export function parseCliArgs(argv: string[]): CliInvocation {
         throw new Error(`Invalid --beacon-port value: ${argv[i]}`);
       }
       options.beaconPort = parsed;
+    } else if (arg === '--beacon-https') {
+      options.beaconUseHttps = true;
+    } else if (arg === '--no-beacon-https') {
+      options.beaconUseHttps = false;
+    } else if (arg === '--beacon-cert-path' && i + 1 < argv.length) {
+      options.beaconCertPath = argv[++i];
     } else if (arg === '--task' && i + 1 < argv.length) {
       options.task = argv[++i];
     } else if (arg === '--working-dir' && i + 1 < argv.length) {
