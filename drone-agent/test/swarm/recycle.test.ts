@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type WebSocket from 'ws';
 import type { DronePluginRegistration } from 'drone-core';
 import { createSwarmContext } from '../../src/plugins/swarm/context.js';
 import {
@@ -121,7 +122,9 @@ describe('recycleSwarmSession', () => {
     expect(ctx.sessionId).toBe('new-session');
     expect(ctx.wsUrl).toBe('ws://beacon.test/ws?agentId=new-session');
     // The stale socket was closed.
-    expect((stale as unknown as FakeWebSocket).closed).toBe(true);
+    expect(
+      (stale as unknown as InstanceType<typeof FakeWebSocket>).closed
+    ).toBe(true);
     // A new socket was constructed on the new URL.
     const latest = FakeWebSocket.instances.at(-1);
     expect(latest?.url).toBe('ws://beacon.test/ws?agentId=new-session');

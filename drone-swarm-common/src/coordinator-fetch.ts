@@ -95,10 +95,7 @@ export function createPinnedFetch(options: PinnedFetchOptions): typeof fetch {
         // codeql[js/disabling-certificate-verification]
         (options as https.RequestOptions).rejectUnauthorized = false;
         (options as https.RequestOptions).checkServerIdentity =
-          buildCheckServerIdentity(
-            expectedFingerprint,
-            onFirstFingerprint
-          );
+          buildCheckServerIdentity(expectedFingerprint, onFirstFingerprint);
         if (tlsIdentity) {
           (options as https.RequestOptions).cert = tlsIdentity.certPem;
           (options as https.RequestOptions).key = tlsIdentity.keyPem;
@@ -190,7 +187,7 @@ export function createCoordinatorFetch(
   });
 }
 
-type UpgradeResponse = {
+export type UpgradeResponse = {
   socket?: {
     getPeerCertificate?: () => { fingerprint256?: string } | false;
     destroy?: () => void;

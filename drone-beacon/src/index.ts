@@ -306,10 +306,7 @@ export async function main() {
   // Resolve a stable beacon id: an explicit --id wins, else reuse the id the
   // identity file already holds, else mint one. This keeps the keypair stable
   // across restarts (the identity file is keyed on the id).
-  const beaconId = await resolveBeaconId(
-    config.beaconId,
-    config.configDir
-  );
+  const beaconId = await resolveBeaconId(config.beaconId, config.configDir);
 
   if (config.sessionEnd) {
     configureSessionEndHook({

@@ -400,9 +400,13 @@ export function createSwarmPlugin(
           'config'
         );
       if (configCap) {
-        beaconConfigInjector = new BeaconConfigInjector(baseUrl, message => {
-          registration.logger.warn(message);
-        }, ctx.fetch);
+        beaconConfigInjector = new BeaconConfigInjector(
+          baseUrl,
+          message => {
+            registration.logger.warn(message);
+          },
+          ctx.fetch
+        );
         configCap.registerInjector(beaconConfigInjector);
         registration.logger.info('Registered beacon config injector');
       } else {

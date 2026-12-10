@@ -62,12 +62,12 @@ set them in the beacon's `ranking` block instead.
 The swarm plugin resolves the beacon connection from these keys. A CLI flag
 wins over the config-file value (ADR 315).
 
-| Key                     | Meaning                                                                |
-| ----------------------- | ---------------------------------------------------------------------- |
-| `swarm.beaconHost`      | Beacon hostname (default `localhost`)                                  |
-| `swarm.beaconPort`      | Beacon port (default `3457`)                                           |
-| `swarm.beaconUseHttps`  | Connect to the beacon over HTTPS (default false)                       |
-| `swarm.beaconCertPath`  | Beacon TLS certificate to pin — used only when the beacon host is loopback (default `~/.drone-beacon/beacon-cert.pem`) |
+| Key                    | Meaning                                                                                                                |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `swarm.beaconHost`     | Beacon hostname (default `localhost`)                                                                                  |
+| `swarm.beaconPort`     | Beacon port (default `3457`)                                                                                           |
+| `swarm.beaconUseHttps` | Connect to the beacon over HTTPS (default false)                                                                       |
+| `swarm.beaconCertPath` | Beacon TLS certificate to pin — used only when the beacon host is loopback (default `~/.drone-beacon/beacon-cert.pem`) |
 
 ## Related
 

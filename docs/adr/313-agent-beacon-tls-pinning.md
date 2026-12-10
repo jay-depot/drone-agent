@@ -21,7 +21,7 @@ mechanism exists; the agent just did not use it.
 
 A second defect blocked the WebSocket half: the agent used Node's **global**
 `WebSocket` (the undici WHATWG implementation). Its constructor takes one
-argument — the second is a *subprotocol*, not a TLS options object — so TLS
+argument — the second is a _subprotocol_, not a TLS options object — so TLS
 options passed to it are silently ignored. Pinning the beacon socket required a
 different library.
 

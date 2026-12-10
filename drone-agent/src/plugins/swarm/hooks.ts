@@ -116,11 +116,14 @@ export async function updateSwarmSessionPersona(
   personaId: string | null
 ): Promise<void> {
   try {
-    const res = await ctx.fetch(`${ctx.baseUrl}/agents/${ctx.sessionId}/persona`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ personaId }),
-    });
+    const res = await ctx.fetch(
+      `${ctx.baseUrl}/agents/${ctx.sessionId}/persona`,
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ personaId }),
+      }
+    );
     if (!res.ok) {
       ctx.registration.logger.warn(
         `Failed to update session persona: ${res.status}`

@@ -1,16 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
-import { pinWsUpgrade } from '../src/coordinator-fetch.js';
+import {
+  pinWsUpgrade,
+  type UpgradeResponse,
+} from '../src/coordinator-fetch.js';
 
-type Listener = (res: unknown) => void;
+type Listener = (res: UpgradeResponse) => void;
 
 /** Minimal fake of the `ws` library surface pinWsUpgrade depends on. */
 class FakeWs {
   private listeners: Listener[] = [];
-  on(event: string, listener: Listener): this {
+  on(event: 'upgrade', listener: Listener): this {
     if (event === 'upgrade') this.listeners.push(listener);
     return this;
   }
-  emitUpgrade(res: unknown): void {
+  emitUpgrade(res: UpgradeResponse): void {
     for (const listener of this.listeners) listener(res);
   }
 }

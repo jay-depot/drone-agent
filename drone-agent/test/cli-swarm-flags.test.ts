@@ -49,9 +49,9 @@ describe('parseCliInvocation — swarm spawn flags', () => {
   });
 
   it('parses --beacon-https and --no-beacon-https', () => {
-    expect(
-      parseCliInvocation(['--beacon-https']).options.beaconUseHttps
-    ).toBe(true);
+    expect(parseCliInvocation(['--beacon-https']).options.beaconUseHttps).toBe(
+      true
+    );
     expect(
       parseCliInvocation(['--no-beacon-https']).options.beaconUseHttps
     ).toBe(false);

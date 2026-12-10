@@ -515,7 +515,9 @@ function createWikiLintTool(ctx: SwarmContext): DroneToolDefinition {
     },
     execute: async () => {
       try {
-        const res = await ctx.fetch(`${ctx.baseUrl}/wiki/lint`, { method: 'POST' });
+        const res = await ctx.fetch(`${ctx.baseUrl}/wiki/lint`, {
+          method: 'POST',
+        });
         if (!res.ok) {
           return JSON.stringify({ success: false, error: 'Lint failed' });
         }

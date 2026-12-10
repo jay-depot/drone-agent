@@ -42,23 +42,23 @@ The agent uses the global Node `WebSocket`. That object ignores TLS options. Its
 
 ## Step list
 
-| Step | Agent | Depends on | Deliverable |
-| --- | --- | --- | --- |
-| 1 | code | — | Shared constants and certificate helpers in `drone-swarm-common` |
-| 2 | code | 1 | `createPinnedFetch` and `pinWsUpgrade` in `drone-swarm-common` |
-| 3 | code | 2 | Item 7: coordinator request timeout |
-| 4 | code | 2 | Item 8: reverse-channel WebSocket pin |
-| 5 | code | — | Item 4: spawner sends the beacon scheme and cert path |
-| 6 | code | — | Item 10: stable beacon id |
-| 7 | code | 1 | Agent config key `beaconCertPath` in `drone-core` and the swarm plugin |
-| 8 | code | 7 | Agent CLI flags and the precedence fix |
-| 9 | code | 2, 7, 8 | Item 5: agent beacon trust store |
-| 10 | code | 2, 9 | Item 5: pinned fetch in the swarm plugin |
-| 11 | code | 2, 9 | Item 5: `ws` library and the pinned WebSocket |
-| 12 | code | 8 | Herdr resume command carries the new flags |
-| 13 | code | 3,4,5,6,10,11 | Tests |
-| 14 | worker | 3,4,5,6,11 | ADRs and documentation |
-| 15 | review | all | Final check against the validation criteria |
+| Step | Agent  | Depends on    | Deliverable                                                            |
+| ---- | ------ | ------------- | ---------------------------------------------------------------------- |
+| 1    | code   | —             | Shared constants and certificate helpers in `drone-swarm-common`       |
+| 2    | code   | 1             | `createPinnedFetch` and `pinWsUpgrade` in `drone-swarm-common`         |
+| 3    | code   | 2             | Item 7: coordinator request timeout                                    |
+| 4    | code   | 2             | Item 8: reverse-channel WebSocket pin                                  |
+| 5    | code   | —             | Item 4: spawner sends the beacon scheme and cert path                  |
+| 6    | code   | —             | Item 10: stable beacon id                                              |
+| 7    | code   | 1             | Agent config key `beaconCertPath` in `drone-core` and the swarm plugin |
+| 8    | code   | 7             | Agent CLI flags and the precedence fix                                 |
+| 9    | code   | 2, 7, 8       | Item 5: agent beacon trust store                                       |
+| 10   | code   | 2, 9          | Item 5: pinned fetch in the swarm plugin                               |
+| 11   | code   | 2, 9          | Item 5: `ws` library and the pinned WebSocket                          |
+| 12   | code   | 8             | Herdr resume command carries the new flags                             |
+| 13   | code   | 3,4,5,6,10,11 | Tests                                                                  |
+| 14   | worker | 3,4,5,6,11    | ADRs and documentation                                                 |
+| 15   | review | all           | Final check against the validation criteria                            |
 
 ---
 
@@ -113,7 +113,13 @@ export interface PinnedFetchOptions {
 }
 
 export function createPinnedFetch(options: PinnedFetchOptions): typeof fetch {
-  const { baseUrl, expectedFingerprint, onFirstFingerprint, tlsIdentity, timeoutMs } = options;
+  const {
+    baseUrl,
+    expectedFingerprint,
+    onFirstFingerprint,
+    tlsIdentity,
+    timeoutMs,
+  } = options;
   // ... the current body, unchanged ...
 }
 
@@ -152,7 +158,9 @@ type UpgradeResponse = {
  * socket.
  */
 export function pinWsUpgrade(
-  ws: { on(event: 'upgrade', listener: (res: UpgradeResponse) => void): unknown },
+  ws: {
+    on(event: 'upgrade', listener: (res: UpgradeResponse) => void): unknown;
+  },
   expectedFingerprint: string | undefined,
   onMismatch?: (observed: string) => void
 ): void {
@@ -510,9 +518,13 @@ export async function saveBeaconTrust(
   trust: BeaconTrust
 ): Promise<void> {
   if (!existsSync(trustDir)) await mkdir(trustDir, { recursive: true });
-  await writeFile(path.join(trustDir, TRUST_FILENAME), JSON.stringify(trust, null, 2), {
-    mode: 0o600,
-  });
+  await writeFile(
+    path.join(trustDir, TRUST_FILENAME),
+    JSON.stringify(trust, null, 2),
+    {
+      mode: 0o600,
+    }
+  );
 }
 
 export function isLoopbackHost(host: string): boolean {
@@ -544,7 +556,9 @@ export async function resolveBeaconTrust(opts: {
       const fp = await readCertFingerprint(opts.certPath);
       return { expectedFingerprint: fp };
     } catch (err) {
-      opts.warn(`Could not read beacon certificate at ${opts.certPath}: ${err}`);
+      opts.warn(
+        `Could not read beacon certificate at ${opts.certPath}: ${err}`
+      );
     }
   }
 
@@ -604,7 +618,9 @@ const trust = await resolveBeaconTrust({
   beaconHost,
   beaconUseHttps,
   certPath: beaconCertPath,
-  trustDir: registration.getConfig().configDir ?? path.join(os.homedir(), '.drone-agent'),
+  trustDir:
+    registration.getConfig().configDir ??
+    path.join(os.homedir(), '.drone-agent'),
   warn: message => registration.logger.warn(message),
 });
 const pinnedFetch = createPinnedFetch({

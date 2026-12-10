@@ -87,7 +87,10 @@ describe('swarm beacon config precedence', () => {
   });
 
   it('falls back to the config file when the CLI value is absent', async () => {
-    const url = await beaconUrl({}, { beaconHost: 'file-host', beaconPort: 2222 });
+    const url = await beaconUrl(
+      {},
+      { beaconHost: 'file-host', beaconPort: 2222 }
+    );
     expect(url).toBe('http://file-host:2222');
   });
 
