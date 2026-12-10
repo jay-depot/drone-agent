@@ -58,7 +58,8 @@ describe('Persona Routes', () => {
         id: 'dupe',
         name: 'Dupe',
         description: 'dupe',
-        systemPrompt: '---\nname: dupe\ntoolCallLimit: 30\ntoolCallLimit: 10\n---\nBody',
+        systemPrompt:
+          '---\nname: dupe\ntoolCallLimit: 30\ntoolCallLimit: 10\n---\nBody',
       },
     });
     expect(res.statusCode).toBe(201);

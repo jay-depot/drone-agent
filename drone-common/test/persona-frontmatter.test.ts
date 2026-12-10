@@ -76,7 +76,10 @@ describe('parsePersonaFrontmatter', () => {
     const codes = result.diagnostics.map(d => d.code);
     expect(codes).toEqual(['duplicate-key', 'duplicate-key']);
     expect(result.diagnostics.every(d => d.severity === 'warning')).toBe(true);
-    expect(result.diagnostics.map(d => d.key)).toEqual(['toolCallLimit', 'name']);
+    expect(result.diagnostics.map(d => d.key)).toEqual([
+      'toolCallLimit',
+      'name',
+    ]);
   });
 
   it('drops a non-positive toolCallLimit and warns', () => {

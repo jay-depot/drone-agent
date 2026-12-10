@@ -30,6 +30,7 @@ limit**, and no error, warning, or log. A tool allowlist that is `undefined` is
 not enforced. This is a security-adjacent silent failure.
 
 We also found:
+
 - A duplicate key is last-wins with no complaint. The real
   `coordinator-wiki-librarian` defect was a duplicate `toolCallLimit` (150, then
   50); the value 50 silently applied.
@@ -88,6 +89,7 @@ the seed. Add tests that fail if the fix is reverted.
 Each step lists its agent, files, dependencies, and tests. Execute in order.
 
 ### Step 1 — Add the shared parser to `drone-common`
+
 - **Agent:** coder. **Depends on:** none.
 - **Files:** `drone-common/src/persona-frontmatter.ts` (new),
   `drone-common/src/index.ts` (add one export).
@@ -99,9 +101,7 @@ Each step lists its agent, files, dependencies, and tests. Execute in order.
 export type PersonaFrontmatterSeverity = 'error' | 'warning';
 
 export type PersonaFrontmatterDiagnosticCode =
-  | 'unclosed-frontmatter'
-  | 'duplicate-key'
-  | 'invalid-tool-call-limit';
+  'unclosed-frontmatter' | 'duplicate-key' | 'invalid-tool-call-limit';
 
 export type PersonaFrontmatterDiagnostic = {
   severity: PersonaFrontmatterSeverity;
@@ -141,7 +141,7 @@ export function parsePersonaFrontmatter(
   - If the content starts with `---\n` and the regular expression does **not**
     match: unclosed fence. Return
     `{ valid: false, diagnostics: [<error, code 'unclosed-frontmatter'>],
-      fields: {}, body: '' }`.
+  fields: {}, body: '' }`.
   - Otherwise scan the frontmatter block. This scan is a faithful port of the
     current `_parsePersonaMdInternal` scanner: quote stripping
     (`'…'` and `"…"`), the flat arrays `fragments` / `skills` / `tools`, the
@@ -166,6 +166,7 @@ export function parsePersonaFrontmatter(
   parser branch is reverted.
 
 ### Step 2 — Make the loader an adapter; add the logger and the registry
+
 - **Agent:** coder. **Depends on:** Step 1.
 - **File:** `drone-agent/src/plugins/persona/loader.ts`.
 - **Changes:**
@@ -183,24 +184,25 @@ export function getRejectedPersonas(): RejectedPersona[];
 export function clearRejectedPersonas(): void;
 ```
 
-  - `_parsePersonaMdInternal(id, content, scope?)` calls the shared parser and
-    maps `fields` and `body` to `DronePersonaDefinition`. Defaults stay:
-    `name = fields.name ?? id`; `description = fields.description ?? \`Persona: ${id}\``;
-    `systemPromptOverride = body.trim() || undefined`. This function does **not
-    throw**.
-  - `loadPersonasFromDir(dir, scope, logger?)`:
-    - Clear the registry entries whose `scope` equals the current `scope` (so the
-      user reload and the project reload do not clobber each other).
-    - For each persona file, parse it. If `valid` is false, call
-      `logger?.warn(\`persona "${id}" ... ${reason}\`)`, push `{ id, reason, scope }`,
-      and **skip** the file. Otherwise push the definition.
-  - `loadPersonas(projectDir)` continues to load the user dir then the project dir.
+- `_parsePersonaMdInternal(id, content, scope?)` calls the shared parser and
+  maps `fields` and `body` to `DronePersonaDefinition`. Defaults stay:
+  `name = fields.name ?? id`; `description = fields.description ?? \`Persona: ${id}\``;
+`systemPromptOverride = body.trim() || undefined`. This function does **not
+  throw**.
+- `loadPersonasFromDir(dir, scope, logger?)`:
+  - Clear the registry entries whose `scope` equals the current `scope` (so the
+    user reload and the project reload do not clobber each other).
+  - For each persona file, parse it. If `valid` is false, call
+    `logger?.warn(\`persona "${id}" ... ${reason}\`)`, push `{ id, reason, scope }`,
+    and **skip** the file. Otherwise push the definition.
+- `loadPersonas(projectDir)` continues to load the user dir then the project dir.
 - **Tests (this step's own):** extend `drone-agent/test/persona-loader.test.ts`.
   A persona with an unclosed fence is not returned; `getRejectedPersonas()`
   contains its `{ id, reason }`; the fake logger received a warning. A bare file
   still loads.
 
 ### Step 3 — Pass the logger from the providers
+
 - **Agent:** coder. **Depends on:** Step 2.
 - **Files:** `drone-agent/src/plugins/persona-provider-project/index.ts`,
   `drone-agent/src/plugins/persona-provider-user/index.ts`.
@@ -208,6 +210,7 @@ export function clearRejectedPersonas(): void;
   `loadPersonasFromDir`.
 
 ### Step 4 — Distinguish "refused" from "not found" at session start
+
 - **Agent:** coder. **Depends on:** Step 2.
 - **File:** `drone-agent/src/plugins/persona/index.ts` (the `onSessionStart` hook).
 - **Change:** when the explicit `--persona` flag does not resolve, look up the id
@@ -217,6 +220,7 @@ export function clearRejectedPersonas(): void;
   env/config candidate.
 
 ### Step 5 — Point `derivePersonaMetadata` at the shared parser
+
 - **Agent:** coder. **Depends on:** Step 1.
 - **File:** `drone-swarm-common/src/persona-metadata.ts`.
 - **Change:** delete `FRONTMATTER_RE` and the manual scan. Re-implement:
@@ -243,6 +247,7 @@ export function derivePersonaMetadata(
   nested-key case).
 
 ### Step 6 — Wizard validation
+
 - **Agent:** coder. **Depends on:** Step 1.
 - **File:** `drone-agent/src/plugins/persona/wizard.ts` (`validatePersonaOutput`).
 - **Change:** call `parsePersonaFrontmatter(candidate)`. If `valid` is false,
@@ -252,6 +257,7 @@ export function derivePersonaMetadata(
   candidate throws.
 
 ### Step 7 — Swarm reload skips refused personas
+
 - **Agent:** coder. **Depends on:** Step 1.
 - **File:** `drone-agent/src/plugins/swarm/providers.ts` (`reloadFromBeacon`).
 - **Change:** for each persona, call `parsePersonaFrontmatter(p.systemPrompt)`.
@@ -259,6 +265,7 @@ export function derivePersonaMetadata(
   existing `parsePersonaMd(p.id, p.systemPrompt)`. Keep the outer `try`/`catch`.
 
 ### Step 8 — Coordinator route enforcement
+
 - **Agent:** coder. **Depends on:** Step 1.
 - **Files:** `drone-coordinator/src/routes/personas.ts`,
   `drone-coordinator/package.json` (add `"drone-common": "workspace:*"`).
@@ -272,6 +279,7 @@ export function derivePersonaMetadata(
   `200`.
 
 ### Step 9 — Beacon route enforcement and the writer error surface
+
 - **Agent:** coder. **Depends on:** Step 1.
 - **Files:** `drone-beacon/src/routes/personas.ts`,
   `drone-beacon/package.json` (add `"drone-common": "workspace:*"`),
@@ -284,6 +292,7 @@ export function derivePersonaMetadata(
   unclosed fence return `400`.
 
 ### Step 10 — Coordinator UI editor
+
 - **Agent:** coder. **Depends on:** Step 1.
 - **File:** `drone-coordinator-ui/src/pages/persona-editor.tsx`.
 - **Change:**
@@ -298,6 +307,7 @@ export function derivePersonaMetadata(
   appears.
 
 ### Step 11 — Coordinator UI detail page
+
 - **Agent:** coder. **Depends on:** Step 1.
 - **File:** `drone-coordinator-ui/src/pages/persona-detail.tsx`.
 - **Change:** parse `persona.systemPrompt`. If `valid` is false, render a warning
@@ -307,6 +317,7 @@ export function derivePersonaMetadata(
   persona shows the warning.
 
 ### Step 12 — Fix the `coordinator-admin` seed
+
 - **Agent:** coder. **Depends on:** none.
 - **File:** `drone-coordinator/src/default-assets.ts`.
 - **Change:** the `coordinator-admin` seed's `systemPrompt` opens with `---` and
@@ -337,9 +348,10 @@ toolCallLimit: 30
 ---
 ```
 
-  The prompt body (`# Coordinator Admin` onward) is unchanged.
+The prompt body (`# Coordinator Admin` onward) is unchanged.
 
 ### Step 13 — Seed-time validation test
+
 - **Agent:** coder. **Depends on:** Steps 8 and 12.
 - **File:** `drone-coordinator/test/default-assets.test.ts`.
 - **Change:** add a test that seeds into the test DB, then reads each seeded
@@ -350,6 +362,7 @@ toolCallLimit: 30
   It must fail if the `coordinator-admin` fence is reverted.
 
 ### Step 14 — Loader and parser regression tests
+
 - **Agent:** coder. **Depends on:** Steps 1–2.
 - **Files:** `drone-agent/test/persona-tool-call-limit.test.ts`,
   `drone-agent/test/persona-cli-flag.test.ts`, and the new
@@ -366,6 +379,7 @@ toolCallLimit: 30
   fence, update it to the new behavior and record the reason.
 
 ### Step 15 — ADR and docs
+
 - **Agent:** coder (docs). **Depends on:** all code steps.
 - **Files:** `docs/adr/311-persona-frontmatter-validation.md` (new),
   `docs/adr/index.md` (add the row for 311),
@@ -377,6 +391,7 @@ toolCallLimit: 30
   `followup-adr-index-duplicate-rows-and-missing-entries`).
 
 ### Step 16 — Check the work against the plan
+
 - **Agent:** code / reviewer. **Depends on:** all steps.
 - Run the full validation list in section 4. Confirm each validation criterion.
   For every new test, confirm it fails when its matching source change is
@@ -431,3 +446,56 @@ All must pass. Tests are the fast suite (`pnpm run test`).
 - The coordinator→beacon sync path is not validated (D9); it is trusted.
 - Removing the built-in personas, and the broader tool-canonicalization of every
   seed, are out of scope.
+
+## 6. Execution summary (2026-12-10, code persona, branch `rc/beta-1`)
+
+All 16 steps executed. Commits: 32f00557 (pre-work), then one per step
+(cd69d4c8, 871757ba, 988141a4, 587af4e1, 02789353, f8aa7787, efd4a2b2, 917c5318,
+5aacfd01, 47f50571, 67bc2f58, afb6681b, 0ddf2c11) plus a final one.
+
+- **Step 1** — `drone-common/src/persona-frontmatter.ts` added; exported from
+  `drone-common/src/index.ts`; 9 tests.
+- **Step 2** — loader is an adapter; `getRejectedPersonas()` /
+  `clearRejectedPersonas()` added; `drone-agent` gained the `drone-common` dep
+  (package.json + tsconfig reference).
+- **Step 3** — both providers pass `registration.logger`.
+- **Step 4** — session start throws `persona "<id>" could not be loaded: <reason>`
+  for a refused explicit persona.
+- **Step 5** — `derivePersonaMetadata` re-based on the shared parser; the
+  duplicate regex deleted.
+- **Step 6** — the wizard throws on an invalid candidate.
+- **Step 7** — `reloadFromBeacon` skips a refused persona.
+- **Step 8** — coordinator `POST`/`PUT /personas` return `400` on an error
+  diagnostic; `drone-coordinator` gained the `drone-common` dep.
+- **Step 9** — beacon routes return `400`; the agent's swarm persona writers
+  surface the server error body (`serverErrorDetail`); `drone-beacon` gained the
+  dep.
+- **Step 10/11** — the UI editor blocks on any diagnostic and shows the resolved
+  summary; the detail page flags a broken persona.
+- **Step 12/13** — the `coordinator-admin` seed fence closed and tools made
+  canonical; a seed-time validity test added.
+- **Step 14** — duplicate-key first-wins, non-throwing `parsePersonaMd` on an
+  unclosed fence, and a `--persona` refused-persona bail test.
+- **Step 15** — ADR 311 + `docs/adr/index.md` row + project-wiki stub and index
+  row.
+
+### Validation (all pass)
+
+LSP clean; `pnpm run lint` clean; `pnpm -r run build` clean;
+`tsc -p tsconfig.test.json` clean; `pnpm run test` = 5105 passed / 19 skipped;
+below the five bite checks. Criterion 15 is N/A — no Dockerfile changed, and
+every relevant Dockerfile already copies and builds `drone-common`.
+
+### Bite checks (each reverted, then restored from `/tmp` backups)
+
+1. Parser error branch → `persona-frontmatter.test.ts` "reports an unclosed fence
+   as a blocking error" FAILED.
+2. Loader refusal branch → 2 loader tests FAILED.
+3. Coordinator POST guard → "POST /personas rejects an unclosed frontmatter fence
+   with 400" FAILED.
+4. Seed fence → "every seeded persona parses without an error diagnostic" FAILED
+   naming `coordinator-admin`.
+5. Duplicate-key warning branch → "keeps the first value of a duplicate key and
+   warns" FAILED.
+
+No open items were resolved beyond the plan; the non-goals stand unchanged.

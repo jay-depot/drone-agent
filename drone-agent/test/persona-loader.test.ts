@@ -383,9 +383,13 @@ describe('loadPersonasFromDir — frontmatter validation', () => {
       await writePersona(
         personaDir,
         'broken',
-        ['---', 'name: Broken', 'tools:', '  - file__*', 'Body with no close'].join(
-          '\n'
-        )
+        [
+          '---',
+          'name: Broken',
+          'tools:',
+          '  - file__*',
+          'Body with no close',
+        ].join('\n')
       );
 
       const logger = {

@@ -14,9 +14,7 @@
 export type PersonaFrontmatterSeverity = 'error' | 'warning';
 
 export type PersonaFrontmatterDiagnosticCode =
-  | 'unclosed-frontmatter'
-  | 'duplicate-key'
-  | 'invalid-tool-call-limit';
+  'unclosed-frontmatter' | 'duplicate-key' | 'invalid-tool-call-limit';
 
 export type PersonaFrontmatterDiagnostic = {
   severity: PersonaFrontmatterSeverity;

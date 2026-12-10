@@ -19,9 +19,7 @@ import { parsePersonaFrontmatter } from 'drone-common';
 function resolvedSummary(systemPrompt: string): string {
   const { fields } = parsePersonaFrontmatter(systemPrompt);
   const limit =
-    fields.toolCallLimit !== undefined
-      ? `${fields.toolCallLimit}`
-      : 'default';
+    fields.toolCallLimit !== undefined ? `${fields.toolCallLimit}` : 'default';
   const allowlist =
     fields.allowedTools !== undefined
       ? `${fields.allowedTools.length} tools allowlisted`

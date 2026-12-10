@@ -1,5 +1,14 @@
 ---
-tags: [decision, persona, frontmatter, validation, drone-common, silent-failure, bug-fix]
+tags:
+  [
+    decision,
+    persona,
+    frontmatter,
+    validation,
+    drone-common,
+    silent-failure,
+    bug-fix,
+  ]
 related:
   [
     228-persona-resolution-order.md,
