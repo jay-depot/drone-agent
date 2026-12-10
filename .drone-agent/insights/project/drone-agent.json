@@ -1824,5 +1824,9 @@
   {
     "timestamp": "2026-12-10T00:55:25.672Z",
     "insight": "The tool-result size guard (ADR 310) had six holes; the load-bearing one was ordering, not absence. The per-call `toolResult` emit fired inside the `Promise.all` map BEFORE the truncation block, so the TUI (which commits on that event, ADR 288) received raw content while the session got the capped copy. A guard placed at the session-append seam cannot protect a consumer that observes an earlier event. When adding a budget that two consumers must agree on, apply it at the earliest seam both consumers share (here, before the emit), and give the later consumer (the batch append) its own separate budget."
+  },
+  {
+    "timestamp": "2026-12-10T01:26:49.386Z",
+    "insight": "Persona frontmatter parsing is implemented twice with the same regex (drone-agent persona loader + drone-swarm-common persona-metadata.ts), and the browser UI cannot import either. The single shared pure parser belongs in drone-common (zero deps, \"types\": [], already consumed by the UI and by drone-swarm-common). Because drone-coordinator-ui avoids drone-core/drone-swarm-common deliberately, drone-common is the only seam that reaches the loader (node), the metadata deriver (node), and the browser UI. A duplicate-key frontmatter is real: the coordinator-wiki-librarian once carried toolCallLimit 150 then 50, and last-wins silently applied 50 — first-wins is the safer default when an allowlist is at stake."
   }
 ]
