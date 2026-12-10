@@ -356,6 +356,8 @@ export type DroneSwarmConfig = {
   beaconPort?: number;
   /** Whether to use HTTPS when connecting to the beacon. */
   beaconUseHttps?: boolean;
+  /** Path to the beacon's TLS certificate, used to pin it when the beacon is local. */
+  beaconCertPath?: string;
   /** Optional session ID override for this agent. */
   sessionId?: string;
 };

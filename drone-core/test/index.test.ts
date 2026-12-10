@@ -135,6 +135,16 @@ describe('createDefaultAgentConfig', () => {
     ).toThrow();
   });
 
+  it('accepts swarm.beaconCertPath through the schema', () => {
+    const parsed = parseConfigWithSchema(
+      { swarm: { beaconCertPath: '/home/u/.drone-beacon/beacon-cert.pem' } },
+      'test'
+    );
+    expect(parsed.swarm?.beaconCertPath).toBe(
+      '/home/u/.drone-beacon/beacon-cert.pem'
+    );
+  });
+
   it('leaves search.paths[].ragSource undefined by default', () => {
     const config = createDefaultAgentConfig();
     expect(config.search.paths).toEqual([]);

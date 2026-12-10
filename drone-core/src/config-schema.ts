@@ -411,6 +411,7 @@ export const PartialDroneAgentConfigSchema = Type.Partial(
       beaconHost: Type.Optional(Type.String()),
       beaconPort: Type.Optional(PositiveInteger),
       beaconUseHttps: Type.Optional(Type.Boolean()),
+      beaconCertPath: Type.Optional(Type.String()),
       sessionId: Type.Optional(Type.String()),
     }),
   })

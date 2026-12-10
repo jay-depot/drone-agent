@@ -11,15 +11,23 @@ export type UnderlayResolution =
 /**
  * Configuration for the swarm plugin.
  */
+import os from 'node:os';
+import path from 'node:path';
 export interface SwarmConfig {
   beaconHost?: string;
   beaconPort?: number;
   beaconUseHttps?: boolean;
+  beaconCertPath?: string;
   sessionId?: string;
 }
 
 export const DEFAULT_BEACON_HOST = 'localhost';
 export const DEFAULT_BEACON_PORT = 3457;
+export const DEFAULT_BEACON_CERT_PATH = path.join(
+  os.homedir(),
+  '.drone-beacon',
+  'beacon-cert.pem'
+);
 
 export type FlatUnderlayMap = Record<string, unknown>;
 
