@@ -87,4 +87,42 @@ describe('Swarm node Identity', () => {
     expect(parsed.id).toBe('ext-test');
     expect(parsed.publicKey).toBe(identity.publicKey);
   });
+
+  it('should return undefined when no identity file exists', async () => {
+    const { readStoredIdentityId } = await import('../src/identity.js');
+    expect(await readStoredIdentityId(configDir)).toBeUndefined();
+  });
+
+  it('should return the stored id from an existing identity file', async () => {
+    const { loadOrCreateIdentity, readStoredIdentityId } =
+      await import('../src/identity.js');
+    await loadOrCreateIdentity('stable-node', configDir);
+    expect(await readStoredIdentityId(configDir)).toBe('stable-node');
+  });
+
+  it('should keep a stable id and keypair across two runs', async () => {
+    const { loadOrCreateIdentity, resolveBeaconId } =
+      await import('../src/identity.js');
+
+    // First run: empty config dir, no explicit id.
+    const firstId = await resolveBeaconId(undefined, configDir);
+    expect(firstId).toMatch(/^beacon-/);
+    const first = await loadOrCreateIdentity(firstId, configDir);
+
+    // Second run: no explicit id, but the identity file now holds one.
+    const secondId = await resolveBeaconId(undefined, configDir);
+    expect(secondId).toBe(firstId);
+    const second = await loadOrCreateIdentity(secondId, configDir);
+    expect(second.publicKey).toBe(first.publicKey);
+    expect(second.privateKeyPem).toBe(first.privateKeyPem);
+  });
+
+  it('should let an explicit id win over the stored id', async () => {
+    const { loadOrCreateIdentity, resolveBeaconId } =
+      await import('../src/identity.js');
+    await loadOrCreateIdentity('stored-node', configDir);
+    expect(await resolveBeaconId('explicit-node', configDir)).toBe(
+      'explicit-node'
+    );
+  });
 });

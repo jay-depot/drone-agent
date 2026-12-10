@@ -88,6 +88,7 @@ import {
 } from 'drone-swarm-common/tls';
 import {
   loadOrCreateIdentity,
+  resolveBeaconId,
   DEFAULT_COORDINATOR_PORT,
   DEFAULT_COORDINATOR_USE_HTTPS,
   DEFAULT_COORDINATOR_REQUEST_TIMEOUT_MS,
@@ -125,7 +126,7 @@ interface Config {
   coordinatorHost?: string;
   coordinatorPort?: number;
   coordinatorUseHttps: boolean;
-  beaconId: string;
+  beaconId?: string;
   beaconName: string;
   useHttps: boolean;
   spawnAgentPath: string;
@@ -150,7 +151,6 @@ export async function parseArgs(): Promise<Config> {
     host: DEFAULT_HOST,
     configDir: DEFAULT_CONFIG_DIR,
     dbPath: path.join(DEFAULT_CONFIG_DIR, DEFAULT_DB_FILENAME),
-    beaconId: `beacon-${Date.now()}`,
     beaconName: 'default-beacon',
     spawnAgentPath: DEFAULT_SPAWN_AGENT_PATH,
     spawnTimeoutMs: DEFAULT_SPAWN_TIMEOUT_MS,
@@ -303,10 +303,18 @@ export async function main() {
     process.exit(0);
   }
 
+  // Resolve a stable beacon id: an explicit --id wins, else reuse the id the
+  // identity file already holds, else mint one. This keeps the keypair stable
+  // across restarts (the identity file is keyed on the id).
+  const beaconId = await resolveBeaconId(
+    config.beaconId,
+    config.configDir
+  );
+
   if (config.sessionEnd) {
     configureSessionEndHook({
       trigger: config.sessionEnd,
-      beaconId: config.beaconId,
+      beaconId,
       commandTimeoutMs:
         config.sessionEnd.type === 'command' &&
         config.sessionEnd.commandTimeoutMs !== undefined
@@ -392,10 +400,7 @@ export async function main() {
   setKnowledgeBaseDir(path.join(config.configDir, 'knowledge-base'));
 
   // Load or create beacon identity (Ed25519 keypair)
-  const identity = await loadOrCreateIdentity(
-    config.beaconId,
-    config.configDir
-  );
+  const identity = await loadOrCreateIdentity(beaconId, config.configDir);
   logger.info(
     `Beacon identity loaded (public key: ${identity.publicKeyHex.slice(0, 16)}...)`
   );
@@ -441,7 +446,7 @@ export async function main() {
   setBeaconUseHttps(config.useHttps);
 
   setBeaconInfo({
-    id: config.beaconId,
+    id: beaconId,
     name: config.beaconName,
     coordinatorHost: config.coordinatorHost ?? null,
     coordinatorPort: config.coordinatorPort ?? null,
@@ -468,7 +473,7 @@ export async function main() {
       {
         host: config.coordinatorHost,
         port: config.coordinatorPort,
-        beaconId: config.beaconId,
+        beaconId,
         beaconName: config.beaconName,
       },
       coordinatorClientOptions
