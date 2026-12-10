@@ -8,7 +8,7 @@ tags:
   - swarm
   - workstream-5
 created: 2026-12-10T03:33:46.093Z
-updated: 2026-12-10T03:33:46.093Z
+updated: 2026-12-10T04:09:33.356Z
 ---
 
 # Plan — Workstream 5: Networking Edge Cases
@@ -774,3 +774,38 @@ All of these must pass. The final step of the plan is to check them.
 ## Open follow-up (not in this plan)
 
 Workstream 1 item 13 (the CI release workflow with Trusted Publishing and `publishConfig.provenance`) still has no plan. Its blocker is gone now that the packages are published.
+
+---
+
+## Execution summary (2026-12-10, branch rc/beta-1)
+
+**STATUS: COMPLETE.** All 15 steps done. All 12 validation criteria pass.
+
+Commits: `c669165b` (steps 1-3), `ec32b385` (4-5), `1c63d973` (6), `284fa5b0` (7), `5dceba67` (8), `f88f0926` (9), `f3c3f002` (10), `42d38d2d` (11), `f9c2d3f9` (12), `56843a0c` (13 fix), `5a080ed3` (14), `163cfa5e` (prettier + recycle.test typing + this memory).
+
+### What shipped
+
+- **Item 4** — `SpawnerConfig.useHttps`/`beaconCertPath`; the spawner emits `--beacon-https`/`--beacon-cert-path`; `setBeaconUseHttps` makes `getBeaconUrl()` scheme-aware; the agent CLI gained the three flags; the Herdr resume argv carries them.
+- **Item 5** — `beacon-trust.ts` resolves the pin (loopback cert read, else TOFU); `createPinnedFetch` (+ `pinWsUpgrade`) is the one shared helper; every swarm HTTP call routes through the pinned fetch; the beacon WebSocket uses the `ws` library with the upgrade pin.
+- **Item 7** — `DEFAULT_COORDINATOR_REQUEST_TIMEOUT_MS` (15s) threaded into `CoordinatorClientOptions` and `OutboxFlusherOptions`.
+- **Item 8** — the reverse-channel WebSocket pins the coordinator cert via `pinWsUpgrade`; the false comment is deleted.
+- **Item 10** — `resolveBeaconId` (--id > stored id > `beacon-<uuid>`); the `beacon-${Date.now()}` default is gone; the keypair is stable across runs.
+- **Precedence** — CLI wins over config file for all four beacon keys.
+- **ADRs 313/314/315**; docs updated (`swarm-plugin.md`, `config-system.md`, ADR index).
+
+### Validation (all pass)
+
+LSP clean; `pnpm run lint` clean; `pnpm -r run build` clean; `pnpm run test` = 5148 passed / 19 skipped / 0 failed; `tsc -p tsconfig.test.json` clean. Criteria 6-12 are covered by tests (spawner flags, beacon-trust loopback pin + TOFU, coordinator-ws pin, get-beacon-url scheme, resolveBeaconId stability, precedence).
+
+### Deviations from the plan (all improvements, recorded)
+
+1. **`ctx.fetch` is the pinned fetch only when `beaconUseHttps`; else the native `fetch`.** Over plain HTTP there is no certificate to pin, and `createPinnedFetch` uses `http.request` directly, which would bypass test fetch-stubs. This kept 16 swarm tests working and is the honest behaviour.
+2. **`checkServerIdentity` was NOT set on the beacon WebSocket.** Node never calls it when `rejectUnauthorized: false` (the ADR 122 trap); `pinWsUpgrade` is the real enforcement, mirroring `extension-server.ts`. The plan's Step 11 sample included it.
+3. **`BeaconConfigInjector`'s default `fetchImpl` defers to the global `fetch` at call time** (`(...args) => fetch(...args)`), not at construction, so a test that spies on `global.fetch` after building the injector still observes its calls.
+4. **The `beacon-identity.json` stable-id test uses an extracted `resolveBeaconId`** (the plan's inline `main()` snippet was not testable). `readStoredIdentityId` + `resolveBeaconId` live in `drone-swarm-common/src/identity.ts`.
+5. **The trust dir is always `~/.drone-agent`** (`os.homedir()`), matching the memory/self-improvement plugins. `registration.getConfig()` has no `configDir` field.
+6. **The ADR index rows were inserted with a shell splice**, not `apply_diff` (the table rows are enormous; a diff anchor is impractical).
+
+### Forced consequence (found during planning, not the plan)
+
+The agent used Node's **global** WHATWG `WebSocket`, whose second argument is a subprotocol, not TLS options — so it silently ignores a pin. `drone-agent` gained `ws` + `@types/ws`. `context.ts`'s `ws` field is now the `ws` library type; the four test fixtures that stubbed the global `WebSocket` mock `ws` instead.
