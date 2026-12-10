@@ -1,6 +1,8 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -97,6 +99,68 @@ beforeEach(async () => {
 afterEach(async () => {
   await rm(dataDir, { recursive: true, force: true });
 });
+
+const execFileAsync = promisify(execFile);
+
+function toOpenSSLDate(epochMs: number): string {
+  return (
+    new Date(epochMs).toISOString().replace(/[-:T]/g, '').slice(0, 14) + 'Z'
+  );
+}
+
+/** Write a <dir>/node-client-cert.pem cache entry; returns the cert PEM. */
+async function forgeCacheEntry(
+  dir: string,
+  dates: { notBefore: number; notAfter: number }
+): Promise<string> {
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'drone-ext-leaf-'));
+  const keyPath = path.join(tmpDir, 'k.pem');
+  const csrPath = path.join(tmpDir, 'r.pem');
+  const leafPath = path.join(tmpDir, 'leaf.pem');
+  try {
+    await execFileAsync('openssl', [
+      'genpkey',
+      '-algorithm',
+      'ed25519',
+      '-out',
+      keyPath,
+    ]);
+    await execFileAsync('openssl', [
+      'req',
+      '-new',
+      '-key',
+      keyPath,
+      '-subj',
+      '/CN=forge',
+      '-out',
+      csrPath,
+    ]);
+    await execFileAsync('openssl', [
+      'x509',
+      '-req',
+      '-in',
+      csrPath,
+      '-signkey',
+      keyPath,
+      '-not_before',
+      toOpenSSLDate(dates.notBefore),
+      '-not_after',
+      toOpenSSLDate(dates.notAfter),
+      '-out',
+      leafPath,
+    ]);
+    const leafPem = await readFile(leafPath, 'utf-8');
+    const keyPem = await readFile(keyPath, 'utf-8');
+    await writeFile(
+      path.join(dir, 'node-client-cert.pem'),
+      `${leafPem}\n${keyPem}`,
+      { mode: 0o600 }
+    );
+    return leafPem;
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true });
+  }
+}
 
 const baseOpts = {
   coordinatorUrl: 'http://127.0.0.1:3456',
@@ -451,6 +515,38 @@ describe('createExtensionNode', () => {
     ).toBeInstanceOf(Function);
     expect(options).toHaveProperty('cert');
     expect(options).toHaveProperty('key');
+    await node.stop();
+  });
+
+  it('presents a fresh CA client cert from the cache over https', async () => {
+    const certPem = await forgeCacheEntry(dataDir, {
+      notBefore: Date.now() - 60_000,
+      notAfter: Date.now() + 3_600_000,
+    });
+    const node = await createExtensionNode({
+      ...baseOpts,
+      dataDir,
+      coordinatorUrl: 'https://127.0.0.1:3456',
+    });
+    const [, options] = FakeWebSocket.args[0] as [string, Record<string, unknown>];
+    expect(options.cert).toBe(certPem);
+    await node.stop();
+  });
+
+  it('falls back to the RSA identity when the cached client cert is expired', async () => {
+    const expiredPem = await forgeCacheEntry(dataDir, {
+      notBefore: Date.now() - 3_600_000,
+      notAfter: Date.now() - 60_000,
+    });
+    const node = await createExtensionNode({
+      ...baseOpts,
+      dataDir,
+      coordinatorUrl: 'https://127.0.0.1:3456',
+    });
+    const [, options] = FakeWebSocket.args[0] as [string, Record<string, unknown>];
+    expect(options.cert).not.toBe(expiredPem);
+    expect(options.cert).toContain('BEGIN CERTIFICATE');
+    expect(options.key).toBeTruthy();
     await node.stop();
   });
 

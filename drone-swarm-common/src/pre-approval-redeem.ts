@@ -3,6 +3,8 @@ import { loadOrCreateIdentity } from './identity.js';
 import { loadOrCreateTlsIdentity } from './tls.js';
 import { createCoordinatorFetch } from './coordinator-fetch.js';
 import { saveCoordinatorTrust } from './coordinator-trust.js';
+import { generateCsr, writeClientCertCache } from './client-cert.js';
+import { logger } from './logger.js';
 import { EXTENSION_PROTOCOL_VERSION } from 'drone-core';
 import {
   buildRedemptionSignaturePayload,
@@ -77,6 +79,18 @@ export async function redeemPreApprovalToken(
     );
   }
 
+  // ADR 317: offer a CSR so the coordinator issues a CA client cert during
+  // redemption. Fail-soft: a CSR generation failure redeems without one and
+  // the node keeps presenting its legacy RSA identity.
+  let csrPem: string | undefined;
+  try {
+    csrPem = await generateCsr(opts.id, identity.privateKeyPem);
+  } catch (err) {
+    logger.warn(
+      `CSR generation failed; redeeming without a client cert: ${err}`
+    );
+  }
+
   const redemption = {
     durableId: token.durableId,
     clientKey: identity.publicKey,
@@ -93,6 +107,7 @@ export async function redeemPreApprovalToken(
           token.burnKey,
           buildRedemptionSignaturePayload(redemption)
         ),
+        ...(csrPem ? { csrPem } : {}),
       }),
     }
   );
@@ -100,6 +115,22 @@ export async function redeemPreApprovalToken(
     throw new Error(
       `Redemption failed: ${redeem.status} ${await redeem.text()}`
     );
+  }
+
+  // Cache the CA-issued client cert when the redemption returned one; the
+  // node presents it on the reverse channel until it expires (re-issuance on
+  // restart, ADR 317).
+  try {
+    const redeemBody = (await redeem.json()) as { certPem?: string };
+    if (csrPem && redeemBody.certPem) {
+      await writeClientCertCache(opts.dataDir, {
+        certPem: redeemBody.certPem,
+        keyPem: identity.privateKeyPem,
+      });
+      logger.info('Client certificate captured from redemption');
+    }
+  } catch (err) {
+    logger.warn(`Failed to cache the client certificate: ${err}`);
   }
 
   await saveCoordinatorTrust(opts.dataDir, {

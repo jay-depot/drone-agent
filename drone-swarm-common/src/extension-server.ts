@@ -1,6 +1,7 @@
 import WebSocket from 'ws';
 import { loadOrCreateIdentity } from './identity.js';
 import { loadOrCreateTlsIdentity, type TlsIdentity } from './tls.js';
+import { loadFreshClientCert } from './client-cert.js';
 import { createCoordinatorFetch } from './coordinator-fetch.js';
 import { loadCoordinatorTrust } from './coordinator-trust.js';
 import { logger } from './logger.js';
@@ -146,6 +147,11 @@ export async function createExtensionNode(
   const pinnedCertPem =
     opts.expectedCoordinatorCertPem ??
     (await loadCoordinatorTrust(opts.dataDir))?.tlsCertPem;
+  // ADR 317: present the CA-issued client cert when one was captured at
+  // redemption and is still valid; otherwise fall back to the legacy RSA
+  // identity (transition path). Extensions do not renew — re-issuance
+  // happens on restart.
+  const clientCert = await loadFreshClientCert(opts.dataDir);
   const cfetch = createCoordinatorFetch(
     opts.coordinatorUrl,
     pinnedCertPem,
@@ -283,8 +289,8 @@ export async function createExtensionNode(
           // chains to it.
           ca: pinnedCertPem,
           checkServerIdentity: () => undefined as unknown as boolean,
-          cert: tlsIdentity.certPem,
-          key: tlsIdentity.keyPem,
+          cert: clientCert?.certPem ?? tlsIdentity.certPem,
+          key: clientCert?.keyPem ?? tlsIdentity.keyPem,
         };
     try {
       ws = new WebSocket(target, wsOptions);

@@ -44,7 +44,7 @@ import {
 import { initStorage } from './storage.js';
 import { registerRoutes } from './routes/index.js';
 import { setCoordinatorTls } from './coordinator-tls.js';
-import { setSwarmCa } from './ca.js';
+import { setSwarmCa, setClientCertTtlHours } from './ca.js';
 import { setSigningIdentity } from './signing-identity.js';
 import { logger } from './logger.js';
 import {

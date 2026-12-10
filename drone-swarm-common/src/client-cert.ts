@@ -66,34 +66,80 @@ interface CachedCert extends ClientCert {
   cert: crypto.X509Certificate;
 }
 
-async function readCache(configDir: string): Promise<CachedCert | undefined> {
+/**
+ * Parse the client-cert cache file into a ClientCert, or undefined when the
+ * file is absent, corrupt, or missing either PEM block.
+ */
+export async function readClientCertCache(
+  configDir: string
+): Promise<ClientCert | undefined> {
   let raw: string;
   try {
-    raw = await fsp.readFile(path.join(configDir, CLIENT_CERT_FILENAME), 'utf-8');
+    raw = await fsp.readFile(
+      path.join(configDir, CLIENT_CERT_FILENAME),
+      'utf-8'
+    );
   } catch {
     return undefined;
   }
   const certPem = CERT_BLOCK_RE.exec(raw)?.[0];
   const keyPem = KEY_BLOCK_RE.exec(raw)?.[0];
   if (!certPem || !keyPem) return undefined;
-  try {
-    return {
-      certPem: normalizePem(certPem),
-      keyPem: normalizePem(keyPem),
-      cert: new crypto.X509Certificate(certPem),
-    };
-  } catch {
-    return undefined;
-  }
+  return {
+    certPem: normalizePem(certPem),
+    keyPem: normalizePem(keyPem),
+  };
 }
 
-async function writeCache(configDir: string, cert: ClientCert): Promise<void> {
+/**
+ * Write the client-cert cache atomically (tmp+rename, mode 0600). The cert
+ * is parsed first so a malformed PEM never poisons the cache.
+ */
+export async function writeClientCertCache(
+  configDir: string,
+  cert: ClientCert
+): Promise<void> {
+  new crypto.X509Certificate(cert.certPem);
   const cachePath = path.join(configDir, CLIENT_CERT_FILENAME);
   const tmpPath = `${cachePath}.tmp-${process.pid}-${Date.now()}`;
   await fsp.writeFile(tmpPath, `${cert.certPem}\n${cert.keyPem}`, {
     mode: 0o600,
   });
   await fsp.rename(tmpPath, cachePath);
+}
+
+/**
+ * Read the client-cert cache and return it only when the certificate has not
+ * expired. Extensions present this cert on the reverse channel; an expired
+ * cert falls back to the legacy RSA identity (the renewal loop is out of
+ * scope for extensions — re-issuance happens on restart, ADR 317).
+ */
+export async function loadFreshClientCert(
+  configDir: string
+): Promise<ClientCert | undefined> {
+  const cached = await readClientCertCache(configDir);
+  if (!cached) return undefined;
+  try {
+    if (
+      new crypto.X509Certificate(cached.certPem).validToDate.getTime() >
+      Date.now()
+    ) {
+      return cached;
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function readCache(configDir: string): Promise<CachedCert | undefined> {
+  const parsed = await readClientCertCache(configDir);
+  if (!parsed) return undefined;
+  try {
+    return { ...parsed, cert: new crypto.X509Certificate(parsed.certPem) };
+  } catch {
+    return undefined;
+  }
 }
 
 function isFresh(cert: crypto.X509Certificate, now: number): boolean {
@@ -111,14 +157,13 @@ async function issueAndCache(
 ): Promise<ClientCert> {
   const csrPem = await generateCsr(nodeId, identity.privateKeyPem);
   const issued = await issue(csrPem);
-  // Parse once so a malformed response fails here instead of poisoning the
-  // cache with an unreadable cert.
-  new crypto.X509Certificate(issued.certPem);
   const next: ClientCert = {
     certPem: normalizePem(issued.certPem),
     keyPem: identity.privateKeyPem,
   };
-  await writeCache(configDir, next);
+  // writeClientCertCache parses the cert first, so a malformed response
+  // throws here instead of poisoning the cache.
+  await writeClientCertCache(configDir, next);
   return next;
 }
 

@@ -1,5 +1,7 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -16,6 +18,7 @@ const captured: {
   bodies: unknown[];
   certPem: string | undefined;
   failOn: string | null;
+  redeemResponse?: Record<string, unknown>;
 } = { urls: [], bodies: [], certPem: undefined, failOn: null };
 
 vi.mock('../src/coordinator-fetch.js', () => ({
@@ -30,9 +33,10 @@ vi.mock('../src/coordinator-fetch.js', () => ({
       if (captured.failOn && url.includes(captured.failOn)) {
         return new Response('boom', { status: 503 });
       }
-      return new Response(JSON.stringify({ status: 'approved' }), {
-        status: 200,
-      });
+      return new Response(
+        JSON.stringify(captured.redeemResponse ?? { status: 'approved' }),
+        { status: 200 }
+      );
     };
   },
 }));
@@ -44,6 +48,48 @@ vi.mock('../src/logger.js', () => ({
 const { redeemPreApprovalToken } =
   await import('../src/pre-approval-redeem.js');
 
+const execFileAsync = promisify(execFile);
+
+/** Forge a parseable (self-signed) leaf PEM for the mock issuer to return. */
+async function forgeLeafPem(): Promise<string> {
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'drone-redeem-leaf-'));
+  const keyPath = path.join(tmpDir, 'k.pem');
+  const csrPath = path.join(tmpDir, 'r.pem');
+  const leafPath = path.join(tmpDir, 'leaf.pem');
+  try {
+    await execFileAsync('openssl', [
+      'genpkey',
+      '-algorithm',
+      'ed25519',
+      '-out',
+      keyPath,
+    ]);
+    await execFileAsync('openssl', [
+      'req',
+      '-new',
+      '-key',
+      keyPath,
+      '-subj',
+      '/CN=forge',
+      '-out',
+      csrPath,
+    ]);
+    await execFileAsync('openssl', [
+      'x509',
+      '-req',
+      '-in',
+      csrPath,
+      '-signkey',
+      keyPath,
+      '-out',
+      leafPath,
+    ]);
+    return await readFile(leafPath, 'utf-8');
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true });
+  }
+}
+
 describe('redeemPreApprovalToken', () => {
   let dataDir: string;
   let tokenPath: string;
@@ -54,6 +100,7 @@ describe('redeemPreApprovalToken', () => {
     captured.bodies = [];
     captured.certPem = undefined;
     captured.failOn = null;
+    captured.redeemResponse = undefined;
     dataDir = await mkdtemp(path.join(os.tmpdir(), 'drone-redeem-'));
     const coordinator = generateBurnKey();
     const burn = generateBurnKey();
@@ -151,6 +198,23 @@ describe('redeemPreApprovalToken', () => {
         tokenPath,
       })
     ).rejects.toThrow(/Redemption failed/);
+  });
+
+  it('offers a CSR and captures the issued client cert to the cache', async () => {
+    const leafPem = await forgeLeafPem();
+    captured.redeemResponse = { status: 'approved', certPem: leafPem };
+    await redeemPreApprovalToken({
+      coordinatorUrl: 'https://10.0.0.5:3456',
+      dataDir,
+      id: 'node-1',
+      name: 'Node One',
+      tokenPath,
+    });
+    const redeemBody = captured.bodies[1] as Record<string, string>;
+    expect(redeemBody.csrPem).toContain('CERTIFICATE REQUEST');
+    const raw = await readFile(path.join(dataDir, 'node-client-cert.pem'), 'utf-8');
+    expect(raw).toContain('BEGIN CERTIFICATE');
+    expect(raw).toContain('BEGIN PRIVATE KEY');
   });
 
   it('does not write the trust file when redemption fails', async () => {
