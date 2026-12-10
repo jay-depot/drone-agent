@@ -632,7 +632,12 @@ async function parseSseResponse(
         `MCP SSE response exceeded maximum size of ${maxSizeBytes} bytes`
       );
     }
-    buffer += decoder.decode(value, { stream: true });
+    // Some servers frame SSE lines with CRLF (per the SSE spec, \r\n is a
+    // legal line terminator). Normalize to \n so the '\n\n' separator scan
+    // below works for both framings. Safe: control characters inside SSE
+    // data payloads are JSON-escaped, so no legitimate '\r\n' byte pair
+    // occurs inside a data line's JSON.
+    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
 
     // Process complete SSE events (separated by \n\n)
     let separator: number;
@@ -811,7 +816,12 @@ function createStreamableHttpJsonRpcClient(options: {
             break;
           }
 
-          buffer += decoder.decode(value, { stream: true });
+          // Same CRLF normalization as parseSseResponse above: some
+          // servers frame SSE with \r\n, which the '\n\n' event scan
+          // below would otherwise never recognize.
+          buffer += decoder
+            .decode(value, { stream: true })
+            .replace(/\r\n/g, '\n');
           let separator: number;
           while ((separator = buffer.indexOf('\n\n')) !== -1) {
             const rawEvent = buffer.slice(0, separator);
