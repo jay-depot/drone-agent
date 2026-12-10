@@ -6,6 +6,6 @@
     "jsx": "react-jsx",
     "jsxImportSource": "react"
   },
-  "references": [{ "path": "../drone-core" }],
+  "references": [{ "path": "../drone-core" }, { "path": "../drone-common" }],
   "include": ["src/**/*.ts", "src/**/*.tsx"]
 }

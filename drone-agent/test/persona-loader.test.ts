@@ -1,5 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
-import { loadPersonas, parsePersonaMd } from '../src/plugins/persona/loader.js';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  clearRejectedPersonas,
+  getRejectedPersonas,
+  loadPersonas,
+  loadPersonasFromDir,
+  parsePersonaMd,
+} from '../src/plugins/persona/loader.js';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -361,6 +367,66 @@ describe('loadPersonas — premountedTools field', () => {
       // ...and must not leak into the keys around it.
       expect(p?.premountedTools?.file).toEqual(['read']);
       expect(p?.premountedTools?.lsp).toEqual(['inspect']);
+    });
+  });
+});
+
+describe('loadPersonasFromDir — frontmatter validation', () => {
+  beforeEach(() => {
+    clearRejectedPersonas();
+  });
+
+  it('refuses a persona with an unclosed frontmatter fence', async () => {
+    await withProjectDir(async dir => {
+      const personaDir = path.join(dir, '.drone-agent', 'personas');
+      await mkdir(personaDir, { recursive: true });
+      await writePersona(
+        personaDir,
+        'broken',
+        ['---', 'name: Broken', 'tools:', '  - file__*', 'Body with no close'].join(
+          '\n'
+        )
+      );
+
+      const logger = {
+        info: vi.fn(),
+        warn: vi.fn(),
+        error: vi.fn(),
+      };
+      const loaded = await loadPersonasFromDir(personaDir, 'project', logger);
+      expect(loaded).toEqual([]);
+      const rejected = getRejectedPersonas();
+      expect(rejected).toHaveLength(1);
+      expect(rejected[0].id).toBe('broken');
+      expect(rejected[0].scope).toBe('project');
+      expect(rejected[0].reason).toContain('Frontmatter opens');
+      expect(logger.warn).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('still loads a bare persona with no frontmatter', async () => {
+    await withProjectDir(async dir => {
+      const personaDir = path.join(dir, '.drone-agent', 'personas');
+      await mkdir(personaDir, { recursive: true });
+      await writePersona(personaDir, 'plain', 'You are plain.');
+
+      const loaded = await loadPersonasFromDir(personaDir, 'project');
+      expect(loaded).toHaveLength(1);
+      expect(loaded[0].systemPromptOverride).toBe('You are plain.');
+      expect(getRejectedPersonas()).toEqual([]);
+    });
+  });
+
+  it('clears prior refusals for the same scope on reload', async () => {
+    await withProjectDir(async dir => {
+      const personaDir = path.join(dir, '.drone-agent', 'personas');
+      await mkdir(personaDir, { recursive: true });
+      await writePersona(personaDir, 'broken', '---\nname: Broken\nBody');
+      await loadPersonasFromDir(personaDir, 'project');
+      expect(getRejectedPersonas()).toHaveLength(1);
+
+      await loadPersonasFromDir(personaDir, 'project');
+      expect(getRejectedPersonas()).toHaveLength(1);
     });
   });
 });
