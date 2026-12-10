@@ -121,7 +121,10 @@ export class BeaconConfigInjector {
   constructor(
     baseUrl: string,
     warn: (message: string) => void = () => {},
-    fetchImpl: typeof fetch = fetch
+    // Default defers to the global fetch at call time (not construction), so a
+    // test that spies on `global.fetch` after building the injector still sees
+    // its calls. Production passes the pinned `ctx.fetch` explicitly.
+    fetchImpl: typeof fetch = (...args) => fetch(...args)
   ) {
     this.baseUrl = baseUrl;
     this.warn = warn;
