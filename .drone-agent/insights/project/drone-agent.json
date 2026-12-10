@@ -1848,5 +1848,9 @@
   {
     "timestamp": "2026-12-10T03:05:28.526Z",
     "insight": "file__apply_diff can return `{\"patched\": true, \"summary\": {\"hunks\": 1, \"additions\": 0, \"deletions\": 0}}` while writing NOTHING — observed 2026-12-10 on drone-common/src/persona-frontmatter.ts. The zero additions/deletions in the summary is the tell. A patch whose only hunk is pure context (no `-`/`+` lines) parses as \"success\" but changes nothing. ALWAYS verify the change landed with a second read or a search for the new text AND absence of the old text before moving on; a `patched: true` with 0/0 is a no-op, not a success. (This is the same \"reports success but wrote nothing\" class as the project principle, now confirmed for apply_diff's hunk-summary field.)"
+  },
+  {
+    "timestamp": "2026-12-10T03:33:56.695Z",
+    "insight": "The agent's swarm WebSocket uses Node's GLOBAL `WebSocket` (undici WHATWG implementation), whose constructor arity is 1: its second argument is a SUBPROTOCOL, not a ClientOptions object. Passing `{ rejectUnauthorized, ca }` is silently ignored — no error, no effect. A code-exploration subagent asserted the global \"accepts a second ClientOptions arg\"; that claim was false and only an empirical check (node -e) caught it. Consequence: the agent->beacon TLS-trust work (WS5 item 5) cannot be done by passing options to the global WebSocket; drone-agent must add the `ws` library (already a dep of drone-beacon and drone-swarm-common). General lesson: a WHATWG-vs-node-lib WebSocket confusion is invisible to the type checker and to mocks that ignore constructor options — verify with the real constructor."
   }
 ]
