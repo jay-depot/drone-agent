@@ -52,7 +52,6 @@ export interface BeaconTrust {
   approvedAt: number | null;
   tlsFingerprint: string | null;
   fingerprintConfirmedAt: number | null;
-  verificationCode: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -74,7 +73,6 @@ export interface RegisterBeaconTrustRequest {
 
 export interface BeaconStatusResponse {
   status: BeaconTrustStatus;
-  verificationCode?: string; // Human-readable code for MitM verification
   fingerprintConfirmed?: boolean; // True once the beacon confirmed the coordinator fingerprint
 }
 

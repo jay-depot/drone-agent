@@ -343,7 +343,7 @@ token one time only.
 {
   "durableId": "3f2a…-uuid",
   "pubKey": "<coordinator Ed25519 public key, base64 SPKI>",
-  "tlsFingerprint": "<coordinator TLS cert SHA-256, hex, no colons>",
+  "tlsCertPem": "-----BEGIN CERTIFICATE-----\n…\n-----END CERTIFICATE-----\n",
   "burnKey": "-----BEGIN PRIVATE KEY-----\n…\n-----END PRIVATE KEY-----\n",
   "sig": "<base64 Ed25519 signature>"
 }
@@ -364,11 +364,11 @@ writes the trust file, and exits 0. Without the flag it serves as usual.
 
 ### The trust file and pinning
 
-The one-shot run writes `{coordinatorUrl, tlsFingerprint}` to
+The one-shot run writes `{coordinatorUrl, tlsCertPem}` to
 `<dataDir>/coordinator-trust.json` (mode `0600`). `createExtensionNode` reads
-that file when it receives no explicit fingerprint. The node **pins** the
-coordinator's TLS fingerprint, so there is no trust-on-first-use window. A
-mismatch is refused.
+that file when it receives no explicit certificate PEM. The node **pins** the
+coordinator's TLS certificate PEM as the `ca` value, so there is no
+trust-on-first-use window. A mismatch is refused.
 
 ## Constraints (v0)
 

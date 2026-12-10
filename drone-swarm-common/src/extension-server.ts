@@ -119,11 +119,10 @@ export interface CreateExtensionNodeOptions {
   /** Bounded timeout for coordinator HTTP requests. Unset means no timeout. */
   requestTimeoutMs?: number;
   /**
-   * The coordinator's TLS certificate fingerprint (hex, no colons). When set,
-   * the node pins it and refuses a mismatch (no TOFU). When unset, the node
-   * reads `<dataDir>/coordinator-trust.json` if present.
+   * The coordinator's TLS certificate PEM to pin as the `ca` value. When unset,
+   * the node reads `<dataDir>/coordinator-trust.json` if present.
    */
-  expectedCoordinatorFingerprint?: string;
+  expectedCoordinatorCertPem?: string;
 }
 
 const RECONNECT_MIN_MS = 1000;
@@ -144,13 +143,12 @@ export async function createExtensionNode(
     opts.dataDir,
     'node'
   );
-  const pinnedFingerprint =
-    opts.expectedCoordinatorFingerprint ??
-    (await loadCoordinatorTrust(opts.dataDir))?.tlsFingerprint;
+  const pinnedCertPem =
+    opts.expectedCoordinatorCertPem ??
+    (await loadCoordinatorTrust(opts.dataDir))?.tlsCertPem;
   const cfetch = createCoordinatorFetch(
     opts.coordinatorUrl,
-    pinnedFingerprint,
-    undefined,
+    pinnedCertPem,
     tlsIdentity,
     opts.requestTimeoutMs
   );
@@ -280,8 +278,11 @@ export async function createExtensionNode(
     const wsOptions: WebSocket.ClientOptions = certless
       ? { headers: { 'x-node-id': opts.id } }
       : {
-          // codeql[js/disabling-certificate-verification]
-          rejectUnauthorized: false,
+          // The coordinator cert is self-signed, so it is its own root: pinning
+          // the exact PEM as `ca` validates the peer, and no other certificate
+          // chains to it.
+          ca: pinnedCertPem,
+          checkServerIdentity: () => undefined as unknown as boolean,
           cert: tlsIdentity.certPem,
           key: tlsIdentity.keyPem,
         };
@@ -296,24 +297,6 @@ export async function createExtensionNode(
     ws.on('open', () => {
       logger.info(`Extension node ${opts.id} socket open, awaiting admission`);
       send({ type: 'manifest', ...manifest });
-    });
-
-    ws.on('upgrade', res => {
-      const socket = res.socket as unknown as {
-        getPeerCertificate?: () => { fingerprint256?: string } | false;
-        destroy?: () => void;
-      };
-      const cert = socket.getPeerCertificate?.();
-      const fp =
-        cert && typeof cert !== 'boolean'
-          ? cert.fingerprint256?.replace(/:/g, '').toLowerCase()
-          : undefined;
-      if (pinnedFingerprint && fp && fp !== pinnedFingerprint.toLowerCase()) {
-        socket.destroy?.();
-        logger.warn(
-          `Coordinator TLS fingerprint mismatch on WS upgrade; refusing socket`
-        );
-      }
     });
 
     ws.on('message', data => {

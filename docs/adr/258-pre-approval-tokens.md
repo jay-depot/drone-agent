@@ -82,6 +82,10 @@ token sig payload      = durableId + ':' + pubKey + ':' + tlsFingerprint + ':' +
 redemption sig payload = durableId + ':' + clientKey + ':' + pubKey
 ```
 
+> **UPDATED by [316-tls-pinning-via-ca](316-tls-pinning-via-ca.md)**: the token
+> signature payload field `tlsFingerprint` is now `tlsCertPem` (the coordinator
+> certificate PEM), and redemption pins that PEM as the `ca` value.
+
 **D12 — Scope.** The token targets remote (non-loopback) nodes. A loopback node
 is already auto-approved.
 
@@ -92,13 +96,15 @@ The token file stays at its fixed field set.
 verification **as** the fingerprint confirmation. It sets both
 `status='approved'` and `fingerprint_confirmed_at`.
 
-**D15 — TLS fingerprint pinning.** The token carries the coordinator's TLS
-fingerprint. The node pins it. There is no TOFU.
+**D15 — TLS certificate pinning.** The token carries the coordinator's TLS
+certificate PEM. The node pins it as the `ca` value. There is no TOFU. (Updated
+by [316-tls-pinning-via-ca](316-tls-pinning-via-ca.md): the field is
+`tlsCertPem`, not `tlsFingerprint`.)
 
 **D16 — Persistent trust file.** The one-shot run writes
-`{coordinatorUrl, tlsFingerprint}` to `<dataDir>/coordinator-trust.json` (mode
+`{coordinatorUrl, tlsCertPem}` to `<dataDir>/coordinator-trust.json` (mode
 `0600`). `createExtensionNode` reads that file when it receives no explicit
-fingerprint.
+certificate PEM.
 
 ## Token file
 

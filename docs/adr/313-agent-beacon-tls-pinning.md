@@ -7,6 +7,8 @@ related: [122-beacon-coordinator-tofu-pin.md, 302-https-default-unification.md]
 
 **Status**: Implemented
 
+> **UPDATED by [316-tls-pinning-via-ca](316-tls-pinning-via-ca.md)**: The agent→beacon pin now uses `ca: <beacon leaf PEM>` instead of the fingerprint mechanism, and the `beacon-tls-fingerprint.json` TOFU store and `pinWsUpgrade` helper are deleted. D2, D3, and the WebSocket pin details below are historical.
+
 ## Context
 
 The agent talks to the beacon over plain `fetch()` and plain `new WebSocket()`.

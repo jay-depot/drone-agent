@@ -17,10 +17,8 @@ export interface OutboxFlusherOptions {
   getBaseUrl: () => string | undefined;
   /** Beacon TLS identity, presented as the mTLS client certificate. */
   tlsIdentity?: TlsIdentity;
-  /** Expected coordinator TLS fingerprint (TOFU pin), or undefined. */
-  expectedCoordinatorFingerprint?: string;
-  /** Called with the coordinator fingerprint on first contact (TOFU). */
-  onFirstFingerprint?: (fp: string) => void;
+  /** Expected coordinator TLS certificate PEM to pin as the `ca` value. */
+  expectedCoordinatorCertPem?: string;
   /** Request timeout for outbound coordinator HTTP calls, in milliseconds. */
   timeoutMs?: number;
   intervalMs: number;
@@ -108,8 +106,7 @@ export function createOutboxFlusher(
     }
     fetcher ??= createCoordinatorFetch(
       baseUrl,
-      options.expectedCoordinatorFingerprint,
-      options.onFirstFingerprint,
+      options.expectedCoordinatorCertPem,
       options.tlsIdentity,
       options.timeoutMs
     );

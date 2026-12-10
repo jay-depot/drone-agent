@@ -1,19 +1,9 @@
-import {
-  buildCheckServerIdentity,
-  createCoordinatorFetch,
-  generateVerificationCode,
-  signBeaconPayload,
-} from 'drone-swarm-common';
+import { createCoordinatorFetch, signBeaconPayload } from 'drone-swarm-common';
 
-export { buildCheckServerIdentity, createCoordinatorFetch };
+export { createCoordinatorFetch };
 
 import { logger } from './logger.js';
-import {
-  isSwarmReady,
-  isCoordinatorTrusted,
-  getObservedCoordinatorFingerprint,
-  setBeaconVerificationCode,
-} from './coordinator-trust.js';
+import { isSwarmReady, isCoordinatorTrusted } from './coordinator-trust.js';
 import type {
   Persona,
   Skill,
@@ -85,10 +75,7 @@ export interface CoordinatorClient {
   registerBeacon(
     identity: BeaconIdentity,
     tlsFingerprint: string
-  ): Promise<{
-    status: 'pending' | 'approved' | 'rejected';
-    verificationCode?: string;
-  }>;
+  ): Promise<{ status: 'pending' | 'approved' | 'rejected' }>;
   confirmFingerprint(): Promise<void>;
   pollForApproval(): Promise<BeaconStatusResponse>;
   heartbeat(): Promise<void>;
@@ -231,10 +218,8 @@ export interface CoordinatorClientOptions {
   identity: BeaconIdentity;
   tlsIdentity: TlsIdentity;
   useHttps?: boolean;
-  /** Known SHA-256 fingerprint of the coordinator's TLS certificate (TOFU pinning). */
-  coordinatorTlsFingerprint?: string;
-  /** Called on first HTTPS connection with the observed fingerprint so callers can persist it. */
-  onFirstCoordinatorFingerprint?: (fp: string) => void;
+  /** Coordinator TLS certificate PEM to pin as the `ca` value. */
+  expectedCoordinatorCertPem?: string;
   /** Request timeout for outbound coordinator HTTP calls, in milliseconds. */
   timeoutMs?: number;
 }
@@ -247,8 +232,7 @@ export function createCoordinatorClient(
   const baseUrl = `${protocol}://${config.host}:${config.port}`;
   const cfetch = createCoordinatorFetch(
     baseUrl,
-    options.coordinatorTlsFingerprint,
-    options.onFirstCoordinatorFingerprint,
+    options.expectedCoordinatorCertPem,
     options.tlsIdentity,
     options.timeoutMs
   );
@@ -265,10 +249,7 @@ export function createCoordinatorClient(
     async registerBeacon(
       identity: BeaconIdentity,
       tlsFingerprint: string
-    ): Promise<{
-      status: 'pending' | 'approved' | 'rejected';
-      verificationCode?: string;
-    }> {
+    ): Promise<{ status: 'pending' | 'approved' | 'rejected' }> {
       logger.info(`Registering beacon with coordinator at ${baseUrl}`);
 
       const res = await cfetch(`${baseUrl}/api/beacons`, {
@@ -296,22 +277,7 @@ export function createCoordinatorClient(
       const data = (await res.json()) as BeaconStatusResponse;
       logger.info(`Beacon registered with status: ${data.status}`);
 
-      // Compute the verification code locally from the same inputs the
-      // coordinator uses. Both sides should produce the same code.
-      const verificationCode = generateVerificationCode(
-        identity.publicKey,
-        tlsFingerprint,
-        getObservedCoordinatorFingerprint() ?? ''
-      );
-      // Hold the code in memory so the compare-only /coordinator/trust
-      // endpoint can validate a code the user transcribes from the
-      // coordinator's web UI.
-      setBeaconVerificationCode(verificationCode);
-
-      return {
-        status: data.status,
-        verificationCode,
-      };
+      return { status: data.status };
     },
 
     async confirmFingerprint(): Promise<void> {

@@ -71,7 +71,6 @@ vi.mock('../src/coordinator-fetch.js', () => ({
       });
     };
   },
-  buildCheckServerIdentity: () => () => undefined,
 }));
 
 const { createExtensionNode } = await import('../src/extension-server.js');
@@ -407,7 +406,7 @@ describe('createExtensionNode', () => {
       dataDir,
       requestTimeoutMs: 1234,
     });
-    expect(captured.fetchArgs[0][4]).toBe(1234);
+    expect(captured.fetchArgs[0][3]).toBe(1234);
     await node.stop();
   });
 
@@ -446,7 +445,10 @@ describe('createExtensionNode', () => {
     });
     const [url, options] = FakeWebSocket.args[0];
     expect(url).toBe('wss://127.0.0.1:3456/ws/beacon');
-    expect(options).toMatchObject({ rejectUnauthorized: false });
+    expect(options).not.toHaveProperty('rejectUnauthorized');
+    expect(
+      (options as Record<string, unknown>).checkServerIdentity
+    ).toBeInstanceOf(Function);
     expect(options).toHaveProperty('cert');
     expect(options).toHaveProperty('key');
     await node.stop();

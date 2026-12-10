@@ -12,7 +12,11 @@ import {
   getPrinciplesDir,
   getMacroFilePath,
 } from './paths.js';
-import { fetchBeaconAsset, deleteBeaconAsset } from './beacon-client.js';
+import {
+  connectionFromOptions,
+  fetchBeaconAsset,
+  deleteBeaconAsset,
+} from './beacon-client.js';
 import { warnOnMacroCollision } from './macros.js';
 import type {
   AssetType,
@@ -38,8 +42,7 @@ export async function demoteAsset(
       type,
       id,
       fromScope,
-      options.beaconHost,
-      options.beaconPort
+      connectionFromOptions(options)
     );
     if (!data) {
       return {
@@ -113,8 +116,7 @@ export async function demoteAsset(
         type,
         id,
         fromScope,
-        options.beaconHost,
-        options.beaconPort
+        connectionFromOptions(options)
       );
       if (!result.ok) {
         return {

@@ -40,7 +40,7 @@ import {
 } from './db/index.js';
 import { initStorage } from './storage.js';
 import { registerRoutes } from './routes/index.js';
-import { setCoordinatorFingerprint } from './routes/health.js';
+import { setCoordinatorTls } from './coordinator-tls.js';
 import { setSigningIdentity } from './signing-identity.js';
 import { logger } from './logger.js';
 import {
@@ -236,7 +236,7 @@ async function handleApproveBeacon(config: Config) {
     if (existing.fingerprintConfirmedAt === null) {
       console.error(
         'Error: Beacon has not confirmed the coordinator fingerprint yet. ' +
-          'Run /trust-coordinator <code> on the beacon first.'
+          'The beacon must pin the coordinator certificate first.'
       );
       closeDatabase();
       process.exit(1);
@@ -626,7 +626,10 @@ export async function main() {
       'coordinator'
     );
     tlsOptions = getTlsOptions(tlsIdentity);
-    setCoordinatorFingerprint(tlsIdentity.fingerprint);
+    setCoordinatorTls({
+      fingerprint: tlsIdentity.fingerprint,
+      certPem: tlsIdentity.certPem,
+    });
     logger.info(`TLS certificate fingerprint: ${tlsIdentity.fingerprint}`);
   }
 

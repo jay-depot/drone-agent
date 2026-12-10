@@ -8,7 +8,7 @@ tags:
   - security
   - feat-tls-pinning-via-ca
 created: 2026-12-10T16:21:12.827Z
-updated: 2026-12-10T16:21:12.827Z
+updated: 2026-12-10T17:19:14.525Z
 ---
 
 # Plan: TLS pinning via `ca` (remove `rejectUnauthorized: false`)
@@ -64,11 +64,11 @@ Node 25.9.0, OpenSSL 3.6.5, Fastify 5.12.6.
 
 ## 4. The pin-source matrix
 
-| Client | Loopback peer | Remote peer |
-| --- | --- | --- |
-| agent to beacon | read `beacon-cert.pem` | `swarm.beaconCertPath` (operator copies the PEM) |
-| beacon to coordinator | read `coordinator-cert.pem` | pre-approval token |
-| extension to coordinator | read `coordinator-cert.pem` | pre-approval token |
+| Client                   | Loopback peer               | Remote peer                                      |
+| ------------------------ | --------------------------- | ------------------------------------------------ |
+| agent to beacon          | read `beacon-cert.pem`      | `swarm.beaconCertPath` (operator copies the PEM) |
+| beacon to coordinator    | read `coordinator-cert.pem` | pre-approval token                               |
+| extension to coordinator | read `coordinator-cert.pem` | pre-approval token                               |
 
 ## 5. The four flagged sites
 
@@ -105,7 +105,9 @@ File: `drone-swarm-common/src/coordinator-fetch.ts`.
 ```ts
 if (isHttps) {
   if (!expectedCertPem) {
-    throw new Error('HTTPS peer requires a pinned certificate (expectedCertPem)');
+    throw new Error(
+      'HTTPS peer requires a pinned certificate (expectedCertPem)'
+    );
   }
   const o = options as https.RequestOptions;
   o.ca = expectedCertPem;
@@ -170,12 +172,19 @@ New file: `drone-coordinator/src/coordinator-tls.ts`.
 ```ts
 let fingerprint: string | undefined;
 let certPem: string | undefined;
-export function setCoordinatorTls(next: { fingerprint?: string; certPem?: string }): void {
+export function setCoordinatorTls(next: {
+  fingerprint?: string;
+  certPem?: string;
+}): void {
   fingerprint = next.fingerprint;
   certPem = next.certPem;
 }
-export function getCoordinatorFingerprint(): string | undefined { return fingerprint; }
-export function getCoordinatorCertPem(): string | undefined { return certPem; }
+export function getCoordinatorFingerprint(): string | undefined {
+  return fingerprint;
+}
+export function getCoordinatorCertPem(): string | undefined {
+  return certPem;
+}
 ```
 
 - Remove `setCoordinatorFingerprint`/`getCoordinatorFingerprint` from
@@ -301,8 +310,7 @@ options carry `ca` and no `rejectUnauthorized`.
 
 - File `drone-agent/src/plugins/swarm/index.ts`: pass `fetchImpl: ctx.fetch` to
   the `SwarmMemoryRetriever` constructor.
-- Files `drone-agent/src/runtime/migration/beacon-client.ts` (lines 57, 79, 109,
-  138) and `drone-agent/src/runtime/migration/listing.ts` (line 243): add a
+- Files `drone-agent/src/runtime/migration/beacon-client.ts` (lines 57, 79, 109, 138) and `drone-agent/src/runtime/migration/listing.ts` (line 243): add a
   `fetchImpl?: typeof fetch` parameter and pass the pinned fetch from the caller.
   Use LSP `find_references` to find every caller first.
 
@@ -368,3 +376,81 @@ until all checks pass.
   `plan-seed-coordinator-ca-node-identity`).
 - The coordinator managing its own beacon instead of systemd (goal, later).
 - The coordinator server flag `rejectUnauthorized: false`. It stays.
+
+
+
+## 9. Completion summary (2026-12-10)
+
+Status: **COMPLETE**. All 17 plan steps executed on branch
+`feat/tls-pinning-via-ca`.
+
+### What changed
+
+- **Pin helper** (`drone-swarm-common/src/coordinator-fetch.ts`):
+  `createPinnedFetch`/`createCoordinatorFetch` now pin with
+  `ca: <peer PEM>` + `checkServerIdentity: () => undefined`. Deleted
+  `buildCheckServerIdentity`, the socket `secureConnect` observer, and
+  `pinWsUpgrade`/`UpgradeResponse`. Added `readCertPem` to `tls.ts`.
+- **Trust + token** (`drone-swarm-common`): `CoordinatorTrust` and
+  `PreApprovalToken` carry `tlsCertPem` (was `tlsFingerprint`);
+  `buildTokenSignaturePayload` joins `[durableId, pubKey, tlsCertPem, burnKey]`.
+  `redeemPreApprovalToken` gained `identityFilename`/`tlsServiceName`/`host`/
+  `port` so the beacon can redeem with its own identity + cert files.
+- **Coordinator**: new `src/coordinator-tls.ts` holder
+  (`setCoordinatorTls`/`getCoordinatorFingerprint`/`getCoordinatorCertPem`);
+  token mint uses the PEM; `routes/health.ts` reads the fingerprint getter.
+- **Beacon**: rewrote `coordinator-trust.ts` to resolve the pinned PEM
+  (shared trust file, else loopback `coordinator-cert.pem`) and persist it;
+  deleted the pending/confirm/verification-code machinery and the
+  `--confirm-coordinator-fingerprint` command; added
+  `--pre-approval-token-path` (both `=` and ` value` forms);
+  `coordinator-ws.ts`, `coordinator-client.ts`, `outbox-flusher.ts` pin with
+  `expectedCoordinatorCertPem`.
+- **Extension SDK** (`extension-server.ts`): `expectedCoordinatorCertPem`;
+  WS options pin with `ca` + no-op identity check; inline `upgrade` handler
+  deleted.
+- **Agent**: `beacon-trust.ts` returns `{ expectedCertPem }` (reads
+  `beaconCertPath`); swarm `index.ts`/`context.ts`/`websocket.ts` use
+  `expectedCertPem`; passed `fetchImpl: ctx.fetch` to `SwarmMemoryRetriever`;
+  threaded a ca-pinned fetch through the migration module
+  (`beacon-client.ts` `BeaconConnection`, `listing.ts`, `promote/demote/wiki/
+  public-api`, `migrate.ts`).
+- **Verification phrase flow retired**: deleted `generateVerificationCode` and
+  the 256-word list; removed `verification_code`/`verificationCode` from the
+  coordinator types, db, routes, and UI; deleted the compare-only
+  `/coordinator/trust` POST and the `/trust-coordinator` slash command.
+- **Docs**: added ADR `316-tls-pinning-via-ca.md`; marked ADR 117/119/121/122
+  superseded; updated `swarm-plugin.md`, `swarm-extensions.md`, ADRs 258/313,
+  and `docs/adr/index.md`.
+
+### KEPT (as decided)
+
+- `beacon_trust.tls_fingerprint` and the `/health` `tlsFingerprint` field.
+- The coordinator primary-port server flag `rejectUnauthorized: false`
+  (`drone-coordinator/src/index.ts:377`).
+
+### Validation
+
+(1) `pnpm -r run build` clean. (2) `pnpm typecheck` clean. (3) `pnpm run lint`
+clean. (4) `pnpm test` — 5121 passed, 19 skipped. (5) LSP clean. (6) No
+`rejectUnauthorized: false` in `drone-swarm-common/src`, `drone-beacon/src`,
+`drone-agent/src`; the only hit is the permitted coordinator server flag.
+(7) No `buildCheckServerIdentity`/`pinWsUpgrade`. (8) No
+`generateVerificationCode`/`verification_code`. (9) GitHub Security tab clears
+after a merge to a scanned branch — not doable on this branch. (10) Verified
+live against a real coordinator on HTTPS:3499 — correct `ca` → HTTP 200, wrong
+`ca` → refused (`DEPTH_ZERO_SELF_SIGNED_CERT`), no `ca` → refused with the
+explicit message; a beacon with a pinned trust file registered over HTTPS and
+the coordinator approved it.
+
+### Deviations from the plan (with reasons)
+
+- `@types/ws` declares `checkServerIdentity` as returning `boolean`, so the
+  no-op return is cast `() => undefined as unknown as boolean` at the three WS
+  call sites (plan showed a bare `() => undefined`).
+- `migrate.ts` builds its own ca-pinned fetch from
+  `config.swarm.beaconUseHttps` + `swarm.beaconCertPath` and errors out on an
+  HTTPS beacon with no readable cert; the plan left the exact wiring open.
+- `redeemPreApprovalToken` was extended with optional identity/cert/host/port
+  parameters so the beacon reuses its own files rather than the extension-node
+  defaults.

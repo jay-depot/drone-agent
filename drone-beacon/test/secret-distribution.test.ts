@@ -7,10 +7,7 @@ import {
   triggerCoordinatorSync,
 } from '../src/routes/context.js';
 import { setSecretOverlay, overlayEntries } from '../src/secret-overlay.js';
-import {
-  setPendingCoordinatorFingerprint,
-  resetCoordinatorTrust,
-} from '../src/coordinator-trust.js';
+import { resetCoordinatorTrust } from '../src/coordinator-trust.js';
 import type { CoordinatorClient } from '../src/coordinator-client.js';
 import type { ResolvedConfigEntry } from 'drone-core';
 import { getDatabase } from '../src/db/index.js';
@@ -81,9 +78,6 @@ beforeEach(async () => {
   app = await buildTestApp();
   setSecretOverlay([]);
   resetCoordinatorTrust();
-  setPendingCoordinatorFingerprint(
-    'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899'
-  );
 });
 
 afterEach(async () => {

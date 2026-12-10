@@ -23,8 +23,6 @@ export const CONNECT_RETRY_MAX_MS = 15 * 60 * 1000;
 interface CoordinatorTrustReport {
   fingerprintTrusted: boolean;
   beaconApproved: boolean;
-  pendingFingerprint: string | null;
-  verificationCode: string | null;
 }
 
 /**

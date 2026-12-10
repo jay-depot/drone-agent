@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 import { setupDb, teardownDb } from '../setup.js';
 import { buildTestApp } from '../app-helper.js';
-import { setCoordinatorFingerprint } from '../../src/routes/health.js';
+import { setCoordinatorTls } from '../../src/coordinator-tls.js';
 import { setSigningIdentity } from '../../src/signing-identity.js';
 import {
   buildRedemptionSignaturePayload,
@@ -25,7 +25,10 @@ let coordinatorIdentity: ReturnType<typeof generateIdentity>;
 
 beforeEach(async () => {
   await setupDb();
-  setCoordinatorFingerprint('coordinator-fingerprint');
+  setCoordinatorTls({
+    fingerprint: 'coordinator-fingerprint',
+    certPem: 'coordinator-cert-pem',
+  });
   coordinatorIdentity = generateIdentity('coordinator');
   setSigningIdentity(coordinatorIdentity);
   app = await buildTestApp();
@@ -50,7 +53,7 @@ function baseFor(durableId: string) {
   const base = {
     durableId,
     pubKey: coordinatorIdentity.publicKey,
-    tlsFingerprint: 'coordinator-fingerprint',
+    tlsCertPem: 'coordinator-cert-pem',
     burnKey: burn.privateKeyPem,
   };
   return { burn, base };
@@ -230,7 +233,7 @@ describe('mint routes', () => {
     const body = JSON.parse(res.body);
     expect(body.token.durableId).toBeTruthy();
     expect(body.token.pubKey).toBe(coordinatorIdentity.publicKey);
-    expect(body.token.tlsFingerprint).toBe('coordinator-fingerprint');
+    expect(body.token.tlsCertPem).toBe('coordinator-cert-pem');
     expect(body.token.burnKey).toContain('BEGIN PRIVATE KEY');
     expect(verifyPreApprovalToken(body.token as PreApprovalToken)).toBe(true);
     expect(body.entry.label).toBe('gateway on the pi');

@@ -21,8 +21,6 @@ import type {
 } from 'drone-core';
 import { runSessionImport, type SessionImportDeps } from './session-import.js';
 import { resolveToolResultBudget } from '../../runtime/cap-tool-result.js';
-import os from 'node:os';
-import path from 'node:path';
 import { createPinnedFetch } from 'drone-swarm-common';
 import { resolveBeaconTrust } from './beacon-trust.js';
 import type { SwarmConfig } from './config.js';
@@ -41,7 +39,6 @@ import {
 import { createSwarmMessageTool } from './tools-message.js';
 import { createWikiTools } from './tools-wiki.js';
 import { createCoordinatorTools } from './tools-coordinator.js';
-import { createTrustCoordinatorCommand } from './tools-coordinator-trust.js';
 import { createSwarmSessionCommand } from './session-command.js';
 import { registerHooks } from './hooks.js';
 import {
@@ -165,23 +162,19 @@ export function createSwarmPlugin(
         `Connecting to beacon at ${baseUrl} (session: ${sessionId})`
       );
 
-      // Resolve the beacon TLS pin (local cert read, or TOFU) and build the
-      // fetch every swarm call routes through. Over plain HTTP there is no
+      // Resolve the beacon TLS pin (read the beacon certificate PEM) and build
+      // the fetch every swarm call routes through. Over plain HTTP there is no
       // certificate to pin, so use the native fetch; over HTTPS use the
-      // fingerprint-pinned fetch.
+      // ca-pinned fetch.
       const trust = await resolveBeaconTrust({
-        baseUrl,
-        beaconHost,
         beaconUseHttps,
         certPath: beaconCertPath,
-        trustDir: path.join(os.homedir(), '.drone-agent'),
         warn: message => registration.logger.warn(message),
       });
       const pinnedFetch = beaconUseHttps
         ? createPinnedFetch({
             baseUrl,
-            expectedFingerprint: trust.expectedFingerprint,
-            onFirstFingerprint: trust.onFirstFingerprint,
+            expectedCertPem: trust.expectedCertPem,
           })
         : fetch;
 
@@ -202,7 +195,7 @@ export function createSwarmPlugin(
         wsUrl,
         localAddress,
         pinnedFetch,
-        trust.expectedFingerprint
+        trust.expectedCertPem
       );
       ctx.interactive = runtimeInfo?.swarmSpawned === true;
 
@@ -311,6 +304,7 @@ export function createSwarmPlugin(
         ragSourcePaths,
         logger: registration.logger,
         debugFlags: runtimeInfo?.debugFlags,
+        fetchImpl: ctx.fetch,
         emitNotice: content =>
           runtimeInfo?.emitEvent?.({ kind: 'notice', content }),
       });
@@ -417,11 +411,6 @@ export function createSwarmPlugin(
 
       // ── Lifecycle hooks ────────────────────────────────────────────────
       registerHooks(ctx, configCap, beaconConfigInjector);
-
-      // ── Coordinator trust (TOFU) ────────────────────────────────────────
-      registration.registerSlashCommand(
-        createTrustCoordinatorCommand(baseUrl, ctx.fetch)
-      );
 
       // ── Session import command ───────────────────────────────────────────
       registration.registerSlashCommand(

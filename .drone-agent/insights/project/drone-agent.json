@@ -1872,5 +1872,13 @@
   {
     "timestamp": "2026-12-10T16:21:55.760Z",
     "insight": "CodeQL `js/disabling-certificate-validation` matches only two patterns: a `rejectUnauthorized: false` write on an options object that flows into a modelled TLS call, and `NODE_TLS_REJECT_UNAUTHORIZED=0`. It does NOT match `ca`, `cert`, `key`, or a `checkServerIdentity` override. Measured 2026-12-10 on Node 25.9.0: a client passing `ca: <peer leaf PEM>` validates against a self-signed peer (the leaf is its own root) and no `rejectUnauthorized` write is needed — so this removes the alert with no suppression comment. This is the Aspire / FrcJules-simple pattern. A TLS server, by contrast, cannot drop `rejectUnauthorized: false` while staying reachable by an unprovisioned (certless) node: with `rejectUnauthorized: true` the handshake is refused before any route runs. So server-side mTLS acceptance always needs the flag; do not plan to remove it without a CA that enrols nodes before their first connection, and even then the first-connection window never closes."
+  },
+  {
+    "timestamp": "2026-12-10T17:19:04.170Z",
+    "insight": "During the tls-pinning-via-ca work the LSP server served a frozen, stale buffer for test files edited through the file plugin (file__write / file__apply_diff): its diagnostics cited imports and line numbers that no longer existed on disk, and it stayed stale even after a `touch`. The file plugin's writes do not fire LSP change notifications (didChange/didSave), so the language server never re-reads the file. Ground truth came from `cat`/`sed`/`wc` + `pnpm typecheck` (which includes tsconfig.test.json), not from lsp__get_diagnostics. The LSP only refreshed later, after enough unrelated activity. Lesson: when a validation gate (LSP) and the compiler disagree after edits made via the file plugin, trust the compiler and the on-disk bytes; re-read the file with file__read before acting on any LSP diagnostic."
+  },
+  {
+    "timestamp": "2026-12-10T17:19:04.196Z",
+    "insight": "@types/ws (8.18.1) declares ClientOptions.checkServerIdentity as `(servername: string, cert: CertMeta) => boolean`, but Node's runtime expects `Error | undefined`. Passing `checkServerIdentity: () => undefined` (the natural pinning no-op) fails typecheck with TS2322 (\"Type 'undefined' is not assignable to type 'boolean'\"). The WebSocket call sites that pin with `ca` must cast the no-op return: `checkServerIdentity: () => undefined as unknown as boolean`. https.request's own RequestOptions type is correct and needs no cast. This affects every `new WebSocket(url, { ca, checkServerIdentity })` site (drone-beacon coordinator-ws.ts, drone-swarm-common extension-server.ts, drone-agent swarm/websocket.ts)."
   }
 ]

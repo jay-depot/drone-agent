@@ -68,9 +68,6 @@ export default function beaconRoutes(app: FastifyInstance) {
             defaultSpawnRoot: request.body.defaultSpawnRoot,
           });
           const response: BeaconStatusResponse = { status: trust.status };
-          if (trust.verificationCode) {
-            response.verificationCode = trust.verificationCode;
-          }
           return reply.code(201).send(response);
         } catch (err) {
           if (
@@ -89,10 +86,10 @@ export default function beaconRoutes(app: FastifyInstance) {
     }
   );
 
-  // Confirm the coordinator fingerprint. Called by the beacon the moment its
-  // compare-only /trust-coordinator handshake matches. The signature binds the
-  // announce to the beacon's Ed25519 identity (not proof-of-human — that is the
-  // warning copy + the human checking the beacon id/name/host in the UI).
+  // Confirm the coordinator fingerprint. Called by the beacon once it has
+  // pinned the coordinator certificate. The signature binds the announce to the
+  // beacon's Ed25519 identity (not proof-of-human — that is the warning copy +
+  // the human checking the beacon id/name/host in the UI).
   app.post<{ Params: { id: string }; Body: unknown }>(
     '/beacons/trust/:id/confirm-fingerprint',
     async (request, reply) => {
@@ -180,9 +177,6 @@ export default function beaconRoutes(app: FastifyInstance) {
           socketIsLocal: isLoopbackIp(request.ip),
         });
         const response: BeaconStatusResponse = { status: trust.status };
-        if (trust.verificationCode) {
-          response.verificationCode = trust.verificationCode;
-        }
         return reply.code(201).send(response);
       } catch (err) {
         if (
@@ -240,7 +234,7 @@ export default function beaconRoutes(app: FastifyInstance) {
         }
         return reply.code(409).send({
           error:
-            'Beacon has not confirmed the coordinator fingerprint yet. Run /trust-coordinator <code> on the beacon first.',
+            'Beacon has not confirmed the coordinator fingerprint yet. The beacon must pin the coordinator certificate first.',
         });
       }
       publishMutationEvent({

@@ -6,7 +6,7 @@ export const PRE_APPROVAL_TOKEN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export interface PreApprovalToken {
   durableId: string;
   pubKey: string;
-  tlsFingerprint: string;
+  tlsCertPem: string;
   burnKey: string;
   sig: string;
 }
@@ -14,12 +14,9 @@ export interface PreApprovalToken {
 export function buildTokenSignaturePayload(
   token: Omit<PreApprovalToken, 'sig'>
 ): string {
-  return [
-    token.durableId,
-    token.pubKey,
-    token.tlsFingerprint,
-    token.burnKey,
-  ].join(':');
+  return [token.durableId, token.pubKey, token.tlsCertPem, token.burnKey].join(
+    ':'
+  );
 }
 
 export function buildRedemptionSignaturePayload(input: {

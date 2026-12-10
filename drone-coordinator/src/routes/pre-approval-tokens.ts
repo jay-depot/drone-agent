@@ -10,7 +10,7 @@ import {
   type PreApprovalToken,
 } from 'drone-swarm-common';
 import { getSigningIdentity } from '../signing-identity.js';
-import { getCoordinatorFingerprint } from './health.js';
+import { getCoordinatorCertPem } from '../coordinator-tls.js';
 import { publishMutationEvent } from '../ws-pubsub.js';
 import * as db from '../db/index.js';
 
@@ -94,7 +94,7 @@ export default function preApprovalTokenRoutes(app: FastifyInstance) {
     const base = {
       durableId,
       pubKey: identity.publicKey,
-      tlsFingerprint: getCoordinatorFingerprint() ?? '',
+      tlsCertPem: getCoordinatorCertPem() ?? '',
       burnKey: burn.privateKeyPem,
     };
     const token: PreApprovalToken = {

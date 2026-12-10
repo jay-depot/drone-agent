@@ -7,7 +7,6 @@
 
 import type { DroneSwarmFragment } from 'drone-core';
 import WebSocket from 'ws';
-import { pinWsUpgrade } from 'drone-swarm-common';
 import type { SwarmContext } from './context.js';
 import {
   handleFragmentMessage,
@@ -40,20 +39,15 @@ export function connectWebSocket(ctx: SwarmContext): void {
     if (ctx.ws && ctx.ws.readyState !== WebSocket.CLOSED) {
       return;
     }
-    // The beacon serves a self-signed cert, so CA validation is off; the peer
-    // certificate is pinned by fingerprint instead (over wss only). The global
-    // WHATWG WebSocket cannot carry TLS options, so the `ws` library is used.
+    // The beacon serves a self-signed cert, so it is its own root: pinning the
+    // exact PEM as `ca` validates the peer (over wss only). The global WHATWG
+    // WebSocket cannot carry TLS options, so the `ws` library is used.
     const wsOptions: WebSocket.ClientOptions = {};
     if (ctx.baseUrl.startsWith('https')) {
-      // codeql[js/disabling-certificate-verification]
-      wsOptions.rejectUnauthorized = false;
+      wsOptions.ca = ctx.expectedCertPem;
+      wsOptions.checkServerIdentity = () => undefined as unknown as boolean;
     }
     ctx.ws = new WebSocket(wsUrl, wsOptions);
-    pinWsUpgrade(ctx.ws, ctx.expectedFingerprint, observed =>
-      registration.logger.warn(
-        `Beacon TLS fingerprint mismatch (got ${observed}); refusing socket`
-      )
-    );
 
     ctx.ws.onopen = () => {
       registration.logger.info('WebSocket connected to beacon');

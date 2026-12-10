@@ -38,6 +38,13 @@ export async function readCertFingerprint(certPath: string): Promise<string> {
 }
 
 /**
+ * Read a certificate file and return its PEM contents.
+ */
+export async function readCertPem(certPath: string): Promise<string> {
+  return fs.promises.readFile(certPath, 'utf-8');
+}
+
+/**
  * Generate a self-signed TLS certificate using openssl.
  */
 async function generateTlsCertificateWithOpenssl(

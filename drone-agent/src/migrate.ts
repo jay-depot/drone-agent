@@ -8,6 +8,9 @@
 
 import { loadAgentConfig } from './runtime/config.js';
 import { type MigrateCliOptions } from './cli.js';
+import { createPinnedFetch, readCertPem } from 'drone-swarm-common';
+import { existsSync } from 'node:fs';
+import { DEFAULT_BEACON_CERT_PATH } from './plugins/swarm/config.js';
 import {
   listAllAssets,
   migrateAsset,
@@ -93,10 +96,35 @@ export async function runMigrate(
     migrateOptions.beaconHost,
     migrateOptions.beaconPort
   );
+  const beaconUseHttps = config.swarm?.beaconUseHttps ?? false;
+  const beaconCertPath =
+    config.swarm?.beaconCertPath ?? DEFAULT_BEACON_CERT_PATH;
+
+  // Build the ca-pinned fetch for HTTPS beacons so migration never dials the
+  // beacon with an unpinned TLS client.
+  let fetchImpl: typeof fetch | undefined;
+  if (beaconUseHttps && beaconAddr) {
+    const baseUrl = `https://${beaconAddr.host}:${beaconAddr.port}`;
+    if (!existsSync(beaconCertPath)) {
+      console.error(
+        `Error: HTTPS beacon requires a pinned certificate; ${beaconCertPath} not found.\n` +
+          'Set swarm.beaconCertPath to the beacon beacon-cert.pem.'
+      );
+      process.exitCode = 1;
+      return;
+    }
+    fetchImpl = createPinnedFetch({
+      baseUrl,
+      expectedCertPem: await readCertPem(beaconCertPath),
+    });
+  }
 
   // --list: show all migratable assets
   if (migrateOptions.list) {
-    const assets = await listAllAssets(beaconAddr?.host, beaconAddr?.port);
+    const assets = await listAllAssets(beaconAddr?.host, beaconAddr?.port, {
+      useHttps: beaconUseHttps,
+      fetchImpl,
+    });
     console.log(formatAssetList(assets));
     return;
   }
@@ -124,6 +152,8 @@ export async function runMigrate(
     personaId: migrateOptions.personaId,
     beaconHost: beaconAddr?.host,
     beaconPort: beaconAddr?.port,
+    beaconUseHttps,
+    fetchImpl,
   };
 
   // Batch mode: --type with --from or --pull

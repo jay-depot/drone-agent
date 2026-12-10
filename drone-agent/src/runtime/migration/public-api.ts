@@ -6,6 +6,7 @@
 
 import type { DroneAgentConfig } from 'drone-core';
 import { getConfigBeaconHost, getConfigBeaconPort } from './helpers.js';
+import { connectionFromOptions } from './beacon-client.js';
 import {
   listLocalPersonas,
   listLocalSkills,
@@ -31,9 +32,16 @@ import type {
  */
 export async function listAllAssets(
   beaconHost?: string,
-  beaconPort?: number
+  beaconPort?: number,
+  conn?: { useHttps?: boolean; fetchImpl?: typeof fetch }
 ): Promise<AssetInfo[]> {
   const all: AssetInfo[] = [];
+  const beacon = {
+    host: beaconHost,
+    port: beaconPort,
+    useHttps: conn?.useHttps,
+    fetchImpl: conn?.fetchImpl,
+  };
 
   // Local scopes
   for (const scope of ['project', 'user'] as LocalScope[]) {
@@ -53,7 +61,7 @@ export async function listAllAssets(
     'wiki',
     'macro',
   ] as AssetType[]) {
-    all.push(...(await listBeaconAssets(type, beaconHost, beaconPort)));
+    all.push(...(await listBeaconAssets(type, beacon)));
   }
 
   return all;
@@ -194,11 +202,7 @@ export async function batchMigrate(
       ];
     }
 
-    const assets = await listBeaconAssets(
-      type,
-      options.beaconHost,
-      options.beaconPort
-    );
+    const assets = await listBeaconAssets(type, connectionFromOptions(options));
     for (const asset of assets) {
       if (asset.scope !== fromScope) continue;
       const result = await demoteAsset(
