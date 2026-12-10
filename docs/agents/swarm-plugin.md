@@ -254,6 +254,33 @@ To rotate the certificate (e.g. after a reinstall, or to regenerate a compromise
 
 > **Note:** The beacon's pinned fingerprint lives in `coordinator-tls-fingerprint.txt` in the beacon's config directory (default `~/.drone-beacon/`). You generally do **not** need to delete it manually — the confirmation flow replaces it. If you want to force a fresh TOFU handshake from scratch, you can remove it (and the `.pending.txt` file) and restart the beacon, but the confirmation flow above is the supported path.
 
+## Agent-to-beacon TLS trust
+
+The agent pins the beacon's TLS certificate fingerprint (ADR 313), the same
+mechanism the beacon uses for the coordinator. The beacon serves a self-signed
+certificate, so CA validation cannot apply; the fingerprint is the MITM defence.
+
+- **Loopback beacon** (`localhost`, `127.0.0.1`, `::1`): the agent reads the
+  beacon's certificate file directly (`swarm.beaconCertPath`, default
+  `~/.drone-beacon/beacon-cert.pem`) and pins its fingerprint. This is an exact
+  verification with no trust-on-first-use window.
+- **Remote beacon**: the agent uses trust-on-first-use. The first observed
+  fingerprint is stored in `~/.drone-agent/beacon-tls-fingerprint.json`
+  (mode 0600); later connections are verified against it. A mismatch refuses the
+  connection.
+
+The pin applies only when `swarm.beaconUseHttps` is true. Over plain HTTP there
+is no certificate to pin, so the agent uses the native `fetch`.
+
+Both the HTTP path and the WebSocket path are pinned. The WebSocket uses the
+`ws` library (the global WHATWG `WebSocket` cannot carry TLS options — its second
+argument is a subprotocol). Every beacon HTTP call the swarm plugin makes is
+routed through one pinned fetch (`createPinnedFetch`).
+
+The beacon's spawner passes `--beacon-https` and `--beacon-cert-path` to a
+spawned agent, so a spawned agent on an HTTPS beacon pins the beacon cert with
+no TOFU window.
+
 ## Swarm prompt fragments
 
 Beacons and the coordinator can inject **system prompt fragments** into running
