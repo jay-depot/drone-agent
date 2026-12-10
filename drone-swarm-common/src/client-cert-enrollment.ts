@@ -1,9 +1,6 @@
 import crypto from 'node:crypto';
-import {
-  loadOrIssueClientCert,
-  type ClientCert,
-  type SwarmNodeIdentity,
-} from 'drone-swarm-common';
+import { loadOrIssueClientCert, type ClientCert } from './client-cert.js';
+import type { SwarmNodeIdentity } from './identity.js';
 import { logger } from './logger.js';
 
 const RETRY_DELAY_MS = 60_000;
@@ -30,6 +27,8 @@ export interface ClientCertEnrollmentOptions {
   holder: { certPem: string; keyPem: string };
   /** Called whenever a new cert is installed into the holder. */
   onEnrolled?: (cert: ClientCert) => void;
+  /** Failure reporter passed through to {@link loadOrIssueClientCert}. */
+  reportIssueFailure?: (message: string) => void;
 }
 
 export interface ClientCertEnrollment {
@@ -42,10 +41,11 @@ export interface ClientCertEnrollment {
 }
 
 /**
- * Keep the beacon's CA-issued client certificate current (ADR 317, D12).
- * Created only when the coordinator link is HTTPS — on plain HTTP there is
- * nothing to present a client certificate to, so enrollment is skipped
- * entirely (fail-soft) and retried on the next startup.
+ * Keep a node's CA-issued client certificate current (ADR 317, D12). Used by
+ * the beacon and by extension nodes; created only when the coordinator link
+ * is HTTPS — on plain HTTP there is nothing to present a client certificate
+ * to, so enrollment is skipped entirely (fail-soft) and retried on the next
+ * startup.
  */
 export function createClientCertEnrollment(
   opts: ClientCertEnrollmentOptions
@@ -59,6 +59,7 @@ export function createClientCertEnrollment(
       configDir: opts.configDir,
       nodeId: opts.nodeId,
       identity: opts.identity,
+      reportIssueFailure: opts.reportIssueFailure,
       issue: async csrPem => {
         const issued = await opts.issue(csrPem);
         if (!issued) {
@@ -74,7 +75,7 @@ export function createClientCertEnrollment(
       currentCert = cert;
       opts.holder.certPem = cert.certPem;
       opts.holder.keyPem = cert.keyPem;
-      logger.info('Beacon client certificate installed (CA-issued)');
+      logger.info('Client certificate installed (CA-issued)');
       opts.onEnrolled?.(cert);
     }
     return true;

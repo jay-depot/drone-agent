@@ -50,7 +50,7 @@ import {
   setOutboxEnabled,
 } from './coordinator-client.js';
 import { createOutboxFlusher } from './outbox-flusher.js';
-import { createClientCertEnrollment } from './client-cert-enrollment.js';
+import { createClientCertEnrollment } from 'drone-swarm-common';
 import { resolveDroneExecutable } from 'drone-core';
 import {
   initCoordinatorTrust,

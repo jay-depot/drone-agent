@@ -5,6 +5,8 @@ import { promisify } from 'node:util';
 import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { verifyBeaconSignature } from '../src/verification.js';
+import { readClientCertCache } from '../src/client-cert.js';
 
 class FakeWebSocket extends EventEmitter {
   static instances: FakeWebSocket[] = [];
@@ -35,6 +37,49 @@ class FakeWebSocket extends EventEmitter {
   }
 }
 
+// Real CSR minting shells out to openssl (~tens of ms per pass), which
+// starves the fake-timer loop of settle time. The enrollment CSR is not
+// under test here (client-cert.test.ts covers real minting), so only the
+// enrollment path's openssl call (its drone-csr- tmpdir) is canned; every
+// other openssl invocation in this file stays real.
+const FORGED_CSR = [
+  '-----BEGIN CERTIFICATE REQUEST-----',
+  'canned-csr-not-parsed-by-anything-under-test',
+  '-----END CERTIFICATE REQUEST-----',
+  '',
+].join('\n');
+
+vi.mock('node:child_process', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  const realExecFile = actual.execFile as (
+    file: string,
+    args: readonly string[],
+    ...rest: unknown[]
+  ) => unknown;
+  const fsp = await import('node:fs/promises');
+  const stubbed = (
+    file: string,
+    args: readonly string[],
+    ...rest: unknown[]
+  ): unknown => {
+    if (
+      file === 'openssl' &&
+      args.includes('-new') &&
+      args.some(a => typeof a === 'string' && a.includes('drone-csr-'))
+    ) {
+      const outPath = args[args.indexOf('-out') + 1] as string;
+      const callback = rest[rest.length - 1] as (err: Error | null) => void;
+      void fsp.writeFile(outPath, FORGED_CSR).then(
+        () => callback(null),
+        err => callback(err as Error)
+      );
+      return undefined;
+    }
+    return realExecFile(file, args, ...rest);
+  };
+  return { ...actual, execFile: stubbed };
+});
+
 vi.mock('ws', () => ({ default: FakeWebSocket }));
 vi.mock('../src/logger.js', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -47,6 +92,9 @@ const captured: {
   failuresRemaining: number;
   gate: Promise<void> | null;
   fetchArgs: unknown[][];
+  issueStatus: number;
+  issueCalls: Array<Record<string, unknown>>;
+  nextIssueCert: (() => Promise<{ certPem: string; notAfter: number }>) | null;
 } = {
   urls: [],
   bodies: [],
@@ -54,6 +102,9 @@ const captured: {
   failuresRemaining: 0,
   gate: null,
   fetchArgs: [],
+  issueStatus: 403,
+  issueCalls: [],
+  nextIssueCert: null,
 };
 
 vi.mock('../src/coordinator-fetch.js', () => ({
@@ -64,6 +115,16 @@ vi.mock('../src/coordinator-fetch.js', () => ({
       captured.urls.push(url);
       if (init?.body) captured.bodies.push(JSON.parse(init.body as string));
       captured.headers.push((init?.headers as Record<string, unknown>) ?? {});
+      if (url.includes('/api/beacons/trust/issue')) {
+        captured.issueCalls.push(JSON.parse(init?.body as string));
+        if (captured.issueStatus !== 200 || !captured.nextIssueCert) {
+          return new Response('not approved', {
+            status: captured.issueStatus,
+          });
+        }
+        const issued = await captured.nextIssueCert();
+        return new Response(JSON.stringify(issued), { status: 200 });
+      }
       if (captured.failuresRemaining > 0) {
         captured.failuresRemaining--;
         return new Response('nope', { status: 503 });
@@ -91,6 +152,9 @@ beforeEach(async () => {
   captured.failuresRemaining = 0;
   captured.gate = null;
   captured.fetchArgs = [];
+  captured.issueStatus = 403;
+  captured.issueCalls = [];
+  captured.nextIssueCert = null;
   logger.info.mockClear();
   logger.warn.mockClear();
   dataDir = await mkdtemp(path.join(os.tmpdir(), 'drone-ext-node-'));
@@ -98,6 +162,7 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await rm(dataDir, { recursive: true, force: true });
+  vi.useRealTimers();
 });
 
 const execFileAsync = promisify(execFile);
@@ -160,6 +225,95 @@ async function forgeCacheEntry(
   } finally {
     await rm(tmpDir, { recursive: true, force: true });
   }
+}
+
+/**
+ * Forge a standalone parseable leaf PEM (openssl self-signed) for mocking
+ * coordinator issue responses.
+ */
+async function forgeLeafPem(
+  privateKeyPem: string,
+  nodeId: string,
+  opts: { notBefore?: number; notAfter?: number } = {}
+): Promise<string> {
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'drone-ext-leaf2-'));
+  const keyPath = path.join(tmpDir, 'key.pem');
+  const csrPath = path.join(tmpDir, 'csr.pem');
+  const leafPath = path.join(tmpDir, 'leaf.pem');
+  try {
+    await writeFile(keyPath, privateKeyPem, { mode: 0o600 });
+    await execFileAsync('openssl', [
+      'req',
+      '-new',
+      '-key',
+      keyPath,
+      '-subj',
+      `/CN=${nodeId}`,
+      '-out',
+      csrPath,
+    ]);
+    const args = ['x509', '-req', '-in', csrPath, '-signkey', keyPath];
+    if (opts.notBefore !== undefined) {
+      args.push('-not_before', toOpenSSLDate(opts.notBefore));
+    }
+    if (opts.notAfter !== undefined) {
+      args.push('-not_after', toOpenSSLDate(opts.notAfter));
+    }
+    args.push('-out', leafPath);
+    await execFileAsync('openssl', args);
+    return await readFile(leafPath, 'utf-8');
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true });
+  }
+}
+
+/** Make the mocked coordinator approve the next issue calls. */
+function issueOk(notAfter: number): void {
+  captured.issueStatus = 200;
+  captured.nextIssueCert = async () => {
+    const identity = JSON.parse(
+      await readFile(path.join(dataDir, 'node-identity.json'), 'utf-8')
+    ) as { privateKeyPem: string };
+    return {
+      certPem: await forgeLeafPem(identity.privateKeyPem, 'node-1', {
+        notBefore: Date.now() - 60_000,
+        notAfter,
+      }),
+      notAfter,
+    };
+  };
+}
+
+/** Real setTimeout captured at module load, before any useFakeTimers call. */
+const realSetTimeout = globalThis.setTimeout.bind(globalThis);
+const realSleep = (ms: number): Promise<void> =>
+  new Promise(resolve => realSetTimeout(resolve, ms));
+
+/**
+ * Poll until cond holds. Each turn advances fake timers one second AND
+ * yields real event-loop time, so real async work inside timer callbacks
+ * (openssl spawns, cache writes) settles between advances. No fixed-tick
+ * barriers: the loop exits as soon as cond holds.
+ */
+async function until(
+  cond: () => boolean | Promise<boolean>,
+  maxTurns = 600
+): Promise<void> {
+  for (let turn = 0; turn < maxTurns; turn++) {
+    if (await cond()) {
+      await vi.advanceTimersByTimeAsync(0);
+      await realSleep(2);
+      return;
+    }
+    await vi.advanceTimersByTimeAsync(1000);
+    await realSleep(2);
+  }
+  throw new Error(
+    `until timeout after ${maxTurns} turns: urls=${captured.urls.length} ` +
+      `issue=${captured.issueCalls.length} warns=${logger.warn.mock.calls
+        .map(c => String(c[0]).slice(0, 70))
+        .join(' | ')}`
+  );
 }
 
 const baseOpts = {
@@ -645,5 +799,173 @@ describe('createExtensionNode', () => {
     expect(FakeWebSocket.instances).toHaveLength(1);
     await node.stop();
     vi.useRealTimers();
+  });
+
+  describe('client-cert renewal loop (ADR 317 follow-up)', () => {
+    async function startHttpsNode() {
+      return createExtensionNode({
+        ...baseOpts,
+        dataDir,
+        coordinatorUrl: 'https://127.0.0.1:3456',
+      });
+    }
+
+    it('sends a correctly signed issue payload through the pinned fetch', async () => {
+      vi.useFakeTimers();
+      issueOk(Date.now() + 3_600_000);
+      const node = await startHttpsNode();
+      await until(() => captured.issueCalls.length >= 1);
+      const body = captured.issueCalls[0];
+      expect(body.nodeId).toBe('node-1');
+      expect(Math.abs((body.timestamp as number) - Date.now())).toBeLessThan(
+        300_000
+      );
+      expect(String(body.csrPem)).toContain(
+        '-----BEGIN CERTIFICATE REQUEST-----'
+      );
+      const identity = JSON.parse(
+        await readFile(path.join(dataDir, 'node-identity.json'), 'utf-8')
+      ) as { publicKey: string };
+      expect(
+        verifyBeaconSignature(
+          identity.publicKey,
+          `${body.nodeId}:${body.timestamp}:${body.csrPem}`,
+          String(body.sig)
+        )
+      ).toBe(true);
+      await node.stop();
+      vi.useRealTimers();
+    });
+
+    it('presents the renewed cert on the next socket after a successful pass', async () => {
+      vi.useFakeTimers();
+      // A stale-but-valid cache: the renewal pass must replace it.
+      const oldPem = await forgeCacheEntry(dataDir, {
+        notBefore: Date.now() - 18 * 3_600_000,
+        notAfter: Date.now() + 6 * 3_600_000,
+      });
+      issueOk(Date.now() + 6 * 3_600_000);
+      const node = await startHttpsNode();
+      const firstOptions = FakeWebSocket.args[0][1] as Record<string, unknown>;
+      expect(firstOptions.cert).toBe(oldPem);
+      await until(() => captured.issueCalls.length >= 1);
+      // The holder mutation lands only after the real openssl+cache work
+      // inside the pass settles; wait for the cache to hold the new cert
+      // before cycling the socket.
+      await until(async () => {
+        const cached = await readClientCertCache(dataDir);
+        return cached !== undefined && cached.certPem !== firstOptions.cert;
+      });
+      FakeWebSocket.instances[0].emit('close', 1000, Buffer.from(''));
+      await vi.advanceTimersByTimeAsync(1000);
+      const nextOptions = FakeWebSocket.args.at(-1)![1] as Record<
+        string,
+        unknown
+      >;
+      expect(nextOptions.cert).not.toBe(firstOptions.cert);
+      expect(String(nextOptions.cert)).toContain('BEGIN CERTIFICATE');
+      await node.stop();
+      vi.useRealTimers();
+    });
+
+    it('keeps presenting the old cert when issuance fails (fail-soft)', async () => {
+      vi.useFakeTimers();
+      const node = await startHttpsNode();
+      const firstOptions = FakeWebSocket.args[0][1] as Record<string, unknown>;
+      await until(() => captured.issueCalls.length >= 1);
+      FakeWebSocket.instances[0].emit('close', 1000, Buffer.from(''));
+      await vi.advanceTimersByTimeAsync(1000);
+      const nextOptions = FakeWebSocket.args.at(-1)![1] as Record<
+        string,
+        unknown
+      >;
+      expect(nextOptions.cert).toBe(firstOptions.cert);
+      await node.stop();
+      vi.useRealTimers();
+    });
+
+    it('enrolls a legacy install (no cache) on the timer without restart', async () => {
+      vi.useFakeTimers();
+      issueOk(Date.now() + 3_600_000);
+      const node = await startHttpsNode();
+      const firstOptions = FakeWebSocket.args[0][1] as Record<string, unknown>;
+      await until(() => captured.issueCalls.length >= 1);
+      await until(async () => {
+        const cached = await readClientCertCache(dataDir);
+        return cached !== undefined && cached.certPem !== firstOptions.cert;
+      });
+      FakeWebSocket.instances[0].emit('close', 1000, Buffer.from(''));
+      await vi.advanceTimersByTimeAsync(1000);
+      const nextOptions = FakeWebSocket.args.at(-1)![1] as Record<
+        string,
+        unknown
+      >;
+      expect(nextOptions.cert).not.toBe(firstOptions.cert);
+      await node.stop();
+      vi.useRealTimers();
+    });
+
+    it('retries about every 60 s while unenrolled', async () => {
+      vi.useFakeTimers();
+      const node = await startHttpsNode();
+      await until(() => captured.issueCalls.length >= 1);
+      const atFirst = captured.issueCalls.length;
+      // Pass 1 lands at the 60 s initial delay (~turn 60); pass 2 at ~turn 120.
+      await until(() => captured.issueCalls.length > atFirst, 150);
+      await node.stop();
+      vi.useRealTimers();
+    });
+
+    it('does not re-issue while the cached cert is fresh (holding cadence)', async () => {
+      vi.useFakeTimers();
+      issueOk(Date.now() + 3_600_000);
+      const node = await startHttpsNode();
+      await until(() => captured.issueCalls.length >= 1);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(captured.issueCalls).toHaveLength(1);
+      await node.stop();
+      vi.useRealTimers();
+    });
+    // The min(span/4, 1h) renewal-delay math is covered directly against the
+    // shared module by drone-beacon/test/client-cert-enrollment.test.ts.
+
+    it('stop() stops the renewal passes', async () => {
+      vi.useFakeTimers();
+      const node = await startHttpsNode();
+      await until(() => captured.issueCalls.length >= 1);
+      await node.stop();
+      const atStop = captured.issueCalls.length;
+      // Advance well past two retry periods while yielding real time per
+      // turn: a not-stopped loop would fire passes at +60 s and +120 s and
+      // complete their real async work, growing issueCalls.
+      for (let i = 0; i < 200; i++) {
+        await vi.advanceTimersByTimeAsync(1000);
+        await realSleep(2);
+      }
+      expect(captured.issueCalls).toHaveLength(atStop);
+      vi.useRealTimers();
+    });
+
+    it('warns once per failure streak, then quiet; success resets the guard', async () => {
+      vi.useFakeTimers();
+      const node = await startHttpsNode();
+      await until(() => captured.issueCalls.length >= 3, 200);
+      const warnCount = () =>
+        logger.warn.mock.calls.filter(c => String(c[0]).includes('Client-cert'))
+          .length;
+      expect(warnCount()).toBe(1);
+      // A success resets the streak: approve with an immediately stale cert,
+      // then refuse again — the reissue failure must warn a second time.
+      issueOk(Date.now() + 10_000);
+      // Passes land ~60 fake seconds apart (60 s initial delay, then 60 s
+      // retries): phase 2 success ~turn 240, phase 3 failure ~turn 300.
+      await until(() => captured.issueCalls.length >= 4, 260);
+      captured.issueStatus = 403;
+      captured.nextIssueCert = null;
+      await until(() => captured.issueCalls.length >= 5, 350);
+      expect(warnCount()).toBe(2);
+      await node.stop();
+      vi.useRealTimers();
+    });
   });
 });

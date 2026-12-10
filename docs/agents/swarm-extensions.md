@@ -375,15 +375,22 @@ trust-on-first-use window. A mismatch is refused.
 The one-shot redemption run also offers a CSR over the node's Ed25519 identity
 key. When the coordinator issues a client certificate in the redemption
 response, the run writes it to `<dataDir>/node-client-cert.pem` (mode `0600`).
-`createExtensionNode` presents that certificate as the WebSocket client cert
-while it is still valid, in place of the legacy RSA TLS identity; an expired or
-missing cache falls back to the RSA identity.
+`createExtensionNode` loads that cache into a mutable identity holder that
+both presentation paths read: the pinned HTTP fetch and the reverse-channel
+WebSocket options. A missing or expired cache seeds the holder with the legacy
+RSA TLS identity (transition path).
 
-**Long-lived-extension caveat:** extensions do not run a renewal loop. When a
-node that stays up past the certificate lifetime (default 24 h) lets its cached
-cert expire, presentation falls back to the RSA identity; a restart re-issues a
-fresh certificate via the redemption cache or the mTLS-exempt issuance
-endpoint.
+**Renewal loop:** when the coordinator URL is `https:`, the node runs the same
+enrollment loop as the beacon (`createClientCertEnrollment` in
+`drone-swarm-common`). It retries every 60 s until the node holds a
+certificate, then renews every `min(span/4, 1 h)`. A renewed cert is swapped
+into the holder and presents on the node's next connection — no restart and
+no forced reconnect (TLS validates the client cert at handshake only). A
+failed reissue keeps presenting a still-valid cached cert; only an
+expired-or-absent cert falls back to the RSA identity. Issuance failures warn
+once per contiguous failure streak, then drop to debug until a success resets
+the guard. `stop()` clears the renewal timer. Over plain HTTP there is no
+client-cert presentation, so the loop does not start.
 
 ## Constraints (v0)
 

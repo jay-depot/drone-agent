@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { generateIdentity } from 'drone-swarm-common';
-import { createClientCertEnrollment } from '../src/client-cert-enrollment.js';
+import { createClientCertEnrollment } from 'drone-swarm-common';
 
 const execFileAsync = promisify(execFile);
 

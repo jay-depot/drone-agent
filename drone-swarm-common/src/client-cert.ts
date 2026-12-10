@@ -179,8 +179,20 @@ export async function loadOrIssueClientCert(opts: {
   nodeId: string;
   identity: SwarmNodeIdentity;
   issue: (csrPem: string) => Promise<{ certPem: string; notAfter: number }>;
+  /**
+   * Report an issuance/enrollment failure. Defaults to a warn on every
+   * failure; a caller with a fast retry loop supplies a noise guard that
+   * logs once per contiguous failure streak instead (ADR 317 follow-up).
+   */
+  reportIssueFailure?: (message: string) => void;
 }): Promise<ClientCert | undefined> {
-  const { configDir, nodeId, identity, issue } = opts;
+  const {
+    configDir,
+    nodeId,
+    identity,
+    issue,
+    reportIssueFailure = message => logger.warn(message),
+  } = opts;
   const cached = await readCache(configDir);
   const now = Date.now();
 
@@ -193,12 +205,12 @@ export async function loadOrIssueClientCert(opts: {
       return await issueAndCache(configDir, nodeId, identity, issue);
     } catch (err) {
       if (expired) {
-        logger.warn(
+        reportIssueFailure(
           `Client-cert reissue failed and the cached cert is expired: ${err}`
         );
         return undefined;
       }
-      logger.warn(
+      reportIssueFailure(
         `Client-cert reissue failed; keeping the still-valid cached cert: ${err}`
       );
       return { certPem: cached.certPem, keyPem: cached.keyPem };
@@ -208,7 +220,7 @@ export async function loadOrIssueClientCert(opts: {
   try {
     return await issueAndCache(configDir, nodeId, identity, issue);
   } catch (err) {
-    logger.warn(`Client-cert enrollment failed: ${err}`);
+    reportIssueFailure(`Client-cert enrollment failed: ${err}`);
     return undefined;
   }
 }

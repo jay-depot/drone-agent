@@ -115,6 +115,10 @@ next startup) and retried every 60 s while unenrolled. Once enrolled, the
 beacon re-runs `loadOrIssueClientCert` every `min(span/4, 1h)`; the cert is
 swapped into a mutable holder that the pinned fetch reads per request, so
 renewal needs no re-wiring and no restart.
+The extension SDK runs the same shared loop
+(`createClientCertEnrollment` in `drone-swarm-common`): both presentation
+paths read the holder, so a renewed cert presents on the node's next
+connection.
 
 **D13 — Future guardrails (do not block the Swarm CA endgame).** (a) The
 issuance endpoint is generic: a future session cert is a new profile, not a new
@@ -157,8 +161,8 @@ The FIRST block of `coordinator-ca-cert.pem` is the signing CA (what
    signing CA), then the v1 cert (still trusted during the grace window).
 3. Restart the coordinator: the server `ca` trust now contains both CAs, and
    issuance signs with v2.
-4. Nodes reissue (beacon timer, or extension restart) and their new certs chain
-   to v2.
+4. Nodes reissue (beacon timer, or extension renewal timer) and their new
+   certs chain to v2.
 5. Old-cert clients keep connecting during the grace window (their certs chain
    to v1, which is still trusted) until the leaf lapses (≤ 24 h).
 6. Retire v1 from the bundle once no live cert chains to it.
@@ -171,15 +175,15 @@ The FIRST block of `coordinator-ca-cert.pem` is the signing CA (what
   useless without the identity key for renewal.
 - The `mtls.ts` fingerprint resolver is now a fallback; deleting
   `beacon_trust.tls_fingerprint` is a later plan after fleet-wide enrollment.
-- Extensions do not renew: a long-lived remote extension re-issues on restart
-  (the full renewal loop is deferred).
+- Extensions renew: `createExtensionNode` runs the shared enrollment loop
+  (60 s retry, `min(span/4, 1h)` renewal) added in the ADR 317 follow-up; a
+  long-lived remote extension no longer needs a restart to keep a valid cert.
 
 ## Out of scope (follow-ups this unblocks)
 
 - Delete `beacon_trust.tls_fingerprint` after fleet-wide enrollment.
 - CA-only enforcement on the primary port + the ADR 257 claimed-id path.
 - Session-scoped, RAM-only keys (the Swarm CA endgame).
-- The extension renewal loop.
 - The coordinator manages its own beacon (stdio key confirmation).
 
 ## Related
