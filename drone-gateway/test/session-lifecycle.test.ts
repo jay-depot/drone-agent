@@ -39,6 +39,7 @@ function makeCtx(
 ): SurfaceContext {
   return {
     spawnBackend: backend,
+    adapterId: 'test-adapter',
     swarm: undefined,
     postMessage: vi.fn(async () => undefined),
     ...overrides,
@@ -108,6 +109,7 @@ describe('SessionLifecycle', () => {
     await lifecycle.send('hi');
 
     expect(backend.spawnSession).toHaveBeenCalledWith('conv-1', 'coder', {
+      adapterId: 'test-adapter',
       targetBeaconId: 'beacon-9',
       workingDir: '/srv/bots',
       extensionHint: 'drone-gateway:conv-1',

@@ -95,7 +95,14 @@ export const createPersonaAssignmentSurface: SurfaceFactory = (
     mentioned: boolean
   ): Promise<{ response: string | null; handled: boolean }> {
     const { text: preamble, ids } = buildPreamble();
-    const text = preamble + messages.map(formatChatTurn).join('\n');
+    // Lead the turn with the conversation's human-readable name when the
+    // adapter supplies one (BUG-011): the agent otherwise sees only the raw
+    // room ID and cannot tell "Council" from any other room.
+    const convName = messages[0]?.conversationName?.trim();
+    const text =
+      (convName ? `[conversation: ${convName}]\n` : '') +
+      preamble +
+      messages.map(formatChatTurn).join('\n');
     const kind = messages[0]?.conversationKind ?? 'dm';
     const reminder = composeSystemReminder(mode, kind, mentioned);
 

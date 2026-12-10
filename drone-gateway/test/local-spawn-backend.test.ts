@@ -81,6 +81,141 @@ function flush(): Promise<void> {
   return new Promise(resolve => setImmediate(resolve));
 }
 
+describe('BUG-010: shared-room-id sessions are keyed per adapter', () => {
+  let backend: InstanceType<typeof LocalSpawnBackend>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    readlineSpies.inputs.length = 0;
+    backend = new LocalSpawnBackend();
+  });
+
+  it('spawns independent sessions for two adapters sharing one conversationId', async () => {
+    const mockA = makeMockProcess(1001);
+    const mockB = makeMockProcess(1002);
+    mockSpawn.mockReturnValueOnce(mockA.proc).mockReturnValueOnce(mockB.proc);
+
+    const sessionA = await backend.spawnSession('!room:server', 'bard', {
+      adapterId: 'matrix-bard',
+    });
+    const sessionB = await backend.spawnSession('!room:server', 'druid', {
+      adapterId: 'matrix-druid',
+    });
+
+    // Two independent children, one per adapter — not one shared slot.
+    expect(mockSpawn).toHaveBeenCalledTimes(2);
+    expect(sessionA.processId).toBe('pid-1001');
+    expect(sessionB.processId).toBe('pid-1002');
+    expect(sessionA.adapterId).toBe('matrix-bard');
+    expect(sessionB.adapterId).toBe('matrix-druid');
+
+    // Both sessions can carry an in-flight turn simultaneously.
+    const pA = backend.sendMessage(sessionA, 'hello A');
+    const pB = backend.sendMessage(sessionB, 'hello B');
+    await flush();
+    expect(JSON.parse(mockA.writes[0])).toMatchObject({ message: 'hello A' });
+    expect(JSON.parse(mockB.writes[0])).toMatchObject({ message: 'hello B' });
+
+    mockA.pushLine({ kind: 'assistantMessage', content: 'reply A' });
+    mockA.pushLine({ kind: 'turnComplete' });
+    mockB.pushLine({ kind: 'assistantMessage', content: 'reply B' });
+    mockB.pushLine({ kind: 'turnComplete' });
+    await expect(pA).resolves.toBe('reply A');
+    await expect(pB).resolves.toBe('reply B');
+  });
+
+  it('still deduplicates one adapter re-spawning the same conversation', async () => {
+    const mock = makeMockProcess(2001);
+    mockSpawn.mockReturnValue(mock.proc);
+
+    const s1 = await backend.spawnSession('!room:server', 'bard', {
+      adapterId: 'matrix-bard',
+    });
+    const s2 = await backend.spawnSession('!room:server', 'bard', {
+      adapterId: 'matrix-bard',
+    });
+
+    expect(s2).toBe(s1);
+    expect(mockSpawn).toHaveBeenCalledTimes(1);
+  });
+
+  it('terminating one adapter\'s session leaves the other adapter\'s intact', async () => {
+    const mockA = makeMockProcess(3001);
+    const mockB = makeMockProcess(3002);
+    mockSpawn.mockReturnValueOnce(mockA.proc).mockReturnValueOnce(mockB.proc);
+
+    const sessionA = await backend.spawnSession('!room:server', 'bard', {
+      adapterId: 'matrix-bard',
+    });
+    const sessionB = await backend.spawnSession('!room:server', 'druid', {
+      adapterId: 'matrix-druid',
+    });
+
+    await backend.terminateSession(sessionA);
+
+    // A is gone; B still carries turns.
+    const turnB = backend.sendMessage(sessionB, 'still here');
+    mockB.pushLine({ kind: 'assistantMessage', content: 'ok' });
+    mockB.pushLine({ kind: 'turnComplete' });
+    await expect(turnB).resolves.toBe('ok');
+
+    // And A's slot is genuinely free: a fresh spawn for the same
+    // adapter + conversation creates a NEW child.
+    const mockA2 = makeMockProcess(3003);
+    mockSpawn.mockReturnValueOnce(mockA2.proc);
+    const sessionA2 = await backend.spawnSession('!room:server', 'bard', {
+      adapterId: 'matrix-bard',
+    });
+    expect(sessionA2.processId).toBe('pid-3003');
+    expect(sessionA2).not.toBe(sessionA);
+  });
+
+  it('sessions without an adapterId keep conversation-only keying', async () => {
+    const mock = makeMockProcess(4001);
+    mockSpawn.mockReturnValue(mock.proc);
+
+    const s1 = await backend.spawnSession('conv-legacy', 'coder');
+    const s2 = await backend.spawnSession('conv-legacy', 'coder');
+
+    expect(s2).toBe(s1);
+    expect(mockSpawn).toHaveBeenCalledTimes(1);
+    expect(s1.adapterId).toBeUndefined();
+  });
+});
+
+describe('BUG-010: child stdio errors are contained', () => {
+  let backend: InstanceType<typeof LocalSpawnBackend>;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    readlineSpies.inputs.length = 0;
+    backend = new LocalSpawnBackend();
+  });
+
+  it('an EPIPE on stdin rejects the pending turn instead of escaping', async () => {
+    const mock = makeMockProcess(5001);
+    mockSpawn.mockReturnValue(mock.proc);
+
+    const session = await backend.spawnSession('conv-1', 'coder');
+
+    // Simulate the child dying mid-handshake while a turn is in flight:
+    // the write lands on a broken pipe and the stream emits an 'error'
+    // event (EPIPE). The containment handler must fail the pending turn —
+    // NOT escape as an unhandled 'error' event and kill the process.
+    const writeErr = Object.assign(new Error('write EPIPE'), { code: 'EPIPE' });
+    const turn = backend.sendMessage(session, 'hello');
+    await flush();
+    mock.proc.stdin.emit('error', writeErr);
+    await expect(turn).rejects.toThrow(/EPIPE|exited/);
+
+    // The slot is freed: a new turn can be issued on the same session.
+    const next = backend.sendMessage(session, 'again');
+    mock.pushLine({ kind: 'assistantMessage', content: 'recovered' });
+    mock.pushLine({ kind: 'turnComplete' });
+    await expect(next).resolves.toBe('recovered');
+  });
+});
+
 describe('LocalSpawnBackend', () => {
   let backend: InstanceType<typeof LocalSpawnBackend>;
 

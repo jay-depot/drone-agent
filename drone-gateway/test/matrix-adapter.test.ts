@@ -431,6 +431,40 @@ describe('MatrixServiceAdapter', () => {
       expect(messages[0].conversationKind).toBe('room');
     });
 
+    it('BUG-011: stamps the conversation with the room name', async () => {
+      adapter = new MatrixServiceAdapter('matrix-1', {
+        homeserverUrl: 'https://matrix.org',
+        accessToken: 'syt_token',
+        userId: '@bot:matrix.org',
+        rooms: ['!council:matrix.org'],
+      });
+
+      const messages: AdapterMessage[] = [];
+      adapter.onMessage(msg => messages.push(msg));
+
+      await adapter.start();
+
+      const timelineHandler = mockOn.mock.calls.find(
+        call => call[0] === 'Room.timeline'
+      )?.[1];
+
+      const room = makeRoomStub({
+        roomId: '!council:matrix.org',
+        name: 'Council',
+        getJoinedMemberCount: vi.fn().mockReturnValue(2),
+        getMember: vi
+          .fn()
+          .mockReturnValue({ name: 'Alice', rawDisplayName: 'Alice' }),
+      });
+
+      const event = makeEventStub();
+
+      timelineHandler(event, room, false, false, { liveEvent: true });
+
+      expect(messages).toHaveLength(1);
+      expect(messages[0].conversationName).toBe('Council');
+    });
+
     it('drops events from non-allowlisted rooms', async () => {
       adapter = new MatrixServiceAdapter('matrix-1', {
         homeserverUrl: 'https://matrix.org',

@@ -45,6 +45,7 @@ export class SessionLifecycle {
       this.opts.conversationId,
       this.opts.personaId,
       {
+        adapterId: this.opts.ctx.adapterId,
         targetBeaconId: this.opts.ctx.targetBeaconId,
         workingDir: this.opts.ctx.workingDir,
         extensionHint: `${this.opts.ctx.extensionHintPrefix}:${this.opts.conversationId}`,

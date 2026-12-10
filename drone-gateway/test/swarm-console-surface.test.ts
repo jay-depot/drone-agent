@@ -39,6 +39,7 @@ function mockApi(overrides: Partial<SwarmApi> = {}): SwarmApi {
 function makeSurface(ctx: Partial<SurfaceContext>) {
   const context: SurfaceContext = {
     spawnBackend: {} as never,
+    adapterId: 'test-adapter',
     swarm: undefined,
     postMessage: vi.fn(async () => undefined),
     ...ctx,

@@ -42,6 +42,7 @@ function makeSurface(
 ) {
   const ctx: SurfaceContext = {
     spawnBackend: backend,
+    adapterId: 'test-adapter',
     swarm: undefined,
     postMessage: vi.fn(async () => undefined),
     ...ctxOverrides,
@@ -101,6 +102,7 @@ describe('createPersonaAssignmentSurface', () => {
     expect(() =>
       createPersonaAssignmentSurface({ type: 'persona-assignment' }, 'conv-1', {
         spawnBackend: {} as never,
+        adapterId: 'test-adapter',
         swarm: undefined,
         postMessage: vi.fn(async () => undefined),
         mode: 'active',
@@ -238,6 +240,7 @@ describe('createPersonaAssignmentSurface', () => {
     await surface.handleMessage(msg('hi'));
 
     expect(backend.spawnSession).toHaveBeenCalledWith('conv-1', 'coder', {
+      adapterId: 'test-adapter',
       targetBeaconId: 'beacon-9',
       workingDir: '/srv/bots/coder',
       extensionHint: 'drone-gateway:conv-1',
@@ -322,6 +325,41 @@ describe('createPersonaAssignmentSurface', () => {
           '[- from: Alice]\nhi'
       );
       expect(ledger.remove).toHaveBeenCalledWith([1, 2]);
+    });
+
+    it('BUG-011: leads the turn with the conversation name when present', async () => {
+      const backend = makeBackend();
+      const surface = makeSurface(backend);
+
+      await surface.handleMessage(msg('hi', { conversationName: 'Council' }));
+
+      expect(sentText(backend)).toBe(
+        '[conversation: Council]\n[- from: Alice]\nhi'
+      );
+    });
+
+    it('BUG-011: omits the conversation header when no name is supplied', async () => {
+      const backend = makeBackend();
+      const surface = makeSurface(backend);
+
+      await surface.handleMessage(msg('hi'));
+
+      expect(sentText(backend)).toBe('[- from: Alice]\nhi');
+    });
+
+    it('BUG-011: the name comes from the first message of a batch', async () => {
+      const backend = makeBackend();
+      const surface = makeSurface(backend);
+
+      await surface.handleBatch?.([
+        msg('first', { conversationName: 'Council', conversationKind: 'room' }),
+        msg('second', { conversationName: 'Council', conversationKind: 'room' }),
+      ]);
+
+      expect(sentText(backend)).toBe(
+        '[conversation: Council]\n[- from: Alice]\nfirst\n' +
+          '[- from: Alice]\nsecond'
+      );
     });
 
     it('does not delete rows when the turn throws', async () => {

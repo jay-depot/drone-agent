@@ -656,6 +656,7 @@ describe('GatewayEngine', () => {
         }
       );
       expect(spawnedOptions(backend)).toEqual({
+        adapterId: 'matrix-1',
         targetBeaconId: 'beacon-override',
         workingDir: undefined,
         extensionHint: 'drone-gateway:dm:@me:server',
@@ -669,6 +670,7 @@ describe('GatewayEngine', () => {
         text: 'hello',
       });
       expect(spawnedOptions(backend)).toEqual({
+        adapterId: 'matrix-1',
         targetBeaconId: undefined,
         workingDir: undefined,
         extensionHint: 'drone-gateway:dm:@me:server',
@@ -686,6 +688,7 @@ describe('GatewayEngine', () => {
         }
       );
       expect(spawnedOptions(backend)).toEqual({
+        adapterId: 'matrix-1',
         targetBeaconId: undefined,
         workingDir: '/srv/bots/me',
         extensionHint: 'drone-gateway:dm:@me:server',

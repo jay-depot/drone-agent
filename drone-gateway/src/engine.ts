@@ -600,6 +600,7 @@ export class GatewayEngine {
       isScheduleEnabled(spec) && adapter?.wakeupStore !== undefined;
     return {
       spawnBackend: this.resolveSpawnBackend(spec),
+      adapterId,
       swarm: this.swarm,
       targetBeaconId: this.resolveTargetBeaconId(spec),
       workingDir: cfg.workingDir as string | undefined,

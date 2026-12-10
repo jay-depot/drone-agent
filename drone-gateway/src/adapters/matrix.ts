@@ -329,6 +329,7 @@ export class MatrixServiceAdapter implements DroneServiceAdapter {
     this.msgHandler?.({
       adapterId: this.id,
       conversationId,
+      conversationName: room.name || undefined,
       text: body,
       senderId: sender,
       senderName,
