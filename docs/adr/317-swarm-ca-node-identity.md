@@ -148,15 +148,20 @@ cache.
 
 ## CA rotation drill
 
+The FIRST block of `coordinator-ca-cert.pem` is the signing CA (what
+`signCsr` passes as `-CA`/`-CAkey`); the remaining blocks are trust-only.
+
 1. Generate a v2 CA key pair into a scratch directory.
-2. Append the v2 cert to the coordinator's `coordinator-ca-cert.pem` (v1 cert
-   first, v2 second — issuance always uses the first block).
-3. Restart the coordinator: the server `ca` trust now contains both CAs.
+2. Replace `coordinator-ca-key.pem` with the v2 key, and write
+   `coordinator-ca-cert.pem` as a bundle: **v2 cert first** (it becomes the
+   signing CA), then the v1 cert (still trusted during the grace window).
+3. Restart the coordinator: the server `ca` trust now contains both CAs, and
+   issuance signs with v2.
 4. Nodes reissue (beacon timer, or extension restart) and their new certs chain
    to v2.
 5. Old-cert clients keep connecting during the grace window (their certs chain
    to v1, which is still trusted) until the leaf lapses (≤ 24 h).
-6. Optionally retire v1 from the bundle once no live cert chains to it.
+6. Retire v1 from the bundle once no live cert chains to it.
 
 ## Consequences
 

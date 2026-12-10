@@ -273,8 +273,9 @@ is only a cache; the durable credential is the identity file.
   remains (checked every `min(span/4, 1h)`; every 60 s while unenrolled or
   over a plain-HTTP link, fail-soft). The cert is swapped into a mutable holder
   that the pinned fetch reads per request, so renewal needs no restart.
-- **Rotation** — append the new CA cert to `coordinator-ca-cert.pem` (current
-  first): the server trusts the whole bundle, issuance uses the first block,
+- **Rotation** — the FIRST block of `coordinator-ca-cert.pem` is the signing
+  CA. To rotate: make the new CA the first block and keep the old cert in the
+  bundle — the server trusts the whole bundle, issuance signs with the new CA,
   and old-cert clients keep working until their leaf lapses. Clients pin the
   coordinator's server leaf (see below), never the CA.
 
