@@ -100,6 +100,20 @@ export function defaultRankingConfig(): RankingConfig {
 }
 
 /**
+ * Swarm CA client-certificate issuance knobs (ADR 317). The coordinator signs
+ * node identity CSRs into short-lived X.509 client certs.
+ */
+export interface CaConfig {
+  /** Leaf cert lifetime in hours. Defaults to 24. */
+  clientCertTtlHours?: number;
+}
+
+/** Default CA config. 24 h leaves keep a stolen-cert window bounded. */
+export function defaultCaConfig(): CaConfig {
+  return { clientCertTtlHours: 24 };
+}
+
+/**
  * Shape of a JSON config file accepted by drone-beacon and drone-coordinator
  * via `--config-file`. Keys are optional so partial files merge over defaults;
  * unknown top-level keys are rejected to catch typos early.
@@ -116,6 +130,7 @@ export interface ServerConfigFile {
   embedding?: EmbeddingConfig;
   ranking?: RankingConfig;
   wikiIndex?: WikiIndexConfig;
+  ca?: CaConfig;
   [key: string]: unknown;
 }
 
@@ -131,6 +146,7 @@ const ALLOWED_KEYS: ReadonlySet<string> = new Set([
   'embedding',
   'ranking',
   'wikiIndex',
+  'ca',
 ]);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -361,6 +377,26 @@ function validateWikiIndex(wikiIndex: unknown, errors: string[]): void {
   }
 }
 
+function validateCa(ca: unknown, errors: string[]): void {
+  if (!isPlainObject(ca)) {
+    errors.push('"ca" must be an object');
+    return;
+  }
+  for (const key of Object.keys(ca)) {
+    if (key !== 'clientCertTtlHours') {
+      errors.push(`unknown key "ca.${key}"`);
+    }
+  }
+  if (
+    ca.clientCertTtlHours !== undefined &&
+    (typeof ca.clientCertTtlHours !== 'number' ||
+      !Number.isFinite(ca.clientCertTtlHours) ||
+      ca.clientCertTtlHours <= 0)
+  ) {
+    errors.push('"ca.clientCertTtlHours" must be a positive finite number');
+  }
+}
+
 /**
  * Validate a parsed config file object, returning a list of error strings
  * (empty when valid).
@@ -408,6 +444,9 @@ export function validateConfigFile(value: unknown): string[] {
   }
   if (value.wikiIndex !== undefined) {
     validateWikiIndex(value.wikiIndex, errors);
+  }
+  if (value.ca !== undefined) {
+    validateCa(value.ca, errors);
   }
   return errors;
 }

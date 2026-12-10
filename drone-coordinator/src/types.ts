@@ -76,6 +76,17 @@ export interface BeaconStatusResponse {
   fingerprintConfirmed?: boolean; // True once the beacon confirmed the coordinator fingerprint
 }
 
+/** Body of POST /api/beacons/trust/issue (ADR 317). The signature covers
+ * `${nodeId}:${timestamp}:${csrPem}` and is verified against the registered
+ * node identity before the CA signs anything.
+ */
+export interface IssueClientCertBody {
+  nodeId: string;
+  timestamp: number;
+  csrPem: string;
+  sig: string;
+}
+
 export interface BeaconSession {
   id: string;
   beaconId: string;
