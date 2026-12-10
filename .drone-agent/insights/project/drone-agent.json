@@ -1852,5 +1852,17 @@
   {
     "timestamp": "2026-12-10T03:33:56.695Z",
     "insight": "The agent's swarm WebSocket uses Node's GLOBAL `WebSocket` (undici WHATWG implementation), whose constructor arity is 1: its second argument is a SUBPROTOCOL, not a ClientOptions object. Passing `{ rejectUnauthorized, ca }` is silently ignored — no error, no effect. A code-exploration subagent asserted the global \"accepts a second ClientOptions arg\"; that claim was false and only an empirical check (node -e) caught it. Consequence: the agent->beacon TLS-trust work (WS5 item 5) cannot be done by passing options to the global WebSocket; drone-agent must add the `ws` library (already a dep of drone-beacon and drone-swarm-common). General lesson: a WHATWG-vs-node-lib WebSocket confusion is invisible to the type checker and to mocks that ignore constructor options — verify with the real constructor."
+  },
+  {
+    "timestamp": "2026-12-10T04:09:50.073Z",
+    "insight": "When introducing an injectable `fetch` default parameter (`fetchImpl: typeof fetch = fetch`), the default binds the global at CALL time for a plain reference, but a captured value in a constructor/closure binds at CONSTRUCTION time. Tests that spy on `global.fetch` AFTER constructing the object will miss its calls if the object captured the original. Two fixes: (a) default the parameter to a thunk `(...args) => fetch(...args)` so it resolves the global at call time; or (b) in tests, spy before constructing. BeaconConfigInjector needed fix (a). This is a general trap for any DI'd global."
+  },
+  {
+    "timestamp": "2026-12-10T04:09:50.081Z",
+    "insight": "`createPinnedFetch` (drone-swarm-common) bypasses the global `fetch` — it calls `http.request`/`https.request` directly to observe the socket and pin the fingerprint. Any call site migrated from `fetch()` to a pinned fetch therefore stops being visible to a test that stubs `global.fetch`. In the swarm plugin this broke 16 tests at once. Design lesson: only route calls through the pinned fetch when a pin is meaningful (HTTPS); over plain HTTP use the native fetch. This both matches the trust model and preserves fetch-stubbing in tests."
+  },
+  {
+    "timestamp": "2026-12-10T04:09:50.089Z",
+    "insight": "Node's global WHATWG `WebSocket` (undici) cannot carry TLS options — its second constructor argument is a subprotocol, not `ClientOptions` — so it silently ignores `rejectUnauthorized`/`checkServerIdentity`/`cert`. Any code that needs a pinned or client-cert WebSocket must use the `ws` library. The project already depends on `ws@8.23.1` in drone-beacon and drone-swarm-common; drone-agent now depends on it too. A subagent report claiming \"the global WebSocket accepts a second ClientOptions arg\" was wrong and only an empirical `node -e` check caught it."
   }
 ]
