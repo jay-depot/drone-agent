@@ -8,6 +8,7 @@ export * from './memory-fusion.js';
 export * from './tls.js';
 export * from './identity.js';
 export * from './client-cert.js';
+export * from './client-cert-enrollment.js';
 export * from './coordinator-fetch.js';
 export * from './spawner.js';
 export * from './db-helpers.js';
