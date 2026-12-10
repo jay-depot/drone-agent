@@ -8,7 +8,7 @@ tags:
   - context-budget
   - adr-310
 created: 2026-12-10T00:32:28.452Z
-updated: 2026-12-10T00:32:28.452Z
+updated: 2026-12-10T00:55:16.725Z
 ---
 
 # Plan: Tool-Result Size Guard (drone-agent)
@@ -450,3 +450,22 @@ The work is complete only when all items pass.
 
 - H5: the `estimateTextTokens` estimator (chars/4) undercounts dense text. Give this its own ADR.
 - Make the default ignores user-configurable. Fold this into the `file` config block later.
+
+## Completion summary (2026-12-09)
+
+Executed all 14 steps. Commit `c6fd1c7c` on branch `rc/beta-1` (49 files, +1529/-150).
+
+Delivered:
+
+- **drone-core**: `session.maxToolBatchTokensPercent` (default 30); `DroneFileConfig` (`globMaxResults`/`listMaxResults`, default 500) wired into types, schema, keys, and defaults.
+- **drone-agent runtime**: `cap-tool-result.ts` (`capToolResultContent`, `resolveTokenBudget`, `resolveToolResultBudget`) and `tool-result-budget.ts` (`applyBatchBudget`, `OMITTED_TOOL_RESULT_MARKER`).
+- **conversation-service**: both budgets resolved once per batch; per-result cap applied inside the `Promise.all` `.then()` before the per-call emit (H1); old `truncateToolResult` block deleted; batch cap at the session-append seam with a `notice`; the cap is unconditional (H4).
+- **Bypass paths** (H6): `synthetic-tool-exchange`, skills recall, session import (both callers), and `interactive.ts` all share `resolveToolResultBudget`.
+- **file plugin** (H2/producer): `shared/default-ignores.ts` (8 patterns); `file__glob`/`file__list` now relative paths, default excludes, `maxResults` arg (lower-only), `totalMatches`/`totalItems`/`truncated`.
+- **TUI**: `summarizeLines`/`summarizeText` in `tui/shared/format.ts`; applied to 12 blocks; `useConversationEventBridge` backstop (2000 lines / 128 KB progress tail-keep, 2 MB single result).
+- **Tests**: `cap-tool-result`, `tool-result-budget`, `conversation-service-tool-result-cap`, `file/glob`, `file/list`, `tool-result-blocks`, `conversation-event-bridge`; drone-core default assertions; fixed three pre-existing inline-config test literals (new required `file` field) and one truncation test that set only the per-result cap.
+- **Docs**: ADR 310 + index row, `drone-agent/CONTEXT.md` (Tool-Result Budget, Default Glob Ignores), `README.md` (Tool-result size guard), changeset `.changeset/tool-result-size-guard.md`.
+
+Validation: LSP clean; `pnpm -r run build`, `pnpm run typecheck`, `pnpm run lint`, `pnpm run test` all green (5082 passed / 19 skipped). All four revert-and-prove checks discriminate (per-result cap, batch cap, default excludes, glob block cap). Live `file__glob **/*.mjs` → 8 matches, 0.45 KB, relative paths, no `node_modules`. `git diff --stat` shows no change to `drone-gateway`.
+
+Deferred (unchanged): H5 estimator own ADR; user-configurable excludes.

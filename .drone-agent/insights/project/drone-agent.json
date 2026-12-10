@@ -1820,5 +1820,9 @@
   {
     "timestamp": "2026-12-09T23:28:24.236Z",
     "insight": "file__apply_diff fails (\"old code was not found in any form\") when a single hunk spans two non-adjacent regions separated by a large block — e.g. an edit to ControlApiConfig followed by an edit to GatewayConfig with the whole SwarmExtensionConfig interface between them. Splitting such an edit into one small hunk per region (each anchored on 3-5 lines of immediately-surrounding context) applies cleanly on the first try. When a large or multi-region hunk fails, do not retry it verbatim; break it into per-region hunks."
+  },
+  {
+    "timestamp": "2026-12-10T00:55:25.672Z",
+    "insight": "The tool-result size guard (ADR 310) had six holes; the load-bearing one was ordering, not absence. The per-call `toolResult` emit fired inside the `Promise.all` map BEFORE the truncation block, so the TUI (which commits on that event, ADR 288) received raw content while the session got the capped copy. A guard placed at the session-append seam cannot protect a consumer that observes an earlier event. When adding a budget that two consumers must agree on, apply it at the earliest seam both consumers share (here, before the emit), and give the later consumer (the batch append) its own separate budget."
   }
 ]
