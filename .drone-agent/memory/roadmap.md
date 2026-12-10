@@ -7,7 +7,7 @@ tags:
   - packaging
   - npm
 created: 2026-06-24T01:49:32.293Z
-updated: 2026-12-09T18:14:59.284Z
+updated: 2026-12-10T19:59:00.000Z
 ---
 
 # Beta Release Blocker Map
@@ -46,9 +46,9 @@ Do not publish `drone-coordinator-ui`. Bundle its build output into the `drone-c
 
 ---
 
-## Current position (2026-12-09)
+## Current position (2026-12-10)
 
-The first beta is PUBLISHED. All seven packages are live at `0.1.0` on the `beta` dist-tag (ADR 298). The one open releasable blocker is Workstream 5 items 4, 5, 7, 8, and 10; every other workstream is complete.
+The first beta is PUBLISHED. All seven packages are live at `0.1.0` on the `beta` dist-tag (ADR 298). Every workstream is complete. The networking/security overhaul (ADRs 313–317) is executed on feature branches — `feat/swarm-ca`, stacked on `feat/tls-pinning-via-ca`, 16 commits ahead of `rc/beta-1`, unpushed — and the open releasable action is landing them: push, merge, confirm the CodeQL alerts clear, run the beta gates on the merged result, and add changesets (drone-swarm-common removed a public export — a breaking change for the next publish).
 
 | Workstream                 | Status                                                                                    |
 | -------------------------- | ----------------------------------------------------------------------------------------- |
@@ -56,7 +56,7 @@ The first beta is PUBLISHED. All seven packages are live at `0.1.0` on the `beta
 | 2 — Coordinator UI bundle  | COMPLETE (2026-12-06, `5239086`).                                                         |
 | 3 — Coordinator UI cleanup | COMPLETE (2026-12-06, `e619f80`).                                                         |
 | 4 — TUI feedback fixes     | COMPLETE (2026-12-05, `49088f8`, `03cfeef`).                                              |
-| 5 — Networking edge cases  | PARTIAL — items 1, 2, 3, 9 done; item 6 confirmed as designed; items 4, 5, 7, 8, 10 open. |
+| 5 — Networking edge cases  | COMPLETE (2026-12-10) — all ten items closed (4/5/7/8/10 via ADRs 313/314/315; pinning later rewritten by ADR 316, extended by ADR 317); item 6 confirmed as designed. On feature branches pending merge. |
 | 6 — Bootstrap overhaul     | COMPLETE (2026-12-06, ADR 294) — 18 items now.                                            |
 | 7 — In-scope roadmap items | COMPLETE — 3.8 (ADR 302), 5.6 (Workstream 6), 5.8 (ADR 301).                              |
 | Backlog                    | All items still absent.                                                                   |
@@ -153,20 +153,20 @@ Action items:
 
 ---
 
-## Workstream 5 — Networking edge cases (PARTIAL)
+## Workstream 5 — Networking edge cases (COMPLETE, 2026-12-10)
 
-Action items, in order of likelihood. **Items 1, 2, and 3 are DONE** (2026-12-08, ADR 302, plan `plan-ws7-https-defaults-and-premount`): the beacon dials the coordinator over HTTPS on port 3456 by default, a shared constant (`drone-swarm-common/src/coordinator-defaults.ts`) holds both defaults so they cannot drift, and the `useHttps` config key is deleted. **Item 9 is DONE** (ADR 175). **Item 6 is confirmed as designed; do not change it.** Items 4, 5, 7, 8, and 10 stay open for a follow-up plan.
+Action items, in order of likelihood. **Items 1, 2, and 3 are DONE** (2026-12-08, ADR 302, plan `plan-ws7-https-defaults-and-premount`): the beacon dials the coordinator over HTTPS on port 3456 by default, a shared constant (`drone-swarm-common/src/coordinator-defaults.ts`) holds both defaults so they cannot drift, and the `useHttps` config key is deleted. **Item 9 is DONE** (ADR 175). **Item 6 is confirmed as designed; do not change it.** Items 4, 5, 7, 8, and 10 are DONE (2026-12-09/10, ADRs 313/314/315, on `feat/tls-pinning-via-ca`; the pinning mechanism was later rewritten by ADR 316 and extended into the Swarm CA by ADR 317). All of it sits on the feature branches pending merge into `rc/beta-1`.
 
 1. Fix the HTTPS default mismatch. **DONE (ADR 302, commit `1849c952`).** Both sides read `DEFAULT_COORDINATOR_USE_HTTPS`; the beacon dials HTTPS on 3456 by default with a `--no-coordinator-https` opt-out.
 2. Make `useHttps` in the config file work, or remove it. **DONE (ADR 302).** The key is deleted from `ServerConfigFile`, `ALLOWED_KEYS`, and the validator; a config file that contains it is rejected with `unknown key "useHttps"`.
 3. Fix the beacon default coordinator port. **DONE (ADR 302).** The beacon default is `DEFAULT_COORDINATOR_PORT` (3456).
-4. Fix spawning when the beacon uses HTTPS. **OPEN.** The spawner passes no HTTPS flag (`drone-swarm-common/src/spawner.ts:118-131`), and `getBeaconUrl()` always returns `http://` (`drone-beacon/src/routes/context.ts:72`). Latent today, because the agent's swarm plugin also defaults `beaconUseHttps` to false.
-5. Add TLS trust to the agent-to-beacon path. **OPEN.** Plain `fetch()` (`drone-agent/src/plugins/swarm/connect.ts`, `providers.ts`, `hooks.ts`) and plain `new WebSocket()` (`plugins/swarm/websocket.ts:41`), with no CA or pin. A self-signed HTTPS beacon is rejected.
+4. Fix spawning when the beacon uses HTTPS. **DONE (ADRs 313/315).** `SpawnerConfig` gained `useHttps`/`beaconCertPath`; `spawnAgent` appends `--beacon-https`/`--beacon-cert-path`; `getBeaconUrl()` is scheme-aware (`setBeaconUseHttps`).
+5. Add TLS trust to the agent-to-beacon path. **DONE (ADR 313; rewritten by ADR 316).** The agent pins the beacon cert — first by fingerprint (remote = TOFU), now `ca: <beacon PEM>` via one `createPinnedFetch` plus the `ws` library; `beacon-trust.ts` resolves `swarm.beaconCertPath`. Every swarm dial site routes through the pinned fetch (SwarmMemoryRetriever and the migration module included).
 6. Fix the loopback default in `drone-swarm-project` and `mcp-swarm`. **CONFIRMED as designed; do not change.** `drone-swarm-project/src/config.ts:52` and `mcp-swarm/src/index.ts:45` both default to `http://127.0.0.1:8080`.
-7. Add a timeout to the beacon-to-coordinator HTTP client. **OPEN.** `drone-beacon/src/coordinator-client.ts` passes no `timeoutMs`. The capability exists in `coordinator-fetch.ts`; the beacon does not use it.
-8. Pin the coordinator certificate on the beacon reverse-channel WebSocket. **OPEN.** `drone-beacon/src/coordinator-ws.ts:88-91` sets `rejectUnauthorized: false` with no pin. Its comment "verified via fingerprint pinning elsewhere" is false. The beacon-to-coordinator HTTP client pins (ADR 122); this reverse-channel WebSocket does not.
+7. Add a timeout to the beacon-to-coordinator HTTP client. **DONE.** `DEFAULT_COORDINATOR_REQUEST_TIMEOUT_MS` (15 s) is wired into the coordinator client and the outbox flusher (ADR 313 groundwork; ADR 256's per-call timeout composes).
+8. Pin the coordinator certificate on the beacon reverse-channel WebSocket. **DONE (ADR 313; rewritten by ADR 316).** The false "verified elsewhere" comment is gone; the reverse channel pins the coordinator — first `pinWsUpgrade`, now `ca: <coordinator PEM>` + a no-op `checkServerIdentity`.
 9. Document or fix the beacon WebSocket local-only rule. **DONE (ADR 175).** `drone-beacon/src/ws-server.ts:13-33` accepts loopback, RFC1918, and link-local addresses, with `::ffff:` stripping; `drone-beacon/test/ws-server.test.ts` pins it.
-10. Fix the beacon identity on first run. **OPEN.** Beacon id is `beacon-${Date.now()}` (`drone-beacon/src/index.ts:151`). `loadOrCreateIdentity` regenerates the keypair when the id changes (`drone-swarm-common/src/identity.ts:60`). The certificate SAN is `DNS:localhost,IP:127.0.0.1` (`drone-swarm-common/src/tls.ts:66`). The certificate itself is stable across runs; only the Ed25519 identity churns.
+10. Fix the beacon identity on first run. **DONE (ADR 314).** `resolveBeaconId` resolves `--id` > the id stored in `beacon-identity.json` > a fresh `beacon-<uuid>`; the keypair no longer churns. The SAN is unchanged (pinning ignores it).
 
 ---
 
@@ -191,6 +191,17 @@ Removed: `bootstrap__analyze` + project-detect.ts; swarm-memory.ts + swarm-memor
 1. (DONE 2026-12-08) Item 3.8 — HTTPS default. Fixed with Workstream 5 items 1–3 (ADR 302). New defaults: the coordinator serves HTTPS on 3456; the beacon dials HTTPS on 3456; `--no-coordinator-https` opts out.
 2. (RESOLVED 2026-12-06) Item 5.6 — general swarm setup. The playbook model replaces this item (`content/playbooks/multi-agent-swarm.md`). See Workstream 6.
 3. (DONE 2026-12-08) Item 5.8 — pre-mount check-in. The policy is the new `defaultMounted` tool flag (ADR 301): `subagent__return` is the only default-mounted tool. The engine mounts it at start (`mountDefaultMountedTools`), it is always visible, and the persona sweep skips it.
+
+---
+
+## Workstream 8 — TLS trust chain / Swarm CA (executed, pending merge — 2026-12-10)
+
+Executed on `feat/swarm-ca`, stacked on `feat/tls-pinning-via-ca`; 16 commits ahead of `rc/beta-1`, unpushed. Ingested into the project wiki as ADRs 316 and 317.
+
+- **ADR 316** — client TLS pinning via `ca`: every client-side `rejectUnauthorized: false` removed (agent→beacon, beacon→coordinator, extension→coordinator; HTTP and WS); the 4-word verification phrase flow retired; supersedes ADRs 117/119/121/122.
+- **ADR 317** — Swarm CA node identity: a coordinator-held Ed25519 CA issues short-lived (24 h default, `ca.clientCertTtlHours`) client certs over each node's existing Ed25519 identity key; identity-signed renewal through the mTLS-exempt `POST /api/beacons/trust/issue`; node resolution is pubkey-primary via `getBeaconTrustByPublicKey` (the `tls_fingerprint` fallback stays); redemption issues from an optional CSR; beacons — loopback included — enroll uniformly; extensions capture a cert at redemption. Live E2E and the CA rotation drill (v2-first bundle, v1 grace) both proven.
+
+Remaining, in order: (1) land the branches and confirm the CodeQL `js/disabling-certificate-validation` alerts clear; (2) the extension renewal loop (the one open code gap — a long-running remote extension degrades to the RSA fallback after cert expiry until restart); (3) delete `beacon_trust.tls_fingerprint` and flip the coordinator to CA-only enforcement (blocked on fleet-wide enrollment); (4) session-scoped, RAM-only session keys (the Swarm CA endgame); (5) the coordinator manages its own beacon (stdio key confirmation).
 
 ---
 
@@ -231,4 +242,4 @@ These are the beta release gates. The beta has already been published (2026-12-0
 
 ---
 
-_Last updated: 2026-12-09. Restored the 2026-12-08 re-verification (lost when commit `1849c952` overwrote this file with a stale copy) and added the Workstream 7 outcome: items 3.8 and 5.8 DONE (ADRs 302, 301), Workstream 5 items 1–3 DONE (ADR 302). The beta is published; the remaining open releasable blocker is Workstream 5 items 4, 5, 7, 8, 10. Separate follow-up: WS1 item 13 (CI Trusted Publishing + `publishConfig.provenance`) still has no plan._
+_Last updated: 2026-12-10. Workstream 5 is COMPLETE — items 4, 5, 7, 8, 10 closed by the networking/security overhaul (ADRs 313–315; the pinning mechanism was later rewritten by ADR 316 and extended into the Swarm CA by ADR 317). New Workstream 8 records the TLS trust chain / Swarm CA: executed on `feat/swarm-ca`, pending merge. The open releasable action is landing the two feature branches and confirming the CodeQL alerts clear. Separate follow-up: WS1 item 13 (CI Trusted Publishing + `publishConfig.provenance`) still has no plan._
