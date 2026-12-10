@@ -1888,5 +1888,9 @@
   {
     "timestamp": "2026-12-10T19:37:52.543Z",
     "insight": "Wrong assumption: `git__commit all:true` commits \"all\" changes. It runs `git add -u` — tracked modifications only. Eight newly created source/test files stayed untracked through three commits and silently dropped out of the \"committed\" work; `git status` exposed them only later. Correct assumption: new files need explicit `paths[]` or `all:true` + `includeUntracked:true`. Always follow a feature commit with a `git status --short` check for untracked stragglers."
+  },
+  {
+    "timestamp": "2026-12-10T20:14:24.550Z",
+    "insight": "The CodeQL workflow (.github/workflows/codeql.yml) triggers on push/PR to MAIN only and runs dismiss-alerts@v2 only on main; the repo default branch is main, and rc/beta-1 is not scanned. Security-alert clearance (the js/disabling-certificate-validation alerts that motivated ADRs 316/317) therefore requires landing on main, not the release branch — criterion 9 was previously mis-stated as \"merge to a scanned branch\" with rc/beta-1 implied. Also: in-source suppression comments need the exact rule id; the repo's historical comments used 'js/disabling-certificate-verification' (wrong id) and were dead — the alerts were actually cleared by dismissal. After ADR 316/317 land on main, the four original client-side alerts should close as fixed (the sinks are gone from HEAD); the coordinator server-side rejectUnauthorized option (drone-coordinator/src/index.ts https server options) was never among the flagged sites and is expected to stay unflagged."
   }
 ]
