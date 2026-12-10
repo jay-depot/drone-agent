@@ -8,7 +8,7 @@ tags:
   - adr-317
   - feat-extension-cert-renewal
 created: 2026-12-10T20:11:27.075Z
-updated: 2026-12-10T20:11:27.075Z
+updated: 2026-12-10T20:47:45.692Z
 ---
 
 # Plan: Extension client-cert renewal loop (ADR 317 follow-up)
@@ -35,6 +35,7 @@ ADR 317 gave extensions a CA-issued client cert at redemption but no renewal: `c
 Test: `drone-beacon/test/client-cert-enrollment.test.ts` keeps passing with only import paths changed (it mocks the issue fn, not the logger). Bite: any behavior change fails this file.
 
 **Step 2 — Wire the extension renewal (coder).** In `extension-server.ts`:
+
 - Reorder: load `clientCert` BEFORE building `cfetch`; build `const clientIdentity = { certPem: clientCert?.certPem ?? tlsIdentity.certPem, keyPem: clientCert?.keyPem ?? tlsIdentity.keyPem }`; pass `clientIdentity` to `createCoordinatorFetch` (D3) and use it in the WS options in place of the `clientCert ?? tlsIdentity` ternary.
 - Create the enrollment: `issue` per D4, `holder: clientIdentity`, `configDir: opts.dataDir`, `nodeId: opts.id`, `identity`.
 - `enrollment.start()` only when `opts.coordinatorUrl` starts with `https:` (mirror the certless guard — on plain HTTP there is nothing to present; ADR 317 D12 posture).
@@ -42,6 +43,7 @@ Test: `drone-beacon/test/client-cert-enrollment.test.ts` keeps passing with only
 - Update the now-false comment at `:152-154` ("Extensions do not renew — re-issuance happens on restart").
 
 **Step 3 — Tests (coder).** Extend `drone-swarm-common/test/extension-server.test.ts` (it already has a `FakeWebSocket` capturing constructor args and mocks `createCoordinatorFetch` via `fetchArgs` — extend the mock to also expose the captured identity argument so holder mutation is assertable):
+
 1. Enrollment payload correctness: nodeId, timestamp within skew, csrPem parses, `sig` verifies against the identity public key (`verifyBeaconSignature`).
 2. On successful issue, the next `connect()` presents the new certPem (`FakeWebSocket.args` cert field changed after a renewal pass + reconnect).
 3. Fail-soft: issue failure keeps the old cert presented; expired cache + failure → RSA fallback (existing behavior, now via the holder).
@@ -49,7 +51,7 @@ Test: `drone-beacon/test/client-cert-enrollment.test.ts` keeps passing with only
 5. Schedule: unenrolled → next pass ≤ 60 s; holding → ≤ max(span/4, 1 h) (fake timers, mirroring the beacon test).
 6. `stop()` clears the timer (no further passes).
 7. Noise guard: repeated not-approved failures warn once, then go quiet; a success resets the guard.
-Bite checks: remove the holder mutation → test 2 fails; remove `enrollment.stop()` → test 6 fails; remove the guard → test 7 fails.
+   Bite checks: remove the holder mutation → test 2 fails; remove `enrollment.stop()` → test 6 fails; remove the guard → test 7 fails.
 
 **Step 4 — Docs (coder).** `docs/agents/swarm-extensions.md`: replace the long-lived-extension caveat with the renewal loop (schedule, fail-soft, both paths). `docs/adr/317-swarm-ca-node-identity.md`: amend the extension paragraph — the renewal loop is implemented; delete the "extension renewal loop" line from Out of scope. ADR 258 untouched.
 
@@ -70,3 +72,16 @@ Session-scoped/RAM-only keys (the C plan) · CA-only enforcement / `tls_fingerpr
 5. `pnpm test` green (full suite), including the moved enrollment suite and the extended extension-server suite.
 6. Greps per step 5 clean.
 7. Every named bite check proved by reverting the source change and watching the named test fail.
+
+## 6. Completion summary (executed 2026-12-10, branch feat/extension-cert-renewal)
+
+All six steps executed; all seven validation criteria met.
+
+- Step 1: `createClientCertEnrollment` moved verbatim to `drone-swarm-common/src/client-cert-enrollment.ts` (logger import swapped; log line generalized); barrel export added; beacon source and test import from the shared package; the local beacon copy was deleted (single importer, no shim). Beacon suite 596/596 green with only the import path changed.
+- Step 2: `extension-server.ts` — a `clientIdentity` holder (seeded from `loadFreshClientCert` ?? the legacy RSA identity) feeds BOTH `createCoordinatorFetch` (identity param is already the structural `{certPem,keyPem}`; per-request read, so D3 needed no widening) and the WS options; enrollment is created only for an `https:` coordinator URL; the issue call follows D4 through `cfetch`; `stop()` calls `enrollment.stop()`. D5 landed as an opt-in `reportIssueFailure` callback on `loadOrIssueClientCert` (default = warn per failure, so beacon behavior is unchanged), threaded through the loop; the extension supplies the once-per-contiguous-streak guard (warn once, then debug; reset on a 2xx issue response).
+- Step 3: 8 integration tests in `drone-swarm-common/test/extension-server.test.ts` (issue payload correctness incl. `verifyBeaconSignature`, renewed cert presents on the next socket, fail-soft keep-old-cert, legacy no-cache enrollment without restart, 60 s retry cadence, holding cadence, stop() clears, noise guard with success reset). Bite checks proved by reverting source: holder mutation → renewal test fails; `enrollment?.stop()` → stop test fails (the original single-advance stop assertion was VACUOUS and was rewritten as a bounded advance loop with real-time yields); guard bypass → warns test fails (3 warns vs 1). The min(span/4,1h) schedule math stays covered by the moved beacon suite against the same shared module.
+- Step 4: `swarm-extensions.md` long-lived-extension caveat replaced with the renewal-loop section; ADR 317 D12 extended with the shared-loop sentence, the "Extensions do not renew" consequence flipped, the out-of-scope line deleted, and the rotation-drill wording updated to "extension renewal timer".
+- Step 5: greps clean — the only remaining `rejectUnauthorized: false` is the coordinator primary-port server flag the plan keeps; no dead beacon copy; the issue call goes through the pinned `cfetch`; no new shell-out openssl (only the pre-existing explicit-argv `execFileAsync`).
+- Step 6: `pnpm -r run build` 0, `pnpm typecheck` 0, `pnpm run lint` 0, `pnpm test` 5191 passed / 19 skipped / 0 failed.
+
+Test-infra note for future work: the enrollment CSR's openssl spawn is stubbed via `vi.mock('node:child_process')` (discriminated by the `drone-csr-` tmpdir) because real async work inside timer callbacks races fake-time advances; real CSR minting remains covered by `client-cert.test.ts`. A vi.mock partial of the module itself would NOT have intercepted the intra-module call.

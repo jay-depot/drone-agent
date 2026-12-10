@@ -50,16 +50,16 @@ Do not publish `drone-coordinator-ui`. Bundle its build output into the `drone-c
 
 The first beta is PUBLISHED. All seven packages are live at `0.1.0` on the `beta` dist-tag (ADR 298). Every workstream is complete. The networking/security overhaul (ADRs 313–317) is executed on feature branches — `feat/swarm-ca`, stacked on `feat/tls-pinning-via-ca`, 16 commits ahead of `rc/beta-1`, unpushed — and the open releasable action is landing them: push, merge, confirm the CodeQL alerts clear, run the beta gates on the merged result, and add changesets (drone-swarm-common removed a public export — a breaking change for the next publish).
 
-| Workstream                 | Status                                                                                    |
-| -------------------------- | ----------------------------------------------------------------------------------------- |
-| 1 — Packaging and publish  | COMPLETE (2026-12-08) — 0.1.0 published (ADR 298).                                        |
-| 2 — Coordinator UI bundle  | COMPLETE (2026-12-06, `5239086`).                                                         |
-| 3 — Coordinator UI cleanup | COMPLETE (2026-12-06, `e619f80`).                                                         |
-| 4 — TUI feedback fixes     | COMPLETE (2026-12-05, `49088f8`, `03cfeef`).                                              |
+| Workstream                 | Status                                                                                                                                                                                                    |
+| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 — Packaging and publish  | COMPLETE (2026-12-08) — 0.1.0 published (ADR 298).                                                                                                                                                        |
+| 2 — Coordinator UI bundle  | COMPLETE (2026-12-06, `5239086`).                                                                                                                                                                         |
+| 3 — Coordinator UI cleanup | COMPLETE (2026-12-06, `e619f80`).                                                                                                                                                                         |
+| 4 — TUI feedback fixes     | COMPLETE (2026-12-05, `49088f8`, `03cfeef`).                                                                                                                                                              |
 | 5 — Networking edge cases  | COMPLETE (2026-12-10) — all ten items closed (4/5/7/8/10 via ADRs 313/314/315; pinning later rewritten by ADR 316, extended by ADR 317); item 6 confirmed as designed. On feature branches pending merge. |
-| 6 — Bootstrap overhaul     | COMPLETE (2026-12-06, ADR 294) — 18 items now.                                            |
-| 7 — In-scope roadmap items | COMPLETE — 3.8 (ADR 302), 5.6 (Workstream 6), 5.8 (ADR 301).                              |
-| Backlog                    | All items still absent.                                                                   |
+| 6 — Bootstrap overhaul     | COMPLETE (2026-12-06, ADR 294) — 18 items now.                                                                                                                                                            |
+| 7 — In-scope roadmap items | COMPLETE — 3.8 (ADR 302), 5.6 (Workstream 6), 5.8 (ADR 301).                                                                                                                                              |
+| Backlog                    | All items still absent.                                                                                                                                                                                   |
 
 A completed workstream stays in this memory while the beta milestone is open.
 
@@ -196,12 +196,12 @@ Removed: `bootstrap__analyze` + project-detect.ts; swarm-memory.ts + swarm-memor
 
 ## Workstream 8 — TLS trust chain / Swarm CA (executed, pending merge — 2026-12-10)
 
-Executed on `feat/swarm-ca`, stacked on `feat/tls-pinning-via-ca`; 16 commits ahead of `rc/beta-1`, unpushed. Ingested into the project wiki as ADRs 316 and 317.
+Executed on `feat/swarm-ca` (stacked on `feat/tls-pinning-via-ca`) plus the ADR 317 follow-up branch `feat/extension-cert-renewal` (extension renewal loop); all unpushed. Ingested into the project wiki as ADRs 316 and 317.
 
 - **ADR 316** — client TLS pinning via `ca`: every client-side `rejectUnauthorized: false` removed (agent→beacon, beacon→coordinator, extension→coordinator; HTTP and WS); the 4-word verification phrase flow retired; supersedes ADRs 117/119/121/122.
-- **ADR 317** — Swarm CA node identity: a coordinator-held Ed25519 CA issues short-lived (24 h default, `ca.clientCertTtlHours`) client certs over each node's existing Ed25519 identity key; identity-signed renewal through the mTLS-exempt `POST /api/beacons/trust/issue`; node resolution is pubkey-primary via `getBeaconTrustByPublicKey` (the `tls_fingerprint` fallback stays); redemption issues from an optional CSR; beacons — loopback included — enroll uniformly; extensions capture a cert at redemption. Live E2E and the CA rotation drill (v2-first bundle, v1 grace) both proven.
+- **ADR 317** — Swarm CA node identity: a coordinator-held Ed25519 CA issues short-lived (24 h default, `ca.clientCertTtlHours`) client certs over each node's existing Ed25519 identity key; identity-signed renewal through the mTLS-exempt `POST /api/beacons/trust/issue`; node resolution is pubkey-primary via `getBeaconTrustByPublicKey` (the `tls_fingerprint` fallback stays); redemption issues from an optional CSR; beacons — loopback included — enroll uniformly; extensions capture a cert at redemption and renew through the shared enrollment loop (the follow-up branch; no restart needed). Live E2E and the CA rotation drill (v2-first bundle, v1 grace) both proven.
 
-Remaining, in order: (1) land the branches and confirm the CodeQL `js/disabling-certificate-validation` alerts clear; (2) the extension renewal loop (the one open code gap — a long-running remote extension degrades to the RSA fallback after cert expiry until restart); (3) delete `beacon_trust.tls_fingerprint` and flip the coordinator to CA-only enforcement (blocked on fleet-wide enrollment); (4) session-scoped, RAM-only session keys (the Swarm CA endgame); (5) the coordinator manages its own beacon (stdio key confirmation).
+Remaining, in order: (1) land the branches and confirm the CodeQL `js/disabling-certificate-validation` alerts clear; (2) delete `beacon_trust.tls_fingerprint` and flip the coordinator to CA-only enforcement (blocked on fleet-wide enrollment); (3) session-scoped, RAM-only session keys (the Swarm CA endgame); (4) the coordinator manages its own beacon (stdio key confirmation). The extension renewal loop is DONE (2026-12-10, `feat/extension-cert-renewal`) — it is no longer an open gap.
 
 ---
 
