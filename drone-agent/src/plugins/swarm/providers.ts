@@ -27,6 +27,7 @@ import {
 import { parsePersonaMd } from '../persona/loader.js';
 import { findSkillByPublicId } from '../skills/keying.js';
 import type { SwarmContext } from './context.js';
+import { parsePersonaFrontmatter } from 'drone-common';
 
 // The beacon /skills endpoint returns the persisted Skill shape (which
 // carries a `scope` field) rather than a DroneSkillDefinition. Keep the
@@ -64,6 +65,13 @@ export async function reloadFromBeacon(ctx: SwarmContext): Promise<void> {
     ctx.coordinatorPersonas = new Map();
 
     for (const p of rawPersonas) {
+      const parsed = parsePersonaFrontmatter(p.systemPrompt);
+      if (!parsed.valid) {
+        registration.logger.warn(
+          `Skipping persona "${p.id}" from beacon: ${parsed.diagnostics[0]?.message ?? 'invalid frontmatter'}`
+        );
+        continue;
+      }
       // Parse the .md content to extract all rich fields
       const definition = parsePersonaMd(p.id, p.systemPrompt);
       // Preserve the scope from the DB, not from the .md frontmatter
