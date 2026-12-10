@@ -22,11 +22,19 @@ export interface TlsIdentity {
 }
 
 /**
- * Calculate SHA-256 fingerprint of a certificate.
+ * Return the SHA-256 fingerprint of a certificate in PEM form (hex, no colons).
  */
-function calculateCertFingerprint(certPem: string): string {
+export function fingerprintCertPem(certPem: string): string {
   const cert = new crypto.X509Certificate(certPem);
   return cert.fingerprint256.replace(/:/g, '').toLowerCase();
+}
+
+/**
+ * Read a certificate file and return its SHA-256 fingerprint.
+ */
+export async function readCertFingerprint(certPath: string): Promise<string> {
+  const pem = await fs.promises.readFile(certPath, 'utf-8');
+  return fingerprintCertPem(pem);
 }
 
 /**
@@ -109,7 +117,7 @@ export async function loadOrCreateTlsIdentity(
     try {
       const certPem = await fs.promises.readFile(certPath, 'utf-8');
       const keyPem = await fs.promises.readFile(keyPath, 'utf-8');
-      const fingerprint = calculateCertFingerprint(certPem);
+      const fingerprint = fingerprintCertPem(certPem);
 
       logger.info(
         `Loaded existing TLS certificate (fingerprint: ${fingerprint})`
@@ -140,7 +148,7 @@ export async function loadOrCreateTlsIdentity(
     );
   }
 
-  const fingerprint = calculateCertFingerprint(certPem);
+  const fingerprint = fingerprintCertPem(certPem);
 
   await fs.promises.writeFile(certPath, certPem);
   await fs.promises.writeFile(keyPath, keyPem);

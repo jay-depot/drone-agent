@@ -1,7 +1,10 @@
 import { describe, expect, it, afterEach } from 'vitest';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { createCoordinatorFetch } from '../src/coordinator-fetch.js';
+import {
+  createCoordinatorFetch,
+  createPinnedFetch,
+} from '../src/coordinator-fetch.js';
 
 const servers: http.Server[] = [];
 
@@ -68,5 +71,18 @@ describe('createCoordinatorFetch', () => {
     const res = await createCoordinatorFetch(url)('/api/beacons');
     expect(res.status).toBe(200);
     expect(await res.text()).toBe('late');
+  });
+
+  it('createCoordinatorFetch delegates to createPinnedFetch', async () => {
+    const { url } = await startServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+    });
+
+    const viaWrapper = await createCoordinatorFetch(url)('/api/beacons');
+    const viaPinned = await createPinnedFetch({ baseUrl: url })('/api/beacons');
+
+    expect(viaWrapper.status).toBe(viaPinned.status);
+    expect(await viaWrapper.json()).toEqual(await viaPinned.json());
   });
 });

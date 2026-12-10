@@ -21,6 +21,8 @@ export interface OutboxFlusherOptions {
   expectedCoordinatorFingerprint?: string;
   /** Called with the coordinator fingerprint on first contact (TOFU). */
   onFirstFingerprint?: (fp: string) => void;
+  /** Request timeout for outbound coordinator HTTP calls, in milliseconds. */
+  timeoutMs?: number;
   intervalMs: number;
   batchSize?: number;
   maxAttempts?: number;
@@ -108,7 +110,8 @@ export function createOutboxFlusher(
       baseUrl,
       options.expectedCoordinatorFingerprint,
       options.onFirstFingerprint,
-      options.tlsIdentity
+      options.tlsIdentity,
+      options.timeoutMs
     );
     const entries = dequeueDueOutbox(
       batchSize,

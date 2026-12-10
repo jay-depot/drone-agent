@@ -36,32 +36,41 @@ export function buildCheckServerIdentity(
 }
 
 /**
- * Create a fetch-compatible function that connects to a coordinator.
+ * Create a fetch-compatible function that pins the peer TLS certificate.
  *
- * The coordinator uses a self-signed TLS certificate so standard CA
- * validation is disabled (`rejectUnauthorized: false`). MITM protection is
- * instead provided by certificate-fingerprint pinning via
- * `checkServerIdentity`: when `expectedCoordinatorFingerprint` is supplied the
- * server certificate is verified against that pinned SHA-256 hash. On the very
- * first connection — before the fingerprint is known — any certificate is
- * accepted and `onFirstFingerprint` is called so the caller can persist the
- * observed fingerprint for subsequent connections (TOFU).
+ * The peer (coordinator or beacon) uses a self-signed TLS certificate so
+ * standard CA validation is disabled (`rejectUnauthorized: false`). MITM
+ * protection is instead provided by certificate-fingerprint pinning via
+ * `checkServerIdentity`: when `expectedFingerprint` is supplied the server
+ * certificate is verified against that pinned SHA-256 hash. On the very first
+ * connection — before the fingerprint is known — any certificate is accepted
+ * and `onFirstFingerprint` is called so the caller can persist the observed
+ * fingerprint for subsequent connections (TOFU).
  *
  * CodeQL note: `rejectUnauthorized: false` is intentional. CA validation is
  * inapplicable to self-signed certificates; MITM protection is provided by the
  * fingerprint check above.
  */
-export function createCoordinatorFetch(
-  baseUrl: string,
-  expectedCoordinatorFingerprint?: string,
-  onFirstFingerprint?: (fp: string) => void,
-  tlsIdentity?: TlsIdentity,
-  timeoutMs?: number
-): typeof fetch {
+export interface PinnedFetchOptions {
+  baseUrl: string;
+  expectedFingerprint?: string;
+  onFirstFingerprint?: (fp: string) => void;
+  tlsIdentity?: TlsIdentity;
+  timeoutMs?: number;
+}
+
+export function createPinnedFetch(options: PinnedFetchOptions): typeof fetch {
+  const {
+    baseUrl,
+    expectedFingerprint,
+    onFirstFingerprint,
+    tlsIdentity,
+    timeoutMs,
+  } = options;
   const urlObj = new URL(baseUrl);
   const isHttps = urlObj.protocol === 'https:';
 
-  return async function coordinatorFetch(
+  return async function pinnedFetch(
     url: string | URL | Request,
     init?: RequestInit
   ): Promise<Response> {
@@ -87,7 +96,7 @@ export function createCoordinatorFetch(
         (options as https.RequestOptions).rejectUnauthorized = false;
         (options as https.RequestOptions).checkServerIdentity =
           buildCheckServerIdentity(
-            expectedCoordinatorFingerprint,
+            expectedFingerprint,
             onFirstFingerprint
           );
         if (tlsIdentity) {
@@ -125,11 +134,11 @@ export function createCoordinatorFetch(
               return;
             }
             const observed = raw.replace(/:/g, '').toLowerCase();
-            if (expectedCoordinatorFingerprint) {
-              if (observed !== expectedCoordinatorFingerprint.toLowerCase()) {
+            if (expectedFingerprint) {
+              if (observed !== expectedFingerprint.toLowerCase()) {
                 req.destroy(
                   new Error(
-                    `TLS: coordinator certificate fingerprint mismatch — expected ${expectedCoordinatorFingerprint} but got ${observed}. Possible MITM attack.`
+                    `TLS: certificate fingerprint mismatch — expected ${expectedFingerprint} but got ${observed}. Possible MITM attack.`
                   )
                 );
               }
@@ -159,4 +168,57 @@ export function createCoordinatorFetch(
       req.end();
     });
   };
+}
+
+/**
+ * Create a fetch-compatible function that connects to a coordinator. Thin
+ * wrapper over {@link createPinnedFetch}, kept for existing call sites.
+ */
+export function createCoordinatorFetch(
+  baseUrl: string,
+  expectedCoordinatorFingerprint?: string,
+  onFirstFingerprint?: (fp: string) => void,
+  tlsIdentity?: TlsIdentity,
+  timeoutMs?: number
+): typeof fetch {
+  return createPinnedFetch({
+    baseUrl,
+    expectedFingerprint: expectedCoordinatorFingerprint,
+    onFirstFingerprint,
+    tlsIdentity,
+    timeoutMs,
+  });
+}
+
+type UpgradeResponse = {
+  socket?: {
+    getPeerCertificate?: () => { fingerprint256?: string } | false;
+    destroy?: () => void;
+  };
+};
+
+/**
+ * Pin the peer certificate of a WebSocket connection. The `ws` library emits
+ * `upgrade` with the raw socket after the TLS handshake, so the certificate is
+ * available even when `rejectUnauthorized` is false. On a mismatch, destroy the
+ * socket.
+ */
+export function pinWsUpgrade(
+  ws: {
+    on(event: 'upgrade', listener: (res: UpgradeResponse) => void): unknown;
+  },
+  expectedFingerprint: string | undefined,
+  onMismatch?: (observed: string) => void
+): void {
+  ws.on('upgrade', res => {
+    const cert = res.socket?.getPeerCertificate?.();
+    const raw =
+      cert && typeof cert !== 'boolean' ? cert.fingerprint256 : undefined;
+    if (!raw) return;
+    const observed = raw.replace(/:/g, '').toLowerCase();
+    if (expectedFingerprint && observed !== expectedFingerprint.toLowerCase()) {
+      res.socket?.destroy?.();
+      onMismatch?.(observed);
+    }
+  });
 }

@@ -1274,6 +1274,62 @@ describe('Coordinator Client', () => {
       );
     });
 
+    it('applies the configured timeoutMs to outbound requests', async () => {
+      const setTimeoutMock = vi.fn();
+      mockRequest.mockImplementation(
+        (_opts: unknown, callback: (res: MockResponse) => void) => {
+          callback(makeMockResponse(200, {}));
+          const req = new EventEmitter() as unknown as MockClientRequest & {
+            setTimeout: ReturnType<typeof vi.fn>;
+          };
+          req.write = vi.fn();
+          req.end = vi.fn();
+          req.setTimeout = setTimeoutMock;
+          return req;
+        }
+      );
+
+      const { createCoordinatorClient } =
+        await import('../src/coordinator-client.js');
+      const { loadOrCreateIdentity } = await import('drone-swarm-common');
+      const { loadOrCreateTlsIdentity } =
+        await import('../../drone-swarm-common/src/tls.js');
+      const identity = await loadOrCreateIdentity('test-beacon', configDir);
+      const tlsIdentity = await loadOrCreateTlsIdentity(configDir);
+      const client = createCoordinatorClient(
+        {
+          host: 'localhost',
+          port: 3456,
+          beaconId: 'test-beacon',
+          beaconName: 'Test Beacon',
+        },
+        { identity, tlsIdentity, useHttps: false, timeoutMs: 1234 }
+      );
+
+      await client.listBeacons();
+      expect(setTimeoutMock).toHaveBeenCalledWith(1234, expect.any(Function));
+    });
+
+    it('omits the timeout when timeoutMs is unset', async () => {
+      const setTimeoutMock = vi.fn();
+      mockRequest.mockImplementation(
+        (_opts: unknown, callback: (res: MockResponse) => void) => {
+          callback(makeMockResponse(200, {}));
+          const req = new EventEmitter() as unknown as MockClientRequest & {
+            setTimeout: ReturnType<typeof vi.fn>;
+          };
+          req.write = vi.fn();
+          req.end = vi.fn();
+          req.setTimeout = setTimeoutMock;
+          return req;
+        }
+      );
+
+      const client = await makeClient();
+      await client.listBeacons();
+      expect(setTimeoutMock).not.toHaveBeenCalled();
+    });
+
     it('listAgentLocations passes beaconId query', async () => {
       setupMockHttpResponse(200, []);
       const client = await makeClient();

@@ -89,6 +89,7 @@ import {
   loadOrCreateIdentity,
   DEFAULT_COORDINATOR_PORT,
   DEFAULT_COORDINATOR_USE_HTTPS,
+  DEFAULT_COORDINATOR_REQUEST_TIMEOUT_MS,
 } from 'drone-swarm-common';
 import { setKnowledgeBaseDir } from 'drone-swarm-common/wiki-storage';
 
@@ -456,6 +457,7 @@ export async function main() {
       onFirstCoordinatorFingerprint: fp => {
         setPendingCoordinatorFingerprint(fp);
       },
+      timeoutMs: DEFAULT_COORDINATOR_REQUEST_TIMEOUT_MS,
     };
 
     coordinatorClient = createCoordinatorClient(
@@ -646,6 +648,7 @@ export async function main() {
       tlsIdentity,
       expectedCoordinatorFingerprint: getTrustedCoordinatorFingerprint(),
       onFirstFingerprint: fp => setPendingCoordinatorFingerprint(fp),
+      timeoutMs: DEFAULT_COORDINATOR_REQUEST_TIMEOUT_MS,
       intervalMs: Math.min(config.syncIntervalMinutes * 60 * 1000, 60000),
     });
     outboxFlusher.start();

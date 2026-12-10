@@ -235,6 +235,8 @@ export interface CoordinatorClientOptions {
   coordinatorTlsFingerprint?: string;
   /** Called on first HTTPS connection with the observed fingerprint so callers can persist it. */
   onFirstCoordinatorFingerprint?: (fp: string) => void;
+  /** Request timeout for outbound coordinator HTTP calls, in milliseconds. */
+  timeoutMs?: number;
 }
 
 export function createCoordinatorClient(
@@ -247,7 +249,8 @@ export function createCoordinatorClient(
     baseUrl,
     options.coordinatorTlsFingerprint,
     options.onFirstCoordinatorFingerprint,
-    options.tlsIdentity
+    options.tlsIdentity,
+    options.timeoutMs
   );
 
   return {
