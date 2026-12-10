@@ -53,7 +53,11 @@ export const personaProviderUserPlugin: DronePlugin = {
       getPersonas: () => Array.from(personas.values()),
       getPersona: (id: string) => personas.get(id),
       reloadPersonas: async () => {
-        const loaded = await loadPersonasFromDir(personaDir, 'user');
+        const loaded = await loadPersonasFromDir(
+          personaDir,
+          'user',
+          registration.logger
+        );
         personas = new Map(loaded.map(p => [p.id, p]));
         registration.logger.info(`reloaded ${personas.size} user persona(s)`);
 

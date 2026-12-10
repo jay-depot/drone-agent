@@ -21,6 +21,7 @@ import type {
 } from 'drone-core';
 import { filterByGlobPatterns } from 'drone-core';
 import { personaCreateWorkflow } from './wizard.js';
+import { getRejectedPersonas } from './loader.js';
 
 // Re-export capability type from drone-core for backward compatibility.
 export type { DronePersonaCapability } from 'drone-core';
@@ -396,6 +397,14 @@ export const personaPlugin: DronePlugin = {
       const swarmEnabled = registration
         .listPlugins()
         .some(p => p.id === 'swarm' && p.enabled);
+
+      const rejected = getRejectedPersonas().find(r => r.id === candidate);
+      if (explicit && rejected) {
+        throw new Error(
+          `persona "${candidate}" could not be loaded: ${rejected.reason}`
+        );
+      }
+
       const message = swarmEnabled
         ? `persona "${candidate}" not found. Swarm personas are loaded, but ` +
           `none has id "${candidate}" — check the id and its scope ` +
