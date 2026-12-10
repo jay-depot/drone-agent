@@ -83,10 +83,11 @@ function mapRosterEntry(raw: unknown): SwarmRosterEntry | null {
 export async function refreshSwarmInfo(
   store: SwarmInfoStore,
   baseUrl: string,
-  logger: SwarmInfoLogger
+  logger: SwarmInfoLogger,
+  fetchImpl: typeof fetch = fetch
 ): Promise<void> {
   try {
-    const res = await fetch(`${baseUrl}/info`);
+    const res = await fetchImpl(`${baseUrl}/info`);
     if (res.ok) {
       store.applyBeaconInfo((await res.json()) as SwarmBeaconInfo);
     }
@@ -95,7 +96,7 @@ export async function refreshSwarmInfo(
   }
 
   try {
-    const res = await fetch(`${baseUrl}/coordinator/beacons`);
+    const res = await fetchImpl(`${baseUrl}/coordinator/beacons`);
     if (res.ok) {
       const body = (await res.json()) as unknown;
       if (Array.isArray(body)) {
@@ -118,10 +119,11 @@ export async function refreshSwarmInfo(
 export function startSwarmInfoRefresh(
   store: SwarmInfoStore,
   baseUrl: string,
-  logger: SwarmInfoLogger
+  logger: SwarmInfoLogger,
+  fetchImpl: typeof fetch = fetch
 ): NodeJS.Timeout {
   const interval = setInterval(() => {
-    void refreshSwarmInfo(store, baseUrl, logger);
+    void refreshSwarmInfo(store, baseUrl, logger, fetchImpl);
   }, SWARM_INFO_REFRESH_MS);
   interval.unref();
   return interval;

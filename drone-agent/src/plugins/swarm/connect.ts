@@ -34,7 +34,7 @@ interface CoordinatorTrustReport {
 async function registerAgentWithBeacon(ctx: SwarmContext): Promise<boolean> {
   const { baseUrl, sessionId, registration } = ctx;
   try {
-    const regRes = await fetch(`${baseUrl}/agents`, {
+    const regRes = await ctx.fetch(`${baseUrl}/agents`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ id: sessionId, personaId: null }),
@@ -50,7 +50,7 @@ async function registerAgentWithBeacon(ctx: SwarmContext): Promise<boolean> {
     } | null;
     const trust = regData?.coordinatorTrust;
     if (trust && (!trust.fingerprintTrusted || !trust.beaconApproved)) {
-      await surfacePendingCoordinatorTrust(baseUrl, registration);
+      await surfacePendingCoordinatorTrust(baseUrl, registration, ctx.fetch);
     }
     return true;
   } catch (err) {
@@ -98,7 +98,7 @@ export async function registerSwarmSession(
   interactive = false
 ): Promise<void> {
   try {
-    const res = await fetch(`${ctx.baseUrl}/sync/sessions/register`, {
+    const res = await ctx.fetch(`${ctx.baseUrl}/sync/sessions/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -132,7 +132,12 @@ export async function connectToBeacon(ctx: SwarmContext): Promise<boolean> {
   await reloadFromBeacon(ctx);
   await ctx.macrosCap?.reloadMacros();
   await registerSwarmSession(ctx, ctx.interactive);
-  void refreshSwarmInfo(ctx.swarmInfo, ctx.baseUrl, ctx.registration.logger);
+  void refreshSwarmInfo(
+    ctx.swarmInfo,
+    ctx.baseUrl,
+    ctx.registration.logger,
+    ctx.fetch
+  );
   connectWebSocket(ctx);
   return true;
 }

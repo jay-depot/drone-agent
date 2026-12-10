@@ -116,15 +116,21 @@ export class BeaconConfigInjector {
   private warnedUnresolvedKeys = new Set<string>();
   private readonly warn: (message: string) => void;
   private lastFetchedRows: Array<{ key: string; updatedAt: number }> = [];
+  private readonly fetchImpl: typeof fetch;
 
-  constructor(baseUrl: string, warn: (message: string) => void = () => {}) {
+  constructor(
+    baseUrl: string,
+    warn: (message: string) => void = () => {},
+    fetchImpl: typeof fetch = fetch
+  ) {
     this.baseUrl = baseUrl;
     this.warn = warn;
+    this.fetchImpl = fetchImpl;
   }
 
   async inject(): Promise<Record<string, unknown>> {
     try {
-      const response = await fetch(`${this.baseUrl}/config`);
+      const response = await this.fetchImpl(`${this.baseUrl}/config`);
       if (!response.ok) {
         throw new Error(`Failed to fetch config: ${response.status}`);
       }

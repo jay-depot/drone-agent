@@ -11,11 +11,13 @@ import type { DroneToolDefinition } from 'drone-core';
 import { firstMissingString } from './string-params.js';
 
 /**
- * Fetch from the beacon's `/coordinator/*` proxy routes.
+ * Fetch from the beacon's `/coordinator/*` proxy routes through the pinned
+ * beacon fetch (TLS fingerprint verified).
  */
 async function coordinatorFetch(
   baseUrl: string | undefined,
   path: string,
+  fetchImpl: typeof fetch,
   options?: RequestInit
 ): Promise<Response> {
   if (!baseUrl) {
@@ -27,7 +29,7 @@ async function coordinatorFetch(
       }),
     } as Response;
   }
-  return fetch(`${baseUrl}${path}`, {
+  return fetchImpl(`${baseUrl}${path}`, {
     headers: { 'Content-Type': 'application/json' },
     ...options,
   });
@@ -57,7 +59,8 @@ function handleCoordinatorError(err: unknown): string {
 }
 
 function createSwarmListBeaconsTool(
-  baseUrl: string | undefined
+  baseUrl: string | undefined,
+  fetchImpl: typeof fetch
 ): DroneToolDefinition {
   return {
     name: 'swarm_list_beacons',
@@ -70,7 +73,8 @@ function createSwarmListBeaconsTool(
       try {
         const response = await coordinatorFetch(
           baseUrl,
-          '/coordinator/beacons'
+          '/coordinator/beacons',
+          fetchImpl
         );
         return handleCoordinatorResponse(response);
       } catch (err) {
@@ -81,7 +85,8 @@ function createSwarmListBeaconsTool(
 }
 
 function createSwarmListAgentsTool(
-  baseUrl: string | undefined
+  baseUrl: string | undefined,
+  fetchImpl: typeof fetch
 ): DroneToolDefinition {
   return {
     name: 'swarm_list_agents',
@@ -104,7 +109,8 @@ function createSwarmListAgentsTool(
           : '';
         const response = await coordinatorFetch(
           baseUrl,
-          `/coordinator/agents/location${query}`
+          `/coordinator/agents/location${query}`,
+          fetchImpl
         );
         return handleCoordinatorResponse(response);
       } catch (err) {
@@ -115,7 +121,8 @@ function createSwarmListAgentsTool(
 }
 
 function createSwarmSpawnTool(
-  baseUrl: string | undefined
+  baseUrl: string | undefined,
+  fetchImpl: typeof fetch
 ): DroneToolDefinition {
   return {
     name: 'swarm_spawn',
@@ -173,16 +180,21 @@ function createSwarmSpawnTool(
         });
       }
       try {
-        const response = await coordinatorFetch(baseUrl, '/coordinator/spawn', {
-          method: 'POST',
-          body: JSON.stringify({
-            targetBeaconId: params.targetBeaconId,
-            personaId: params.personaId || undefined,
-            task: params.task || undefined,
-            config: params.config || undefined,
-            spawnId: params.spawnId || undefined,
-          }),
-        });
+        const response = await coordinatorFetch(
+          baseUrl,
+          '/coordinator/spawn',
+          fetchImpl,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              targetBeaconId: params.targetBeaconId,
+              personaId: params.personaId || undefined,
+              task: params.task || undefined,
+              config: params.config || undefined,
+              spawnId: params.spawnId || undefined,
+            }),
+          }
+        );
         return handleCoordinatorResponse(response);
       } catch (err) {
         return handleCoordinatorError(err);
@@ -192,7 +204,8 @@ function createSwarmSpawnTool(
 }
 
 function createSwarmGetSpawnTool(
-  baseUrl: string | undefined
+  baseUrl: string | undefined,
+  fetchImpl: typeof fetch
 ): DroneToolDefinition {
   return {
     name: 'swarm_get_spawn',
@@ -222,7 +235,8 @@ function createSwarmGetSpawnTool(
       try {
         const response = await coordinatorFetch(
           baseUrl,
-          `/coordinator/spawn/${encodeURIComponent(params.beaconId as string)}/${encodeURIComponent(params.spawnId as string)}`
+          `/coordinator/spawn/${encodeURIComponent(params.beaconId as string)}/${encodeURIComponent(params.spawnId as string)}`,
+          fetchImpl
         );
         return handleCoordinatorResponse(response);
       } catch (err) {
@@ -233,7 +247,8 @@ function createSwarmGetSpawnTool(
 }
 
 function createSwarmListSpawnsTool(
-  baseUrl: string | undefined
+  baseUrl: string | undefined,
+  fetchImpl: typeof fetch
 ): DroneToolDefinition {
   return {
     name: 'swarm_list_spawns',
@@ -268,7 +283,8 @@ function createSwarmListSpawnsTool(
           : '';
         const response = await coordinatorFetch(
           baseUrl,
-          `/coordinator/spawn/${encodeURIComponent(params.beaconId as string)}${query}`
+          `/coordinator/spawn/${encodeURIComponent(params.beaconId as string)}${query}`,
+          fetchImpl
         );
         return handleCoordinatorResponse(response);
       } catch (err) {
@@ -279,7 +295,8 @@ function createSwarmListSpawnsTool(
 }
 
 function createSwarmTerminateSpawnTool(
-  baseUrl: string | undefined
+  baseUrl: string | undefined,
+  fetchImpl: typeof fetch
 ): DroneToolDefinition {
   return {
     name: 'swarm_terminate_spawn',
@@ -310,6 +327,7 @@ function createSwarmTerminateSpawnTool(
         const response = await coordinatorFetch(
           baseUrl,
           `/coordinator/spawn/${encodeURIComponent(params.beaconId as string)}/${encodeURIComponent(params.spawnId as string)}`,
+          fetchImpl,
           { method: 'DELETE' }
         );
         return handleCoordinatorResponse(response);
@@ -321,17 +339,19 @@ function createSwarmTerminateSpawnTool(
 }
 
 /**
- * Create all coordinator tool definitions.
+ * Create all coordinator tool definitions. Every tool routes through
+ * `fetchImpl` (the pinned beacon fetch).
  */
 export function createCoordinatorTools(
-  baseUrl: string | undefined
+  baseUrl: string | undefined,
+  fetchImpl: typeof fetch = fetch
 ): DroneToolDefinition[] {
   return [
-    createSwarmListBeaconsTool(baseUrl),
-    createSwarmListAgentsTool(baseUrl),
-    createSwarmSpawnTool(baseUrl),
-    createSwarmGetSpawnTool(baseUrl),
-    createSwarmListSpawnsTool(baseUrl),
-    createSwarmTerminateSpawnTool(baseUrl),
+    createSwarmListBeaconsTool(baseUrl, fetchImpl),
+    createSwarmListAgentsTool(baseUrl, fetchImpl),
+    createSwarmSpawnTool(baseUrl, fetchImpl),
+    createSwarmGetSpawnTool(baseUrl, fetchImpl),
+    createSwarmListSpawnsTool(baseUrl, fetchImpl),
+    createSwarmTerminateSpawnTool(baseUrl, fetchImpl),
   ];
 }

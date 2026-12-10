@@ -20,10 +20,11 @@ import type { DronePluginRegistration, DroneSlashCommand } from 'drone-core';
  */
 export async function surfacePendingCoordinatorTrust(
   baseUrl: string,
-  registration: DronePluginRegistration
+  registration: DronePluginRegistration,
+  fetchImpl: typeof fetch = fetch
 ): Promise<void> {
   try {
-    const res = await fetch(`${baseUrl}/coordinator/trust`);
+    const res = await fetchImpl(`${baseUrl}/coordinator/trust`);
     if (!res.ok) {
       return;
     }
@@ -69,7 +70,8 @@ export async function surfacePendingCoordinatorTrust(
  * the beacon's compare-only confirmation endpoint.
  */
 export function createTrustCoordinatorCommand(
-  baseUrl: string
+  baseUrl: string,
+  fetchImpl: typeof fetch = fetch
 ): DroneSlashCommand {
   return {
     command: '/trust-coordinator',
@@ -90,7 +92,7 @@ export function createTrustCoordinatorCommand(
         return true;
       }
       try {
-        const res = await fetch(`${baseUrl}/coordinator/trust`, {
+        const res = await fetchImpl(`${baseUrl}/coordinator/trust`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ verificationCode }),

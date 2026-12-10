@@ -59,7 +59,7 @@ export async function flushEventBuffer(ctx: SwarmContext): Promise<void> {
   if (ctx.eventBuffer.length === 0) return;
   const batch = ctx.eventBuffer.splice(0);
   try {
-    const res = await fetch(`${ctx.baseUrl}/sync/events/push`, {
+    const res = await ctx.fetch(`${ctx.baseUrl}/sync/events/push`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ events: batch }),
@@ -116,7 +116,7 @@ export async function updateSwarmSessionPersona(
   personaId: string | null
 ): Promise<void> {
   try {
-    const res = await fetch(`${ctx.baseUrl}/agents/${ctx.sessionId}/persona`, {
+    const res = await ctx.fetch(`${ctx.baseUrl}/agents/${ctx.sessionId}/persona`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ personaId }),
@@ -147,7 +147,7 @@ function registerStorageEngines(
   const beaconInsightEngine: DroneInsightStorageEngine = {
     providerId: 'swarm-insight-beacon',
     recordInsight: async (targetType, targetId, insight) => {
-      const res = await fetch(`${baseUrl}/insights`, {
+      const res = await ctx.fetch(`${baseUrl}/insights`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -164,7 +164,7 @@ function registerStorageEngines(
       const params = new URLSearchParams();
       if (targetType) params.set('targetType', targetType);
       if (targetId) params.set('targetId', targetId);
-      const res = await fetch(`${baseUrl}/insights?${params}`);
+      const res = await ctx.fetch(`${baseUrl}/insights?${params}`);
       if (!res.ok) return [];
       const data = (await res.json()) as BeaconInsightRecord[];
       return data.map(d => ({
@@ -176,7 +176,7 @@ function registerStorageEngines(
     },
     readInsights: async (targetType, targetId) => {
       const params = new URLSearchParams({ targetType, targetId });
-      const res = await fetch(`${baseUrl}/insights?${params}`);
+      const res = await ctx.fetch(`${baseUrl}/insights?${params}`);
       if (!res.ok) return [];
       const data = (await res.json()) as BeaconInsightRecord[];
       return data.map(d => ({
@@ -186,7 +186,7 @@ function registerStorageEngines(
       }));
     },
     markInsightsExamined: async (targetType, targetId) => {
-      const res = await fetch(`${baseUrl}/insights/mark-examined`, {
+      const res = await ctx.fetch(`${baseUrl}/insights/mark-examined`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ targetType, targetId }),
@@ -201,7 +201,7 @@ function registerStorageEngines(
   const beaconPrincipleEngine: DronePrincipleStorageEngine = {
     providerId: 'swarm-principle-beacon',
     storePrinciple: async (targetType, targetId, principle, source) => {
-      const res = await fetch(`${baseUrl}/principles`, {
+      const res = await ctx.fetch(`${baseUrl}/principles`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -219,7 +219,7 @@ function registerStorageEngines(
       const params = new URLSearchParams();
       if (targetType) params.set('targetType', targetType);
       if (targetId) params.set('targetId', targetId);
-      const res = await fetch(`${baseUrl}/principles?${params}`);
+      const res = await ctx.fetch(`${baseUrl}/principles?${params}`);
       if (!res.ok) return [];
       const data = (await res.json()) as BeaconPrincipleRecord[];
       return data.map(d => ({
@@ -230,7 +230,7 @@ function registerStorageEngines(
     },
     readPrinciples: async (targetType, targetId) => {
       const params = new URLSearchParams({ targetType, targetId });
-      const res = await fetch(`${baseUrl}/principles?${params}`);
+      const res = await ctx.fetch(`${baseUrl}/principles?${params}`);
       if (!res.ok) return [];
       const data = (await res.json()) as BeaconPrincipleRecord[];
       return data.map(d => ({
@@ -241,14 +241,14 @@ function registerStorageEngines(
     },
     deletePrinciple: async (targetType, targetId, index) => {
       const params = new URLSearchParams({ targetType, targetId });
-      const res = await fetch(`${baseUrl}/principles?${params}`);
+      const res = await ctx.fetch(`${baseUrl}/principles?${params}`);
       if (!res.ok) throw new Error(`Failed to list principles: ${res.status}`);
       const data = (await res.json()) as BeaconPrincipleRecord[];
       if (index >= data.length) {
         throw new Error(`Index ${index} is out of bounds.`);
       }
       const target = data[index];
-      const delRes = await fetch(`${baseUrl}/principles/${target.id}`, {
+      const delRes = await ctx.fetch(`${baseUrl}/principles/${target.id}`, {
         method: 'DELETE',
       });
       if (!delRes.ok)

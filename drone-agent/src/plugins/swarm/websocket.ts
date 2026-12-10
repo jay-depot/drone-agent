@@ -43,7 +43,12 @@ export function connectWebSocket(ctx: SwarmContext): void {
     ctx.ws.onopen = () => {
       registration.logger.info('WebSocket connected to beacon');
       ctx.wsReconnectAttempts = 0;
-      void refreshSwarmInfo(ctx.swarmInfo, ctx.baseUrl, registration.logger);
+      void refreshSwarmInfo(
+        ctx.swarmInfo,
+        ctx.baseUrl,
+        registration.logger,
+        ctx.fetch
+      );
       void reloadFromBeacon(ctx);
       while (ctx.messageQueue.length > 0) {
         const msg = ctx.messageQueue.shift();

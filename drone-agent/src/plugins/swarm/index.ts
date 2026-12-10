@@ -21,6 +21,10 @@ import type {
 } from 'drone-core';
 import { runSessionImport, type SessionImportDeps } from './session-import.js';
 import { resolveToolResultBudget } from '../../runtime/cap-tool-result.js';
+import os from 'node:os';
+import path from 'node:path';
+import { createPinnedFetch } from 'drone-swarm-common';
+import { resolveBeaconTrust } from './beacon-trust.js';
 import type { SwarmConfig } from './config.js';
 import {
   DEFAULT_BEACON_HOST,
@@ -78,10 +82,12 @@ function buildSessionImportDeps(
   baseUrl: string,
   currentSessionId: string,
   config: import('drone-core').DroneSessionImportConfig,
-  getContextWindowTokens: () => Promise<number>
+  getContextWindowTokens: () => Promise<number>,
+  fetchImpl: typeof fetch
 ): SessionImportDeps {
   return {
     baseUrl,
+    fetchImpl,
     llm: registration.request<DroneLlmCapability>('llm'),
     sessionManager: deps?.sessionManager,
     logger: registration.logger,
@@ -159,6 +165,26 @@ export function createSwarmPlugin(
         `Connecting to beacon at ${baseUrl} (session: ${sessionId})`
       );
 
+      // Resolve the beacon TLS pin (local cert read, or TOFU) and build the
+      // fetch every swarm call routes through. Over plain HTTP there is no
+      // certificate to pin, so use the native fetch; over HTTPS use the
+      // fingerprint-pinned fetch.
+      const trust = await resolveBeaconTrust({
+        baseUrl,
+        beaconHost,
+        beaconUseHttps,
+        certPath: beaconCertPath,
+        trustDir: path.join(os.homedir(), '.drone-agent'),
+        warn: message => registration.logger.warn(message),
+      });
+      const pinnedFetch = beaconUseHttps
+        ? createPinnedFetch({
+            baseUrl,
+            expectedFingerprint: trust.expectedFingerprint,
+            onFirstFingerprint: trust.onFirstFingerprint,
+          })
+        : fetch;
+
       const runtimeInfo = registration.request<{
         debugFlags?: DebugFlagRegistry;
         emitEvent?: (event: DroneConversationEvent) => void;
@@ -174,7 +200,9 @@ export function createSwarmPlugin(
         sessionId,
         registration,
         wsUrl,
-        localAddress
+        localAddress,
+        pinnedFetch,
+        trust.expectedFingerprint
       );
       ctx.interactive = runtimeInfo?.swarmSpawned === true;
 
@@ -241,7 +269,8 @@ export function createSwarmPlugin(
               baseUrl,
               ctx.sessionId,
               sessionImportConfig,
-              getContextWindowTokens
+              getContextWindowTokens,
+              ctx.fetch
             ),
             targetSessionId
           ),
@@ -373,7 +402,7 @@ export function createSwarmPlugin(
       if (configCap) {
         beaconConfigInjector = new BeaconConfigInjector(baseUrl, message => {
           registration.logger.warn(message);
-        });
+        }, ctx.fetch);
         configCap.registerInjector(beaconConfigInjector);
         registration.logger.info('Registered beacon config injector');
       } else {
@@ -386,7 +415,9 @@ export function createSwarmPlugin(
       registerHooks(ctx, configCap, beaconConfigInjector);
 
       // ── Coordinator trust (TOFU) ────────────────────────────────────────
-      registration.registerSlashCommand(createTrustCoordinatorCommand(baseUrl));
+      registration.registerSlashCommand(
+        createTrustCoordinatorCommand(baseUrl, ctx.fetch)
+      );
 
       // ── Session import command ───────────────────────────────────────────
       registration.registerSlashCommand(
@@ -394,7 +425,8 @@ export function createSwarmPlugin(
           baseUrl,
           () => ctx.sessionId,
           sessionImportConfig,
-          getContextWindowTokens
+          getContextWindowTokens,
+          ctx.fetch
         )
       );
 
@@ -402,7 +434,7 @@ export function createSwarmPlugin(
       const toolFactories: Array<() => DroneToolDefinition> = [
         () => createSwarmMessageTool(ctx),
         ...createWikiTools(ctx).map(t => () => t),
-        ...createCoordinatorTools(baseUrl).map(t => () => t),
+        ...createCoordinatorTools(baseUrl, ctx.fetch).map(t => () => t),
       ];
 
       for (const factory of toolFactories) {
@@ -415,7 +447,8 @@ export function createSwarmPlugin(
       const swarmInfoInterval = startSwarmInfoRefresh(
         ctx.swarmInfo,
         baseUrl,
-        registration.logger
+        registration.logger,
+        ctx.fetch
       );
       registerShutdown(
         ctx,

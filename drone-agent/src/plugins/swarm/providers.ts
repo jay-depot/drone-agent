@@ -67,7 +67,7 @@ async function serverErrorDetail(res: Response): Promise<string> {
 export async function reloadFromBeacon(ctx: SwarmContext): Promise<void> {
   const { baseUrl, registration } = ctx;
   try {
-    const personasResp = await fetch(`${baseUrl}/personas`);
+    const personasResp = await ctx.fetch(`${baseUrl}/personas`);
     if (!personasResp.ok) {
       throw new Error(`Failed to fetch personas: ${personasResp.status}`);
     }
@@ -101,7 +101,7 @@ export async function reloadFromBeacon(ctx: SwarmContext): Promise<void> {
       }
     }
 
-    const skillsResp = await fetch(`${baseUrl}/skills`);
+    const skillsResp = await ctx.fetch(`${baseUrl}/skills`);
     if (!skillsResp.ok) {
       throw new Error(`Failed to fetch skills: ${skillsResp.status}`);
     }
@@ -166,14 +166,14 @@ export function registerPersonaProviders(
     label: 'Beacon (swarm-wide, local hub)',
     exists: async (id: string) => {
       try {
-        const res = await fetch(`${ctx.baseUrl}/personas/${id}`);
+        const res = await ctx.fetch(`${ctx.baseUrl}/personas/${id}`);
         return res.ok;
       } catch {
         return false;
       }
     },
     writePersona: async (id: string, content: string) => {
-      const res = await fetch(`${ctx.baseUrl}/personas`, {
+      const res = await ctx.fetch(`${ctx.baseUrl}/personas`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -197,14 +197,14 @@ export function registerPersonaProviders(
     label: 'Coordinator (global swarm hub)',
     exists: async (id: string) => {
       try {
-        const res = await fetch(`${ctx.baseUrl}/personas/${id}`);
+        const res = await ctx.fetch(`${ctx.baseUrl}/personas/${id}`);
         return res.ok;
       } catch {
         return false;
       }
     },
     writePersona: async (id: string, content: string) => {
-      const res = await fetch(`${ctx.baseUrl}/personas`, {
+      const res = await ctx.fetch(`${ctx.baseUrl}/personas`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -257,14 +257,14 @@ export function registerSkillProviders(
     label: 'Beacon (swarm-wide, local hub)',
     exists: async (id: string) => {
       try {
-        const res = await fetch(`${ctx.baseUrl}/skills/${id}`);
+        const res = await ctx.fetch(`${ctx.baseUrl}/skills/${id}`);
         return res.ok;
       } catch {
         return false;
       }
     },
     writeSkill: async (id: string, content: string) => {
-      const res = await fetch(`${ctx.baseUrl}/skills`, {
+      const res = await ctx.fetch(`${ctx.baseUrl}/skills`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -290,7 +290,7 @@ export function registerSkillProviders(
       `Owned by persona "${personaId}" (beacon-local, swarm hub)`,
     exists: async (personaId: string, id: string) => {
       try {
-        const res = await fetch(
+        const res = await ctx.fetch(
           `${ctx.baseUrl}/personas/${encodeURIComponent(personaId)}/skills`
         );
         if (!res.ok) return false;
@@ -301,7 +301,7 @@ export function registerSkillProviders(
       }
     },
     writeSkill: async (personaId: string, id: string, content: string) => {
-      const res = await fetch(
+      const res = await ctx.fetch(
         `${ctx.baseUrl}/personas/${encodeURIComponent(personaId)}/skills`,
         {
           method: 'POST',
@@ -331,14 +331,14 @@ export function registerSkillProviders(
     label: 'Coordinator (global swarm hub)',
     exists: async (id: string) => {
       try {
-        const res = await fetch(`${ctx.baseUrl}/skills/${id}`);
+        const res = await ctx.fetch(`${ctx.baseUrl}/skills/${id}`);
         return res.ok;
       } catch {
         return false;
       }
     },
     writeSkill: async (id: string, content: string) => {
-      const res = await fetch(`${ctx.baseUrl}/skills`, {
+      const res = await ctx.fetch(`${ctx.baseUrl}/skills`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -365,7 +365,7 @@ export function registerSkillProviders(
       `Owned by persona "${personaId}" (coordinator, global swarm hub)`,
     exists: async (personaId: string, id: string) => {
       try {
-        const res = await fetch(
+        const res = await ctx.fetch(
           `${ctx.baseUrl}/coordinator/personas/${encodeURIComponent(personaId)}/skills`
         );
         if (!res.ok) return false;
@@ -376,7 +376,7 @@ export function registerSkillProviders(
       }
     },
     writeSkill: async (personaId: string, id: string, content: string) => {
-      const res = await fetch(
+      const res = await ctx.fetch(
         `${ctx.baseUrl}/coordinator/personas/${encodeURIComponent(personaId)}/skills`,
         {
           method: 'POST',
@@ -410,7 +410,7 @@ export function registerSkillProviders(
  */
 async function reloadMacrosFromBeacon(ctx: SwarmContext): Promise<void> {
   try {
-    const res = await fetch(`${ctx.baseUrl}/macros`);
+    const res = await ctx.fetch(`${ctx.baseUrl}/macros`);
     if (!res.ok) {
       ctx.registration.logger.error(
         `Failed to load macros from beacon: ${res.status}`
