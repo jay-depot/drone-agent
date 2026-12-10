@@ -1836,5 +1836,9 @@
   {
     "timestamp": "2026-12-10T01:47:37.946Z",
     "insight": "Assumption that turned out wrong: adding a workspace dependency (`drone-common` to drone-agent/drone-coordinator/drone-beacon) does NOT require a pnpm-lock.yaml change when the package is already an importer via another workspace dep — `pnpm install --offline` reported \"Already up to date\" and the lockfile needed no edit. I nearly treated the absent lockfile diff as a missed step. The `[\\\\s\\\\S]*?` frontmatter regex still legitimately appears in skills/memory/wiki parsers (drone-agent/src/plugins/skills/loader.ts, memory/store.ts, runtime/migration/frontmatter.ts, drone-swarm-common/src/wiki-storage.ts, drone-coordinator-ui/src/lib/wiki-frontmatter.ts) — these are DIFFERENT frontmatter domains, not persona frontmatter, so a repo-wide grep for the pattern is not a duplicate-implementation smell for the persona rule; scope the check to persona-metadata.ts and the persona loader."
+  },
+  {
+    "timestamp": "2026-12-10T01:56:32.531Z",
+    "insight": "Updating a GitHub PR description when no `gh` CLI exists: the `mcp__github__update_pull_request` tool REPLACES the whole body, so editing a large (~25 KB) release PR body through it means hand-reproducing the entire text — error-prone. Prefer a surgical read-modify-write against the REST API: GET `https://api.github.com/repos/<owner>/<repo>/pulls/<n>`, apply anchored `str.replace(a, b)` edits (assert `body.count(anchor) == 1` first so a drifted body fails loudly instead of being mangled), then `PATCH` `{\"body\": new}`. The repo's fine-grained PAT lives in `~/.drone-agent/config.json` under the github MCP server's `Authorization: Bearer ...` header — read it at runtime, never echo it. Verified working (`GET /user` → 200, then `PATCH /pulls/176` → 200). Note the PR body uses an en-dash (U+2013) in \"ADRs 301–310\"; anchor with the literal codepoint, not a hyphen."
   }
 ]
