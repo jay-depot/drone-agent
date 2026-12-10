@@ -6,11 +6,14 @@ import {
   generateBurnKey,
   signBeaconPayload,
   verifyBeaconSignature,
+  csrPublicKeyBase64,
+  signCsr,
   PRE_APPROVAL_TOKEN_TTL_MS,
   type PreApprovalToken,
 } from 'drone-swarm-common';
 import { getSigningIdentity } from '../signing-identity.js';
 import { getCoordinatorCertPem } from '../coordinator-tls.js';
+import { getSwarmCa, getClientCertTtlHours } from '../ca.js';
 import { publishMutationEvent } from '../ws-pubsub.js';
 import * as db from '../db/index.js';
 
@@ -19,6 +22,8 @@ interface RedemptionBody {
   clientKey?: string;
   pubKey?: string;
   sig?: string;
+  /** Optional CSR (ADR 317): redeeming also issues a CA client cert. */
+  csrPem?: string;
 }
 
 export default function preApprovalTokenRoutes(app: FastifyInstance) {
@@ -60,6 +65,29 @@ export default function preApprovalTokenRoutes(app: FastifyInstance) {
           code: 'CLIENT_NOT_REGISTERED',
         });
       }
+      // A CSR present on the redemption must wrap the registered identity
+      // key (D10): the burn-key envelope is the credential, so no second
+      // signature is verified — but a CSR for some OTHER key must not mint a
+      // cert. Checked before the burn so a bad CSR does not waste the token;
+      // signing happens after approval below.
+      let csrPem: string | undefined;
+      if (request.body?.csrPem) {
+        let csrPubKey: string;
+        try {
+          csrPubKey = await csrPublicKeyBase64(request.body.csrPem);
+        } catch {
+          return reply
+            .code(400)
+            .send({ error: 'Malformed CSR', code: 'INVALID_CSR' });
+        }
+        if (csrPubKey !== trust.publicKey) {
+          return reply.code(400).send({
+            error: 'CSR public key does not match the registered client key',
+            code: 'CSR_KEY_MISMATCH',
+          });
+        }
+        csrPem = request.body.csrPem;
+      }
       if (!db.burnPreApprovalToken(durableId, trust.beaconId, Date.now())) {
         return reply
           .code(409)
@@ -72,9 +100,23 @@ export default function preApprovalTokenRoutes(app: FastifyInstance) {
         eventType: 'beacon.approved',
         payload: { beaconId: trust.beaconId },
       });
-      return reply
-        .code(200)
-        .send({ status: 'approved', beaconId: trust.beaconId });
+      let issuance: { certPem: string; notAfter: number } | undefined;
+      if (csrPem) {
+        const ca = getSwarmCa();
+        if (!ca) {
+          return reply
+            .code(500)
+            .send({ error: 'Swarm CA not loaded', code: 'CA_NOT_LOADED' });
+        }
+        issuance = await signCsr(ca, csrPem, getClientCertTtlHours());
+      }
+      return reply.code(200).send({
+        status: 'approved',
+        beaconId: trust.beaconId,
+        ...(issuance
+          ? { certPem: issuance.certPem, notAfter: issuance.notAfter }
+          : {}),
+      });
     }
   );
 
