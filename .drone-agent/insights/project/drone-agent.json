@@ -1864,5 +1864,9 @@
   {
     "timestamp": "2026-12-10T04:09:50.089Z",
     "insight": "Node's global WHATWG `WebSocket` (undici) cannot carry TLS options — its second constructor argument is a subprotocol, not `ClientOptions` — so it silently ignores `rejectUnauthorized`/`checkServerIdentity`/`cert`. Any code that needs a pinned or client-cert WebSocket must use the `ws` library. The project already depends on `ws@8.23.1` in drone-beacon and drone-swarm-common; drone-agent now depends on it too. A subagent report claiming \"the global WebSocket accepts a second ClientOptions arg\" was wrong and only an empirical `node -e` check caught it."
+  },
+  {
+    "timestamp": "2026-12-10T04:20:30.453Z",
+    "insight": "Wiki-ingest checkpoint staleness: the project-wiki `meta.json` stored `last_commit=5f2701ea` (ADR 312), but that SHA had been rebased away — `git merge-base --is-ancestor 5f2701ea HEAD` returned NO and no branch contained it. The ADR-312 content survived as a different SHA (`0f310da4`, same commit message) that WAS ingested. A naive `git log <stored-sha>..HEAD` therefore listed ~19 commits, most already ingested. Before trusting a stored checkpoint, verify it is an ancestor of HEAD; if not, find the equivalent content commit (same message) before computing the delta. The prior ingest's log even recorded the OLD sha as the checkpoint, so the wiki's own history was subtly wrong (it claimed 5f2701ea was HEAD)."
   }
 ]
