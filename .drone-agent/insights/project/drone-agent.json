@@ -1880,5 +1880,13 @@
   {
     "timestamp": "2026-12-10T17:19:04.196Z",
     "insight": "@types/ws (8.18.1) declares ClientOptions.checkServerIdentity as `(servername: string, cert: CertMeta) => boolean`, but Node's runtime expects `Error | undefined`. Passing `checkServerIdentity: () => undefined` (the natural pinning no-op) fails typecheck with TS2322 (\"Type 'undefined' is not assignable to type 'boolean'\"). The WebSocket call sites that pin with `ca` must cast the no-op return: `checkServerIdentity: () => undefined as unknown as boolean`. https.request's own RequestOptions type is correct and needs no cast. This affects every `new WebSocket(url, { ca, checkServerIdentity })` site (drone-beacon coordinator-ws.ts, drone-swarm-common extension-server.ts, drone-agent swarm/websocket.ts)."
+  },
+  {
+    "timestamp": "2026-12-10T19:37:52.534Z",
+    "insight": "Wrong assumption: `git__branch action=create` behaves like `git checkout -b`. It only creates the branch; the session stays on the old one. Three feature commits landed on the parent branch (feat/tls-pinning-via-ca) before I noticed. Correct assumption: after any branch op, verify with `git branch --show-current` (or switch explicitly) BEFORE the first commit. Recovery that worked here: checkout the new branch, `git merge --ff-only` from the parent tip, then `git branch -f <parent> <pre-work-sha>` to restore the parent."
+  },
+  {
+    "timestamp": "2026-12-10T19:37:52.543Z",
+    "insight": "Wrong assumption: `git__commit all:true` commits \"all\" changes. It runs `git add -u` — tracked modifications only. Eight newly created source/test files stayed untracked through three commits and silently dropped out of the \"committed\" work; `git status` exposed them only later. Correct assumption: new files need explicit `paths[]` or `all:true` + `includeUntracked:true`. Always follow a feature commit with a `git status --short` check for untracked stragglers."
   }
 ]
