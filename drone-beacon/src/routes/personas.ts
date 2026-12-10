@@ -3,12 +3,32 @@ import type { CreatePersonaRequest } from '../types.js';
 import { getCoordinatorClient } from './context.js';
 import * as db from '../db/index.js';
 import { logger } from '../logger.js';
+import { parsePersonaFrontmatter } from 'drone-common';
+
+/**
+ * Reject a persona write whose `systemPrompt` carries a blocking frontmatter
+ * defect (an unclosed fence). Warnings do not block an automated writer.
+ * Returns an error message, or null when the content is acceptable.
+ */
+function frontmatterError(systemPrompt: unknown): string | null {
+  if (typeof systemPrompt !== 'string') return null;
+  const result = parsePersonaFrontmatter(systemPrompt);
+  if (result.valid) return null;
+  return (
+    result.diagnostics.find(d => d.severity === 'error')?.message ??
+    'Invalid persona frontmatter.'
+  );
+}
 
 export default function personaRoutes(app: FastifyInstance) {
   // Create a local persona (beacon-scoped)
   app.post<{ Body: CreatePersonaRequest }>(
     '/personas',
     async (request, reply) => {
+      const error = frontmatterError(request.body?.systemPrompt);
+      if (error) {
+        return reply.code(400).send({ error });
+      }
       const scope =
         request.body.scope === 'coordinator' ? 'coordinator' : 'local';
       const persona = db.createPersona(request.body, scope);
@@ -53,6 +73,10 @@ export default function personaRoutes(app: FastifyInstance) {
   app.put<{ Params: { id: string }; Body: Partial<CreatePersonaRequest> }>(
     '/personas/:id',
     async (request, reply) => {
+      const error = frontmatterError(request.body?.systemPrompt);
+      if (error) {
+        return reply.code(400).send({ error });
+      }
       const persona = db.updatePersona(request.params.id, request.body);
       if (!persona) {
         return reply.code(404).send({ error: 'Persona not found' });

@@ -163,6 +163,38 @@ describe('Persona Routes', () => {
     expect(res.statusCode).toBe(404);
   });
 
+  it('POST /personas rejects an unclosed frontmatter fence with 400', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/personas',
+      payload: {
+        id: 'broken',
+        name: 'Broken',
+        description: 'broken',
+        systemPrompt: '---\nname: broken\ntools:\n  - file__*\nBody, no close',
+      },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(JSON.parse(res.body).error).toMatch(/never closes/);
+  });
+
+  it('PUT /personas/:id rejects an unclosed frontmatter fence with 400', async () => {
+    await app.inject({
+      method: 'POST',
+      url: '/personas',
+      payload: validPersona,
+    });
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/personas/test-persona',
+      payload: {
+        systemPrompt: '---\nname: test-persona\ndescription: Updated\nBody',
+      },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(JSON.parse(res.body).error).toMatch(/never closes/);
+  });
+
   it('DELETE /personas/:id deletes a persona', async () => {
     await app.inject({
       method: 'POST',

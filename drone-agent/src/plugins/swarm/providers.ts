@@ -45,6 +45,23 @@ interface BeaconMacro {
 }
 
 /**
+ * Read a server error body and format it as a suffix for a thrown error, so a
+ * frontmatter diagnostic from the beacon or coordinator reaches the caller.
+ * Returns an empty string when the body is absent or not JSON.
+ */
+async function serverErrorDetail(res: Response): Promise<string> {
+  try {
+    const body = (await res.json()) as { error?: unknown };
+    if (typeof body?.error === 'string' && body.error.length > 0) {
+      return `: ${body.error}`;
+    }
+  } catch {
+    // Not JSON — fall through.
+  }
+  return '';
+}
+
+/**
  * Reload personas and skills from the beacon, splitting by scope.
  */
 export async function reloadFromBeacon(ctx: SwarmContext): Promise<void> {
@@ -165,7 +182,9 @@ export function registerPersonaProviders(
         }),
       });
       if (!res.ok) {
-        throw new Error(`Failed to write persona to beacon: ${res.status}`);
+        throw new Error(
+          `Failed to write persona to beacon: ${res.status}${await serverErrorDetail(res)}`
+        );
       }
       return { filePath: `${ctx.baseUrl}/personas/${id}` };
     },
@@ -196,7 +215,7 @@ export function registerPersonaProviders(
       });
       if (!res.ok) {
         throw new Error(
-          `Failed to write persona to coordinator: ${res.status}`
+          `Failed to write persona to coordinator: ${res.status}${await serverErrorDetail(res)}`
         );
       }
       return { filePath: `${ctx.baseUrl}/personas/${id}` };

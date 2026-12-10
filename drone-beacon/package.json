@@ -35,6 +35,7 @@
     "@fastify/rate-limit": "^11.2.0",
     "@fastify/websocket": "^11.0.0",
     "better-sqlite3": "^11.8.1",
+    "drone-common": "workspace:*",
     "drone-core": "workspace:*",
     "drone-swarm-common": "workspace:*",
     "fastify": "^5.12.6",
