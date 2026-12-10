@@ -10,6 +10,24 @@ import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorBanner } from '@/components/error-banner';
+import { parsePersonaFrontmatter } from 'drone-common';
+
+/**
+ * Summarize the fields a persona's frontmatter resolves to, including the
+ * enforced tool-call limit and allowlist size.
+ */
+function resolvedSummary(systemPrompt: string): string {
+  const { fields } = parsePersonaFrontmatter(systemPrompt);
+  const limit =
+    fields.toolCallLimit !== undefined
+      ? `${fields.toolCallLimit}`
+      : 'default';
+  const allowlist =
+    fields.allowedTools !== undefined
+      ? `${fields.allowedTools.length} tools allowlisted`
+      : 'no tool allowlist';
+  return `Resolved: tool-call limit ${limit} · ${allowlist}`;
+}
 
 export default function PersonaDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -271,6 +289,27 @@ export default function PersonaDetailPage() {
           <CardTitle className="text-base">System Prompt</CardTitle>
         </CardHeader>
         <CardContent>
+          {!parsePersonaFrontmatter(persona.systemPrompt).valid && (
+            <div
+              role="alert"
+              className="mb-3 rounded-md border border-destructive bg-destructive/10 p-3 text-sm text-destructive"
+              data-testid="frontmatter-warning"
+            >
+              This persona&apos;s frontmatter is broken and its tool allowlist
+              and call limit are NOT enforced:{' '}
+              {
+                parsePersonaFrontmatter(persona.systemPrompt).diagnostics.find(
+                  d => d.severity === 'error'
+                )?.message
+              }
+            </div>
+          )}
+          <p
+            className="text-xs text-muted-foreground mb-3"
+            data-testid="resolved-summary"
+          >
+            {resolvedSummary(persona.systemPrompt)}
+          </p>
           <pre className="text-xs bg-muted p-4 rounded-md overflow-x-auto whitespace-pre-wrap font-mono">
             {persona.systemPrompt}
           </pre>

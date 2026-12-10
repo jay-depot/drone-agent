@@ -125,3 +125,49 @@ describe('PersonaDetailPage delete error handling', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 });
+
+describe('PersonaDetailPage frontmatter display', () => {
+  beforeEach(() => {
+    localStorageMock.clear();
+    vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function stubPersona(systemPrompt: string) {
+    const mockFetch = vi.fn(async (url: string) => {
+      if (url === '/api/personas/tester') {
+        return jsonResponse(200, { ...persona, systemPrompt });
+      }
+      if (url === '/api/personas/tester/skills') {
+        return jsonResponse(200, []);
+      }
+      return jsonResponse(404, { error: 'unexpected call' });
+    });
+    vi.stubGlobal('fetch', mockFetch);
+  }
+
+  it('flags a broken persona with a warning banner', async () => {
+    stubPersona('---\nname: tester\ntools:\n  - file__*\nBody, no close');
+
+    renderDetail();
+
+    const banner = await screen.findByTestId('frontmatter-warning');
+    expect(banner).toHaveTextContent(/NOT enforced/);
+  });
+
+  it('shows the resolved tool-call limit and allowlist count', async () => {
+    stubPersona(
+      '---\nname: tester\ntools:\n  - file__*\n  - git__*\ntoolCallLimit: 25\n---\nBody'
+    );
+
+    renderDetail();
+
+    const summary = await screen.findByTestId('resolved-summary');
+    expect(summary).toHaveTextContent('tool-call limit 25');
+    expect(summary).toHaveTextContent('2 tools allowlisted');
+    expect(screen.queryByTestId('frontmatter-warning')).toBeNull();
+  });
+});

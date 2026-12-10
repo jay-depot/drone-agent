@@ -154,9 +154,11 @@ describe('PersonaEditorPage', () => {
   });
 
   it('blocks save and shows the error when the frontmatter fence is unclosed', async () => {
-    const mockFetch = vi.fn(async () => {
-      return { ok: true, status: 201, json: async () => ({}) } as Response;
-    });
+    const mockFetch = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) => {
+        return { ok: true, status: 201, json: async () => ({}) } as Response;
+      }
+    );
     vi.stubGlobal('fetch', mockFetch);
 
     renderEditor(['/personas/new']);
