@@ -20,6 +20,7 @@ import type {
   DroneSwarmCapability,
 } from 'drone-core';
 import { runSessionImport, type SessionImportDeps } from './session-import.js';
+import { resolveToolResultBudget } from '../../runtime/cap-tool-result.js';
 import type { SwarmConfig } from './config.js';
 import {
   DEFAULT_BEACON_HOST,
@@ -86,6 +87,7 @@ function buildSessionImportDeps(
     config,
     currentSessionId,
     getContextWindowTokens,
+    maxResultTokens: resolveToolResultBudget(registration.getConfig().session),
     runAfterToolCallHooks: async () => {
       await deps?.runHooks?.('onAfterToolCall');
     },

@@ -274,6 +274,7 @@ export const PartialDroneAgentConfigSchema = Type.Partial(
       maxImagesPerMessage: Type.Optional(PositiveInteger),
       announceToolRemovals: Type.Optional(Type.Boolean()),
       maxToolResultTokensPercent: Type.Optional(Percent),
+      maxToolBatchTokensPercent: Type.Optional(Percent),
       guardrail: Type.Optional(GuardrailSchema),
       retry: Type.Optional(RetrySchema),
       shutdownTimeoutMs: Type.Optional(PositiveInteger),
@@ -378,6 +379,10 @@ export const PartialDroneAgentConfigSchema = Type.Partial(
     }),
     wakelock: Type.Object({
       enabled: Type.Optional(Type.Boolean()),
+    }),
+    file: Type.Object({
+      globMaxResults: Type.Optional(PositiveInteger),
+      listMaxResults: Type.Optional(PositiveInteger),
     }),
     checkpoint: Type.Object({
       autoOnSessionEnd: Type.Optional(Type.Boolean()),

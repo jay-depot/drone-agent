@@ -33,6 +33,13 @@ export type DroneSearchConfig = {
   enabled: boolean;
   paths: DroneSearchPath[];
 };
+
+export type DroneFileConfig = {
+  /** Maximum number of matches returned by file__glob. Default 500. */
+  globMaxResults: number;
+  /** Maximum number of entries returned by file__list. Default 500. */
+  listMaxResults: number;
+};
 import { deepMerge, type MergeSpec } from './deep-merge.js';
 
 import type { DroneProviderConfig } from './provider-config-types.js';
@@ -189,6 +196,12 @@ export type DroneSessionConfig = {
    * Default is 15.
    */
   maxToolResultTokensPercent?: number;
+  /**
+   * Maximum percentage of the context window that one batch of parallel tool
+   * results may consume. Results past this budget are omitted with a marker.
+   * Set to 0 to disable. Default is 30.
+   */
+  maxToolBatchTokensPercent?: number;
   /** Guardrail thresholds for broken responses, reasoning-only responses, and identical tool calls. */
   guardrail: DroneGuardrailConfig;
   /** Unified retry/classification policy for LLM chat() failures. */
@@ -515,6 +528,7 @@ export type DroneAgentConfig = {
   swarm: DroneSwarmConfig;
   search: DroneSearchConfig;
   tui: DroneTuiConfig;
+  file: DroneFileConfig;
 };
 
 export type PartialDroneAgentConfig = Partial<{
@@ -547,6 +561,7 @@ export type PartialDroneAgentConfig = Partial<{
   swarm: Partial<DroneSwarmConfig>;
   search: Partial<DroneSearchConfig>;
   tui?: Partial<DroneTuiConfig>;
+  file: Partial<DroneFileConfig>;
 }>;
 
 export type DroneConfigScope = 'default' | 'user' | 'project';
@@ -679,6 +694,7 @@ export function createDefaultAgentConfig(
       announceToolRemovals: true,
       promptOnToolIterationLimit: false,
       maxToolResultTokensPercent: 15,
+      maxToolBatchTokensPercent: 30,
       shutdownTimeoutMs: 30000,
       guardrail: {
         brokenResponses: { hintAfter: 2, maxHints: 2 },
@@ -784,6 +800,7 @@ export function createDefaultAgentConfig(
       enabled: false,
       paths: [],
     },
+    file: { globMaxResults: 500, listMaxResults: 500 },
     tui: {
       syntaxHighlighting: {
         colors: {

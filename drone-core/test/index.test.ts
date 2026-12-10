@@ -83,10 +83,13 @@ describe('createDefaultAgentConfig', () => {
     expect(config.ollama.model).toBeTruthy();
     expect(config.session.contextWindowTokens).toBeGreaterThan(0);
     expect(config.session.responseReserveTokens).toBeGreaterThan(0);
+    expect(config.session.maxToolResultTokensPercent).toBe(15);
+    expect(config.session.maxToolBatchTokensPercent).toBe(30);
     expect(config.lsp.servers).toEqual({});
     expect(config.mcp.servers).toEqual({});
     expect(config.compaction.strategy).toBe('summary-drop');
     expect(config.compaction.nudgeMarginPercent).toBe(10);
+    expect(config.file).toEqual({ globMaxResults: 500, listMaxResults: 500 });
   });
 
   it('returns a fresh object each call', () => {

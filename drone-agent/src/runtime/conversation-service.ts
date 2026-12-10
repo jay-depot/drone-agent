@@ -1,7 +1,6 @@
 import {
   DroneLlmError,
   createDebugFlagRegistry,
-  estimateTextTokens,
   parseModelSelection,
   resolveConfiguredReasoningLevel,
   toToolResultContent,
@@ -43,6 +42,8 @@ import type { DroneSessionManager } from './session-manager.js';
 import type { ContextBudgetService } from './context-budget-service.js';
 import { buildAsideMessages } from './aside.js';
 import { deduplicateToolCalls, toolCallSignature } from './tool-call-utils.js';
+import { capToolResultContent, resolveTokenBudget } from './cap-tool-result.js';
+import { applyBatchBudget } from './tool-result-budget.js';
 import {
   DEFAULT_MAX_IMAGES_PER_MESSAGE,
   capImages,
@@ -615,21 +616,6 @@ export function createConversationService({
     });
   }
 
-  /**
-   * Truncate a tool result to a maximum token budget, appending a note
-   * about the original size and guidance for retrieving the full output.
-   */
-  function truncateToolResult(content: string, maxTokens: number): string {
-    if (maxTokens <= 0) return content;
-    const estimatedTokens = estimateTextTokens(content);
-    if (estimatedTokens <= maxTokens) return content;
-
-    // Truncate to the character equivalent of the token limit
-    const maxChars = maxTokens * 4;
-    const truncated = content.slice(0, maxChars);
-    return `${truncated}\n\n[Output truncated at ~${maxTokens} tokens. Full output was ~${estimatedTokens} tokens. For file__read and similar tools, request a smaller window. For exec__run, if you need the full output, consider piping the output of the command into a temp file and reading that.]`;
-  }
-
   async function executeToolSafely(
     canonicalName: string,
     input: Record<string, unknown>,
@@ -846,6 +832,22 @@ export function createConversationService({
           } | null;
           allSameSignature: boolean;
         }> {
+          // Resolve the tool-result budgets one time per batch. The per-result
+          // cap is applied before the per-call emit so the TUI and the session
+          // see the same content. The per-batch cap is applied at the session
+          // append only.
+          const ctxWindow = await budgetService.resolveContextWindow();
+          const maxResultPct = config.session.maxToolResultTokensPercent ?? 15;
+          const maxBatchPct = config.session.maxToolBatchTokensPercent ?? 30;
+          const maxResultTokens = resolveTokenBudget(
+            ctxWindow.contextWindowTokens,
+            maxResultPct
+          );
+          const maxBatchTokens = resolveTokenBudget(
+            ctxWindow.contextWindowTokens,
+            maxBatchPct
+          );
+
           // Execute all tool calls in parallel.
           const rawResults = await Promise.all(
             toolCalls.map(toolCall =>
@@ -866,6 +868,10 @@ export function createConversationService({
                   },
                 }
               ).then(toolResult => {
+                toolResult.content = capToolResultContent(
+                  toolResult.content,
+                  maxResultTokens
+                );
                 emit({
                   kind: 'toolResult',
                   callId: toolCall.id,
@@ -882,28 +888,20 @@ export function createConversationService({
             )
           );
 
-          // ── Tool result truncation ──────────────────────────────────────
-          // Cap each successful tool result to a percentage of the context
-          // window to prevent a single large result from consuming a
-          // disproportionate share of the budget.
-          const maxToolResultPct =
-            config.session.maxToolResultTokensPercent ?? 15;
-          if (maxToolResultPct > 0) {
-            const ctxWindow = await budgetService.resolveContextWindow();
-            const maxToolResultTokens = Math.max(
-              1,
-              Math.floor(
-                ctxWindow.contextWindowTokens * (maxToolResultPct / 100)
-              )
-            );
-            for (const r of rawResults) {
-              if (r.toolResult.kind === 'ok') {
-                r.toolResult.content = truncateToolResult(
-                  r.toolResult.content,
-                  maxToolResultTokens
-                );
-              }
-            }
+          // ── Tool result batch budget ────────────────────────────────────
+          // Cap the whole batch of parallel results to a percentage of the
+          // context window so that many results in one turn cannot sum past
+          // the budget. Applied at the session append seam only; the TUI
+          // already received the per-result-capped content above.
+          const omitted = applyBatchBudget(
+            rawResults.map(r => r.toolResult),
+            maxBatchTokens
+          );
+          if (omitted > 0) {
+            emit({
+              kind: 'notice',
+              content: `Per-batch tool-result budget exceeded; ${omitted} result(s) omitted from the model context.`,
+            });
           }
 
           // Collect results in order (the map preserves the array order),

@@ -145,7 +145,8 @@ export function injectChunk(
   summary: string,
   sessionId: string,
   index: number,
-  total: number
+  total: number,
+  maxTokens = 0
 ): void {
   appendSyntheticToolExchange(sessionManager, {
     toolName: SESSION_IMPORT_TOOL,
@@ -156,6 +157,7 @@ export function injectChunk(
       totalChunks: total,
     },
     content: summary,
+    maxTokens,
   });
 }
 
@@ -181,6 +183,8 @@ export type SessionImportDeps = {
   logger: { info: (message: string) => void; warn: (message: string) => void };
   config: DroneSessionImportConfig;
   getContextWindowTokens: () => Promise<number>;
+  /** Per-result token budget for injected chunks. 0 means no cap. */
+  maxResultTokens?: number;
   runAfterToolCallHooks: () => Promise<void>;
   /** Guard against importing a session into itself. */
   currentSessionId?: string;
@@ -268,7 +272,14 @@ export async function runSessionImport(
         summary: `session-import: imported chunks ${from}..${i} of ${chunks.length}; resume with --from ${i + 1}`,
       };
     }
-    injectChunk(deps.sessionManager, summary, sessionId, i, chunks.length);
+    injectChunk(
+      deps.sessionManager,
+      summary,
+      sessionId,
+      i,
+      chunks.length,
+      deps.maxResultTokens ?? 0
+    );
     deps.logger.info(`Imported chunk ${i + 1}/${chunks.length}.`);
 
     if (i < chunks.length - 1) {

@@ -5,6 +5,7 @@ import type {
   DroneSlashCommandContext,
 } from 'drone-core';
 import { runSessionImport } from './session-import.js';
+import { resolveToolResultBudget } from '../../runtime/cap-tool-result.js';
 
 /**
  * Config-only fallback when no host resolver was injected. Mirrors the
@@ -127,6 +128,9 @@ async function handleImport(
       logger: ctx.logger,
       config,
       currentSessionId,
+      maxResultTokens: resolveToolResultBudget(
+        ctx.engine.getConfig?.()?.session ?? { contextWindowTokens: 32768 }
+      ),
       getContextWindowTokens: () =>
         (getContextWindowTokens ?? defaultGetContextWindowTokens)(ctx),
       runAfterToolCallHooks: () => ctx.engine.runHooks('onAfterToolCall'),

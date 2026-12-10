@@ -2,7 +2,7 @@ import { Text } from 'ink';
 import type { ReactNode } from 'react';
 import type { DroneColorScheme } from '../theme.js';
 import type { ToolRenderState } from 'drone-core';
-import { tryParseJson } from '../shared/format.js';
+import { summarizeText, tryParseJson } from '../shared/format.js';
 import {
   lowlight,
   SYNTAX_COLORS,
@@ -13,6 +13,7 @@ import {
 const MAX_PREVIEW_LINES = 21;
 const ELIDE_HEAD = 10;
 const ELIDE_TAIL = 10;
+const MAX_FALLBACK_LINES = 15;
 
 function previewLines(content: string): { lines: string[]; elided: boolean } {
   const lines = content.split('\n');
@@ -64,7 +65,7 @@ export function FileReadBlock({
   if (state.status === 'error') {
     return (
       <Text color={scheme.error} wrap="wrap">
-        {`✗ ${state.name}: ${state.result ?? ''}`}
+        {`✗ ${state.name}: ${summarizeText(state.result ?? '', MAX_FALLBACK_LINES)}`}
       </Text>
     );
   }
@@ -74,7 +75,7 @@ export function FileReadBlock({
   if (!parsed) {
     return (
       <Text color={scheme.toolResult} wrap="wrap">
-        {`✓ ${result}`}
+        {`✓ ${summarizeText(result, MAX_FALLBACK_LINES)}`}
       </Text>
     );
   }

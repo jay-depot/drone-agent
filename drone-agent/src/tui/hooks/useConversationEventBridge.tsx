@@ -22,6 +22,34 @@ import type { ChatEntry, DroneTuiOptions, TailItem } from '../types.js';
 /** Coalescing window for streamed deltas, in milliseconds. */
 const STREAM_FLUSH_MS = 60;
 
+/** Backstop ceilings for the tail region. These protect against a producer
+ * that emits past its own cap (the last line of defence). */
+const MAX_PROGRESS_LINES = 2000;
+const MAX_PROGRESS_BYTES = 128 * 1024;
+const MAX_RESULT_CHARS = 2 * 1024 * 1024;
+
+/**
+ * Keep the tail of a line buffer when it passes the line or byte ceiling.
+ * The tail is kept because a tool's most recent output is the useful part.
+ */
+function capProgressLines(lines: string[]): string[] {
+  let bytes = 0;
+  for (const line of lines) bytes += line.length;
+  if (lines.length <= MAX_PROGRESS_LINES && bytes <= MAX_PROGRESS_BYTES) {
+    return lines;
+  }
+  const kept: string[] = [];
+  let keptBytes = 0;
+  for (let i = lines.length - 1; i >= 0; i--) {
+    keptBytes += lines[i].length;
+    if (kept.length >= MAX_PROGRESS_LINES || keptBytes > MAX_PROGRESS_BYTES) {
+      break;
+    }
+    kept.unshift(lines[i]);
+  }
+  return [`[… ${lines.length - kept.length} earlier lines omitted]`, ...kept];
+}
+
 type AddItem = (
   kind: TailItem['kind'],
   component: React.ReactNode,
@@ -164,15 +192,19 @@ export function useConversationEventBridge(
       ): void => {
         const entry = toolProgressRef.current.get(callId);
         if (!entry || !entry.id) return;
+        const safeContent =
+          content.length > MAX_RESULT_CHARS
+            ? `${content.slice(0, MAX_RESULT_CHARS)}\n\n[… output truncated in display]`
+            : content;
         const isError = content.startsWith(name + ' failed');
         const toolDef = opts.engine.getTool(name);
         const customRender = toolDef?.renderComponent;
-        const outputLines = entry.lines;
+        const outputLines = capProgressLines(entry.lines);
         const component = customRender ? (
           (customRender({
             name,
             arguments: args,
-            result: content,
+            result: safeContent,
             status: isError ? ('error' as const) : ('done' as const),
             scheme: s as unknown,
             outputLines,
@@ -185,18 +217,18 @@ export function useConversationEventBridge(
           <ToolCallProgress
             name={name}
             args={args}
-            result={content}
+            result={safeContent}
             status={isError ? 'error' : 'done'}
             scheme={s}
             outputLines={outputLines}
           />
         );
         const scrollbackText = isError
-          ? content
-          : preview(content, PREVIEW_MAX);
+          ? safeContent
+          : preview(safeContent, PREVIEW_MAX);
         updateFn(entry.id, component, () => ({
           text: isError
-            ? `✗ ${name}: ${content}`
+            ? `✗ ${name}: ${safeContent}`
             : `← ${name}: ${scrollbackText}`,
           kind: isError ? 'error' : 'toolResult',
         }));
@@ -294,6 +326,7 @@ export function useConversationEventBridge(
           const entry = toolProgressRef.current.get(event.callId);
           if (!entry || !entry.id) break;
           entry.lines.push(event.content);
+          const progressLines = capProgressLines(entry.lines);
           const toolDef = opts.engine.getTool(event.name);
           const customRender = toolDef?.renderComponent;
           const component = customRender ? (
@@ -302,7 +335,7 @@ export function useConversationEventBridge(
               arguments: entry.args,
               status: 'running' as const,
               scheme: s as unknown,
-              outputLines: [...entry.lines],
+              outputLines: progressLines,
               elapsedMs: Date.now() - entry.startedAt,
               syntaxColors: syntaxColorsRef.current,
               codeBackground: codeBackgroundRef.current,
@@ -314,7 +347,7 @@ export function useConversationEventBridge(
               args={entry.args}
               status="running"
               scheme={s}
-              outputLines={[...entry.lines]}
+              outputLines={progressLines}
             />
           );
           updateFn(entry.id, component, () => ({

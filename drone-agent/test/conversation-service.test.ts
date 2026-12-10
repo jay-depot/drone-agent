@@ -1277,7 +1277,7 @@ describe('tool result truncation', () => {
     expect(toolMessage!.content).toBe(SMALL_CONTENT);
   });
 
-  it('does not truncate when maxToolResultTokensPercent is 0', async () => {
+  it('does not truncate when both tool-result caps are 0', async () => {
     const engine = createMockEngine({
       tools: [
         {
@@ -1306,6 +1306,7 @@ describe('tool result truncation', () => {
 
     const config = createDefaultAgentConfig();
     config.session.maxToolResultTokensPercent = 0;
+    config.session.maxToolBatchTokensPercent = 0;
     const sessionManager = createSessionManager();
     const budgetService = createContextBudgetService({
       config,

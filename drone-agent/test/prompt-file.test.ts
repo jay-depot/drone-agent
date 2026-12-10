@@ -366,6 +366,7 @@ describe('promptFilePlugin', () => {
           enabled: false,
           paths: [],
         },
+        file: { globMaxResults: 500, listMaxResults: 500 },
         tui: {
           syntaxHighlighting: {
             colors: {

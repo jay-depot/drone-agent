@@ -16,6 +16,10 @@ import type { DronePortableContextCapability } from 'drone-core';
 import type { createDronePluginEngine } from './runtime/plugin-engine.js';
 import type { createConsoleLogger, DroneLlmCapability } from 'drone-core';
 import type { createSessionManager } from './runtime/session-manager.js';
+import {
+  capToolResultContent,
+  resolveToolResultBudget,
+} from './runtime/cap-tool-result.js';
 
 export type CreateConsoleLogger = ReturnType<typeof createConsoleLogger>;
 export type CreateConversationService = ReturnType<
@@ -689,7 +693,14 @@ export async function runInteractiveLoop(
             appendAssistantMessage: (content, toolCalls) =>
               sessionManager.appendAssistantMessage(content, toolCalls),
             appendToolResult: (name, content, id) =>
-              sessionManager.appendToolResult(name, content, id),
+              sessionManager.appendToolResult(
+                name,
+                capToolResultContent(
+                  content,
+                  resolveToolResultBudget(engine.getConfig().session)
+                ),
+                id
+              ),
           },
           exit: () => {
             shouldExit = true;

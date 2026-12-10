@@ -2,7 +2,10 @@ import { Text } from 'ink';
 import type { ReactNode } from 'react';
 import type { DroneColorScheme } from '../theme.js';
 import type { ToolRenderState } from 'drone-core';
-import { tryParseJson } from '../shared/format.js';
+import { summarizeText, tryParseJson } from '../shared/format.js';
+
+/** Maximum diff line rows rendered in the tail block. */
+const MAX_DIFF_LINES = 30;
 
 type DiffLineKind = ' ' | '-' | '+';
 
@@ -134,7 +137,7 @@ export function FileApplyDiffBlock({
   if (!parsed) {
     return (
       <Text color={scheme.toolResult} wrap="wrap">
-        {`✓ ${result}`}
+        {`✓ ${summarizeText(result, MAX_DIFF_LINES)}`}
       </Text>
     );
   }
@@ -155,27 +158,42 @@ export function FileApplyDiffBlock({
   const diffHunks = parseDiff(diffSource);
   const width = gutterWidth(diffHunks);
 
+  type RenderRow =
+    { kind: 'header'; text: string } | { kind: 'line'; line: DiffLine };
+
+  const rows: RenderRow[] = [];
+  for (const hunk of diffHunks) {
+    if (hunk.header) rows.push({ kind: 'header', text: hunk.header });
+    for (const line of hunk.lines) rows.push({ kind: 'line', line });
+  }
+
   const snippet: ReactNode[] = [];
-  diffHunks.forEach((hunk, hunkIndex) => {
-    if (hunk.header) {
+  rows.slice(0, MAX_DIFF_LINES).forEach((row, index) => {
+    if (row.kind === 'header') {
       snippet.push(
-        <Text key={`hunk-${hunkIndex}`} color={scheme.info} wrap="wrap">
-          {hunk.header}
+        <Text key={`row-${index}`} color={scheme.info} wrap="wrap">
+          {row.text}
         </Text>
       );
+      return;
     }
-    hunk.lines.forEach((line, lineIndex) => {
-      snippet.push(
-        <Text
-          key={`hunk-${hunkIndex}-line-${lineIndex}`}
-          color={lineColor(line.kind, scheme)}
-          wrap="wrap"
-        >
-          {`${String(line.lineNumber).padStart(width)} ${line.kind}${line.content}`}
-        </Text>
-      );
-    });
+    snippet.push(
+      <Text
+        key={`row-${index}`}
+        color={lineColor(row.line.kind, scheme)}
+        wrap="wrap"
+      >
+        {`${String(row.line.lineNumber).padStart(width)} ${row.line.kind}${row.line.content}`}
+      </Text>
+    );
   });
+  if (rows.length > MAX_DIFF_LINES) {
+    snippet.push(
+      <Text key="omitted" color={scheme.info} wrap="wrap">
+        {`… (${rows.length - MAX_DIFF_LINES} more lines)`}
+      </Text>
+    );
+  }
 
   return (
     <>

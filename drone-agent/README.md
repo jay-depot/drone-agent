@@ -242,6 +242,32 @@ Example streamable HTTP server config with env interpolation:
 
 Any `${VAR_NAME}` references in MCP config are resolved from environment variables during config load.
 
+### Tool-result size guard
+
+Tool results are capped so one large result (or one batch of parallel results)
+cannot overrun the context window or draw a huge block of text in the terminal.
+
+- `session.maxToolResultTokensPercent` (default 15) caps one result before it is
+  emitted to the TUI and before the session append. `0` disables it.
+- `session.maxToolBatchTokensPercent` (default 30) caps one batch of parallel
+  results at the session-append seam. `0` disables it.
+
+`file__glob` and `file__list` exclude `node_modules`, `dist`, `build`, `.git`,
+`coverage`, `*.tsbuildinfo`, and lockfiles by default, return relative paths, and
+cap their row count. The cap is configurable:
+
+```json
+{
+  "file": {
+    "globMaxResults": 500,
+    "listMaxResults": 500
+  }
+}
+```
+
+The `file__glob` and `file__list` tools accept a `maxResults` argument, which can
+only lower the configured limit.
+
 Hardening options now supported:
 
 - Pagination guards: `maxListPages`, `maxListItems`

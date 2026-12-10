@@ -3,9 +3,12 @@ import type { ReactNode } from 'react';
 import type { DroneColorScheme } from '../theme.js';
 import type { ToolRenderState } from 'drone-core';
 import { Markdown } from './Markdown.js';
-import { preview } from '../shared/format.js';
+import { preview, summarizeText } from '../shared/format.js';
 
 const DIVIDER = '\n\n─────────────────────────────────────\n\n';
+
+/** Maximum result lines rendered in the done/error paths. */
+const MAX_RESULT_LINES = 15;
 
 /** How many recent activity lines to show while the subagent runs. */
 const MAX_ACTION_LINES = 5;
@@ -143,12 +146,12 @@ export function SubagentDispatchBlock({
         recentActions.map((action, i) => renderAction(action, scheme, i))}
       {state.status === 'done' && (
         <Markdown color={scheme.info}>
-          {extractResult(state.result ?? '')}
+          {summarizeText(extractResult(state.result ?? ''), MAX_RESULT_LINES)}
         </Markdown>
       )}
       {state.status === 'error' && (
         <Text color={scheme.error} wrap="wrap">
-          {state.result ?? 'Subagent failed'}
+          {summarizeText(state.result ?? 'Subagent failed', MAX_RESULT_LINES)}
         </Text>
       )}
       <Text>{'\n'}</Text>

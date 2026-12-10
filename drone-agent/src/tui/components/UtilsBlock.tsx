@@ -2,7 +2,10 @@ import { Text } from 'ink';
 import type { ReactNode } from 'react';
 import type { DroneColorScheme } from '../theme.js';
 import type { ToolRenderState } from 'drone-core';
-import { tryParseJson } from '../shared/format.js';
+import { summarizeText, tryParseJson } from '../shared/format.js';
+
+/** Maximum lines shown in the raw-result fallback. */
+const MAX_FALLBACK_LINES = 15;
 
 /** Parse a JSON string that may be an array (tryParseJson rejects arrays). */
 function tryParseAny(raw: string): unknown {
@@ -54,7 +57,7 @@ export function UtilsBlock({ state }: { state: ToolRenderState }): ReactNode {
     }
     return (
       <Text color={scheme.toolResult} wrap="wrap">
-        {`✓ ${result}`}
+        {`✓ ${summarizeText(result, MAX_FALLBACK_LINES)}`}
       </Text>
     );
   }
@@ -63,7 +66,7 @@ export function UtilsBlock({ state }: { state: ToolRenderState }): ReactNode {
   if (!parsed) {
     return (
       <Text color={scheme.toolResult} wrap="wrap">
-        {`✓ ${result}`}
+        {`✓ ${summarizeText(result, MAX_FALLBACK_LINES)}`}
       </Text>
     );
   }
@@ -138,7 +141,7 @@ export function UtilsBlock({ state }: { state: ToolRenderState }): ReactNode {
 
   return (
     <Text color={scheme.toolResult} wrap="wrap">
-      {`✓ ${result}`}
+      {`✓ ${summarizeText(result, MAX_FALLBACK_LINES)}`}
     </Text>
   );
 }

@@ -2,7 +2,10 @@ import { Text } from 'ink';
 import type { ReactNode } from 'react';
 import type { DroneColorScheme } from '../theme.js';
 import type { ToolRenderState } from 'drone-core';
-import { tryParseJson } from '../shared/format.js';
+import { summarizeText, tryParseJson } from '../shared/format.js';
+
+/** Maximum lines shown in the raw-result fallback. */
+const MAX_FALLBACK_LINES = 15;
 
 export function ConfigGetBlock({
   state,
@@ -23,7 +26,7 @@ export function ConfigGetBlock({
   if (state.status === 'error') {
     return (
       <Text color={scheme.error} wrap="wrap">
-        {`✗ ${state.name}: ${state.result ?? ''}`}
+        {`✗ ${state.name}: ${summarizeText(state.result ?? '', MAX_FALLBACK_LINES)}`}
       </Text>
     );
   }
@@ -33,7 +36,7 @@ export function ConfigGetBlock({
   if (!parsed) {
     return (
       <Text color={scheme.toolResult} wrap="wrap">
-        {`✓ ${result}`}
+        {`✓ ${summarizeText(result, MAX_FALLBACK_LINES)}`}
       </Text>
     );
   }
@@ -64,7 +67,7 @@ export function ConfigGetBlock({
 
   return (
     <Text color={scheme.toolResult} wrap="wrap">
-      {`✓ ${result}`}
+      {`✓ ${summarizeText(result, MAX_FALLBACK_LINES)}`}
     </Text>
   );
 }
