@@ -116,7 +116,7 @@ export function parsePersonaFrontmatter(
   };
 
   for (const line of rawFrontmatter.split('\n')) {
-    const arrayItemMatch = line.match(/^\s+-\s+(.+)$/);
+    const arrayItemMatch = line.match(/^\s+-\s+(\S.*)$/);
     if (arrayItemMatch) {
       if (currentPremountPlugin) {
         premountValues.push(arrayItemMatch[1]);
@@ -129,7 +129,7 @@ export function parsePersonaFrontmatter(
     flushArray(false);
     flushPremount();
 
-    const kvMatch = line.match(/^(\s*)([\w-]+):\s*(.*)$/);
+    const kvMatch = line.match(/^(\s*)([\w-]+):(.*)$/);
     if (!kvMatch) continue;
 
     const indent = kvMatch[1];

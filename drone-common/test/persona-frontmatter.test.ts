@@ -142,4 +142,24 @@ describe('parsePersonaFrontmatter', () => {
     expect(result.fields.name).toBe('p');
     expect(result.fields.description).toBe('');
   });
+
+  it('reads a value that has leading and trailing spaces', () => {
+    const md = ['---', 'name:   Coder   ', '---', 'Body'].join('\n');
+    const result = parsePersonaFrontmatter(md);
+    expect(result.fields.name).toBe('Coder');
+  });
+
+  it('does not capture a whitespace-only bullet as an array item', () => {
+    const md = [
+      '---',
+      'tools:',
+      '  - file__*',
+      '  - list',
+      '  -  ',
+      '---',
+      'Body',
+    ].join('\n');
+    const result = parsePersonaFrontmatter(md);
+    expect(result.fields.allowedTools).toEqual(['file__*', 'list']);
+  });
 });
