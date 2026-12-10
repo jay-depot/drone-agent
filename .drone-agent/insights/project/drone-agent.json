@@ -1868,5 +1868,9 @@
   {
     "timestamp": "2026-12-10T04:20:30.453Z",
     "insight": "Wiki-ingest checkpoint staleness: the project-wiki `meta.json` stored `last_commit=5f2701ea` (ADR 312), but that SHA had been rebased away — `git merge-base --is-ancestor 5f2701ea HEAD` returned NO and no branch contained it. The ADR-312 content survived as a different SHA (`0f310da4`, same commit message) that WAS ingested. A naive `git log <stored-sha>..HEAD` therefore listed ~19 commits, most already ingested. Before trusting a stored checkpoint, verify it is an ancestor of HEAD; if not, find the equivalent content commit (same message) before computing the delta. The prior ingest's log even recorded the OLD sha as the checkpoint, so the wiki's own history was subtly wrong (it claimed 5f2701ea was HEAD)."
+  },
+  {
+    "timestamp": "2026-12-10T16:21:55.760Z",
+    "insight": "CodeQL `js/disabling-certificate-validation` matches only two patterns: a `rejectUnauthorized: false` write on an options object that flows into a modelled TLS call, and `NODE_TLS_REJECT_UNAUTHORIZED=0`. It does NOT match `ca`, `cert`, `key`, or a `checkServerIdentity` override. Measured 2026-12-10 on Node 25.9.0: a client passing `ca: <peer leaf PEM>` validates against a self-signed peer (the leaf is its own root) and no `rejectUnauthorized` write is needed — so this removes the alert with no suppression comment. This is the Aspire / FrcJules-simple pattern. A TLS server, by contrast, cannot drop `rejectUnauthorized: false` while staying reachable by an unprovisioned (certless) node: with `rejectUnauthorized: true` the handshake is refused before any route runs. So server-side mTLS acceptance always needs the flag; do not plan to remove it without a CA that enrols nodes before their first connection, and even then the first-connection window never closes."
   }
 ]
