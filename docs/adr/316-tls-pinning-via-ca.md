@@ -14,6 +14,13 @@ related:
 
 **Status**: Implemented
 
+> **UPDATED by [317-swarm-ca-node-identity](317-swarm-ca-node-identity.md)**:
+> node identity at the coordinator is now CA-based — the swarm CA issues
+> short-lived client certificates wrapping each node's Ed25519 identity key,
+> and the coordinator resolves certificates by leaf public key (the
+> fingerprint lookup is the fallback). See ADR 317 for issuance, renewal, and
+> the rotation drill.
+
 ## Context
 
 CodeQL rule `js/disabling-certificate-validation` (CWE-295/297) flags

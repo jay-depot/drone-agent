@@ -129,6 +129,13 @@ certificate PEM.
 }
 ```
 
+> **UPDATED by [317-swarm-ca-node-identity](317-swarm-ca-node-identity.md)**:
+> the redemption body gains an optional `csrPem`. When present, the CSR's
+> public key must match the registered client key (checked before the burn, so
+> a bad CSR does not waste the token) and the response gains
+> `{certPem, notAfter}` — redemption also issues a CA client certificate. The
+> token schema is unchanged (optional field, backward compatible).
+
 ## HTTP routes
 
 | Method   | Path                                  | Auth                  | Purpose                          |

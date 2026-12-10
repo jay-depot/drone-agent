@@ -370,6 +370,21 @@ that file when it receives no explicit certificate PEM. The node **pins** the
 coordinator's TLS certificate PEM as the `ca` value, so there is no
 trust-on-first-use window. A mismatch is refused.
 
+### The node client certificate (ADR 317)
+
+The one-shot redemption run also offers a CSR over the node's Ed25519 identity
+key. When the coordinator issues a client certificate in the redemption
+response, the run writes it to `<dataDir>/node-client-cert.pem` (mode `0600`).
+`createExtensionNode` presents that certificate as the WebSocket client cert
+while it is still valid, in place of the legacy RSA TLS identity; an expired or
+missing cache falls back to the RSA identity.
+
+**Long-lived-extension caveat:** extensions do not run a renewal loop. When a
+node that stays up past the certificate lifetime (default 24 h) lets its cached
+cert expire, presentation falls back to the RSA identity; a restart re-issues a
+fresh certificate via the redemption cache or the mTLS-exempt issuance
+endpoint.
+
 ## Constraints (v0)
 
 - **Local-only**: same host as the coordinator. Remote extensions are deferred

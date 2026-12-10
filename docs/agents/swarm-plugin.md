@@ -247,6 +247,37 @@ To rotate the certificate (e.g. after a reinstall, or to regenerate a compromise
 
 > **Note:** The beacon's pinned certificate PEM lives in `coordinator-trust.json` in the beacon's config directory (default `~/.drone-beacon/`). The pre-approval token redemption and the loopback certificate read both replace it.
 
+## Node identity: the swarm CA (ADR 317)
+
+When the coordinator link is HTTPS, the coordinator holds a separate Ed25519
+certificate authority (`coordinator-ca-key.pem` / `coordinator-ca-cert.pem` in
+its config directory) and issues short-lived X.509 **client** certificates to
+every swarm node. A node's CSR wraps its existing Ed25519 identity key — no
+second keypair exists, and the cert file on the node (`node-client-cert.pem`)
+is only a cache; the durable credential is the identity file.
+
+- **Issuance** — `POST /api/beacons/trust/issue` (mTLS-exempt, so renewal never
+  deadlocks on an expired cert). The node signs `${nodeId}:${timestamp}:${csrPem}`
+  with its identity key; the coordinator verifies the signature BEFORE signing
+  (5-minute freshness window) and only for rows with `status === 'approved'`.
+  Leaf lifetime is `ca.clientCertTtlHours` (default 24 h). Redemption of a
+  pre-approval token also issues when the redeem body carries a CSR (ADR 258).
+- **Resolution order** — the coordinator resolves an inbound client certificate
+  by its leaf public key against `beacon_trust.public_key` first; the legacy
+  `tls_fingerprint` lookup is the fallback for not-yet-enrolled nodes. At
+  registration, a CA-issued cert whose leaf public key matches the claimed
+  `publicKey` passes without a fingerprint claim (the server trusts the swarm
+  CA bundle, so `socket.authorized` is the chain proof), and the presented
+  cert's own fingerprint is recorded.
+- **Renewal** — the beacon re-issues when less than half the cert's lifetime
+  remains (checked every `min(span/4, 1h)`; every 60 s while unenrolled or
+  over a plain-HTTP link, fail-soft). The cert is swapped into a mutable holder
+  that the pinned fetch reads per request, so renewal needs no restart.
+- **Rotation** — append the new CA cert to `coordinator-ca-cert.pem` (current
+  first): the server trusts the whole bundle, issuance uses the first block,
+  and old-cert clients keep working until their leaf lapses. Clients pin the
+  coordinator's server leaf (see below), never the CA.
+
 ## Agent-to-beacon TLS trust
 
 The agent pins the beacon's TLS certificate PEM as the `ca` value (ADR 313,
