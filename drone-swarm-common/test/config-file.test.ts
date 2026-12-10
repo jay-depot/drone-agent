@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   loadConfigFile,
   mergeConfig,
+  defaultCaConfig,
   validateConfigFile,
 } from '../src/config-file.js';
 
@@ -298,6 +299,30 @@ describe('validateConfigFile', () => {
     expect(
       validateConfigFile({ wikiIndex: { writeReindexDebounceMs: '5000' } })
     ).toEqual(['"wikiIndex.writeReindexDebounceMs" must be a finite number']);
+  });
+
+  it('accepts a valid ca block and fills the default', () => {
+    expect(validateConfigFile({ ca: { clientCertTtlHours: 12 } })).toEqual([]);
+    expect(validateConfigFile({ ca: {} })).toEqual([]);
+    expect(defaultCaConfig()).toEqual({ clientCertTtlHours: 24 });
+  });
+
+  it('rejects a non-positive clientCertTtlHours', () => {
+    expect(validateConfigFile({ ca: { clientCertTtlHours: 0 } })).toEqual([
+      '"ca.clientCertTtlHours" must be a positive finite number',
+    ]);
+    expect(validateConfigFile({ ca: { clientCertTtlHours: -1 } })).toEqual([
+      '"ca.clientCertTtlHours" must be a positive finite number',
+    ]);
+    expect(
+      validateConfigFile({ ca: { clientCertTtlHours: Infinity } })
+    ).toEqual(['"ca.clientCertTtlHours" must be a positive finite number']);
+  });
+
+  it('rejects unknown keys inside the ca block', () => {
+    expect(validateConfigFile({ ca: { ttl: 12 } })).toEqual([
+      'unknown key "ca.ttl"',
+    ]);
   });
 });
 

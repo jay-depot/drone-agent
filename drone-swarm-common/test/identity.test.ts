@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, writeFile, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -61,6 +61,36 @@ describe('Swarm node Identity', () => {
     const key = getSigningKey(identity);
     expect(key.type).toBe('public');
     expect(key.asymmetricKeyType).toBe('ed25519');
+  });
+
+  it('writes the identity file with mode 0600', async () => {
+    const { loadOrCreateIdentity } = await import('../src/identity.js');
+    await loadOrCreateIdentity('perm-test', configDir);
+    const filePath = path.join(configDir, 'beacon-identity.json');
+    expect((await stat(filePath)).mode & 0o777).toBe(0o600);
+  });
+
+  it('self-heals a world-readable identity file on load', async () => {
+    const { generateIdentity } = await import('../src/identity.js');
+    const identity = generateIdentity('heal-test');
+    const filePath = path.join(configDir, 'beacon-identity.json');
+    await writeFile(
+      filePath,
+      JSON.stringify(
+        {
+          id: 'heal-test',
+          publicKey: identity.publicKey,
+          privateKeyPem: identity.privateKeyPem,
+        },
+        null,
+        2
+      ),
+      { mode: 0o644 }
+    );
+
+    const { loadOrCreateIdentity } = await import('../src/identity.js');
+    await loadOrCreateIdentity('heal-test', configDir);
+    expect((await stat(filePath)).mode & 0o777).toBe(0o600);
   });
 
   it('should persist identity to disk as JSON (default filename)', async () => {

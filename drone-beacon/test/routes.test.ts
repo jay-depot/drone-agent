@@ -3,14 +3,8 @@ import { setupDb, teardownDb } from './setup.js';
 import { buildTestApp } from './app-helper.js';
 import type { FastifyInstance } from 'fastify';
 import { setCoordinatorClient } from '../src/routes/context.js';
-import {
-  setPendingCoordinatorFingerprint,
-  confirmCoordinatorFingerprint,
-  setBeaconVerificationCode,
-  resetCoordinatorTrust,
-} from '../src/coordinator-trust.js';
+import { resetCoordinatorTrust } from '../src/coordinator-trust.js';
 import { resetFingerprintAnnounce } from '../src/fingerprint-announce.js';
-import type { CoordinatorClient } from '../src/coordinator-client.js';
 import * as db from '../src/db/index.js';
 import { getDatabase } from '../src/db/index.js';
 import { SearchIndexer } from '../src/search-indexer.js';
@@ -41,16 +35,6 @@ vi.mock('../src/ws-server.js', () => ({
 }));
 
 let app: FastifyInstance;
-
-function makeFakeClient(
-  overrides: Partial<CoordinatorClient> = {}
-): CoordinatorClient {
-  return {
-    getBaseUrl: () => 'http://coordinator:3456',
-    getFetch: () => fetch as typeof fetch,
-    ...overrides,
-  } as unknown as CoordinatorClient;
-}
 
 beforeEach(async () => {
   connectedAgents.clear();
@@ -439,7 +423,7 @@ describe('Agent Routes', () => {
 // ── Coordinator Trust Routes ───────────────────────────────────────
 
 describe('Coordinator Trust Routes', () => {
-  it('GET /coordinator/trust reports both gate halves and the verification code', async () => {
+  it('GET /coordinator/trust reports both gate halves', async () => {
     const res = await app.inject({
       method: 'GET',
       url: '/coordinator/trust',
@@ -448,68 +432,6 @@ describe('Coordinator Trust Routes', () => {
     const body = JSON.parse(res.body);
     expect(body.fingerprintTrusted).toBe(false);
     expect(body.beaconApproved).toBe(false);
-    expect(body.pendingFingerprint).toBeNull();
-    expect(body.verificationCode).toBeNull();
-  });
-
-  it('POST /coordinator/trust requires a verificationCode', async () => {
-    const res = await app.inject({
-      method: 'POST',
-      url: '/coordinator/trust',
-      payload: {},
-    });
-    expect(res.statusCode).toBe(400);
-  });
-
-  it('POST /coordinator/trust with a matching code fires confirmFingerprint on the coordinator client', async () => {
-    const confirmFingerprint = vi.fn().mockResolvedValue(undefined);
-    setCoordinatorClient(
-      makeFakeClient({
-        confirmFingerprint,
-      } as unknown as CoordinatorClient)
-    );
-    setPendingCoordinatorFingerprint(
-      'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899'
-    );
-    setBeaconVerificationCode('acorn-badge-cabin-daisy');
-
-    const res = await app.inject({
-      method: 'POST',
-      url: '/coordinator/trust',
-      payload: { verificationCode: 'acorn-badge-cabin-daisy' },
-    });
-    expect(res.statusCode).toBe(200);
-    // The beacon announces its fingerprint confirmation to the coordinator so
-    // the approve gate unlocks (fire-and-forget).
-    expect(confirmFingerprint).toHaveBeenCalledTimes(1);
-  });
-
-  it('POST /coordinator/trust re-announces when already trusted (no pending fingerprint)', async () => {
-    const confirmFingerprint = vi.fn().mockResolvedValue(undefined);
-    setCoordinatorClient(
-      makeFakeClient({
-        confirmFingerprint,
-      } as unknown as CoordinatorClient)
-    );
-    // Confirm locally first: promoting the pending fingerprint clears it, so a
-    // repeat command has no pending value left to confirm.
-    setPendingCoordinatorFingerprint(
-      'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899'
-    );
-    confirmCoordinatorFingerprint(
-      'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899'
-    );
-    setBeaconVerificationCode('acorn-badge-cabin-daisy');
-
-    const res = await app.inject({
-      method: 'POST',
-      url: '/coordinator/trust',
-      payload: { verificationCode: 'acorn-badge-cabin-daisy' },
-    });
-    expect(res.statusCode).toBe(200);
-    // The announce must still fire so a previously failed announce recovers by
-    // re-running /trust-coordinator (the recovery path).
-    expect(confirmFingerprint).toHaveBeenCalledTimes(1);
   });
 });
 

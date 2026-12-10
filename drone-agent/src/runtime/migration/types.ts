@@ -32,6 +32,10 @@ export interface MigrateOptions {
   beaconHost?: string;
   /** Beacon port override. */
   beaconPort?: number;
+  /** Whether the beacon link uses HTTPS (selects scheme + enables pinning). */
+  beaconUseHttps?: boolean;
+  /** Pinned fetch for the beacon (used when `beaconUseHttps`). */
+  fetchImpl?: typeof fetch;
 }
 
 export interface AssetInfo {

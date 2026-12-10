@@ -1,4 +1,4 @@
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, chmod, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'path';
 import crypto from 'crypto';
@@ -63,6 +63,8 @@ export async function loadOrCreateIdentity(
           .createHash('sha256')
           .update(publicKeyDer)
           .digest('hex');
+        const mode = (await stat(identityPath)).mode;
+        if (mode & 0o077) await chmod(identityPath, 0o600);
         logger.info(`Loaded existing identity for node: ${id}`);
         return {
           id: data.id,
@@ -88,6 +90,7 @@ export async function loadOrCreateIdentity(
     privateKeyPem: identity.privateKeyPem,
   };
   await writeFile(identityPath, JSON.stringify(dataToSave, null, 2));
+  await chmod(identityPath, 0o600);
   logger.info(`Generated and saved new identity for node: ${id}`);
 
   return identity;

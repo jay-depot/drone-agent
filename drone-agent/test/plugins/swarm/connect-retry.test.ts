@@ -173,7 +173,7 @@ describe('swarm beacon connect-retry', () => {
       ].sort()
     );
     expect(capture.slashCommands.map(c => c.command).sort()).toEqual(
-      ['/swarm-memory', '/swarm-session', '/trust-coordinator'].sort()
+      ['/swarm-memory', '/swarm-session'].sort()
     );
     expect(capture.tools).toHaveLength(14);
   });

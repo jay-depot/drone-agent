@@ -12,7 +12,7 @@ import {
   getPrinciplesDir,
 } from './paths.js';
 import { extractFrontmatterField } from './frontmatter.js';
-import { postBeaconAsset } from './beacon-client.js';
+import { connectionFromOptions, postBeaconAsset } from './beacon-client.js';
 import { findLocalMacro } from './macros.js';
 import { backupAsset } from './backup.js';
 import type {
@@ -132,8 +132,7 @@ export async function promoteAsset(
             insight: insight.insight,
           },
           toScope,
-          options.beaconHost,
-          options.beaconPort
+          connectionFromOptions(options)
         );
         if (!result.ok) {
           return {
@@ -170,8 +169,7 @@ export async function promoteAsset(
             source: principle.source,
           },
           toScope,
-          options.beaconHost,
-          options.beaconPort
+          connectionFromOptions(options)
         );
         if (!result.ok) {
           return {
@@ -194,8 +192,7 @@ export async function promoteAsset(
         type,
         payload,
         toScope,
-        options.beaconHost,
-        options.beaconPort
+        connectionFromOptions(options)
       );
       if (!result.ok) {
         return {

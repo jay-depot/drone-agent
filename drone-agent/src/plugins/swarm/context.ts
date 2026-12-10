@@ -55,10 +55,10 @@ export interface SwarmContext {
   baseUrl: string;
   sessionId: string;
   registration: DronePluginRegistration;
-  /** Pinned fetch for the beacon (TLS fingerprint verified). */
+  /** Pinned fetch for the beacon (TLS certificate verified). */
   fetch: typeof fetch;
-  /** Expected beacon certificate fingerprint, when known. */
-  expectedFingerprint?: string;
+  /** Pinned beacon certificate PEM, when the link uses HTTPS. */
+  expectedCertPem?: string;
   beaconPersonas: Map<string, DronePersonaDefinition>;
   coordinatorPersonas: Map<string, DronePersonaDefinition>;
   beaconSkills: Map<string, DroneSkillDefinition>;
@@ -113,14 +113,14 @@ export function createSwarmContext(
   wsUrl: string,
   localAddress: string,
   fetchImpl: typeof fetch = fetch,
-  expectedFingerprint?: string
+  expectedCertPem?: string
 ): SwarmContext {
   return {
     baseUrl,
     sessionId,
     registration,
     fetch: fetchImpl,
-    expectedFingerprint,
+    expectedCertPem,
     beaconPersonas: new Map(),
     coordinatorPersonas: new Map(),
     beaconSkills: new Map(),

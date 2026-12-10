@@ -5,6 +5,7 @@
 import { writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import {
+  connectionFromOptions,
   fetchBeaconAsset,
   putBeaconAsset,
   deleteBeaconAsset,
@@ -26,8 +27,7 @@ export async function migrateWikiPage(
       'wiki',
       id,
       fromScope,
-      options.beaconHost,
-      options.beaconPort
+      connectionFromOptions(options)
     );
     if (!data) {
       return {
@@ -59,8 +59,7 @@ export async function migrateWikiPage(
         ...(data.pitch ? { pitch: data.pitch } : {}),
       },
       toScope,
-      options.beaconHost,
-      options.beaconPort
+      connectionFromOptions(options)
     );
 
     if (!ok) {
@@ -80,8 +79,7 @@ export async function migrateWikiPage(
         'wiki',
         id,
         fromScope,
-        options.beaconHost,
-        options.beaconPort
+        connectionFromOptions(options)
       );
       if (!deleted) {
         return {

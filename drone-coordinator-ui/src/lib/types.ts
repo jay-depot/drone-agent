@@ -3,7 +3,7 @@
 export interface PreApprovalToken {
   durableId: string;
   pubKey: string;
-  tlsFingerprint: string;
+  tlsCertPem: string;
   burnKey: string;
   sig: string;
 }
@@ -27,7 +27,6 @@ export interface Beacon {
   lastHeartbeat: number;
   trustStatus?: 'pending' | 'approved' | 'rejected' | null;
   publicKey?: string | null;
-  verificationCode?: string | null;
   fingerprintConfirmed?: boolean | null;
   spawnRoots?: string[];
   defaultSpawnRoot?: string;
@@ -36,7 +35,6 @@ export interface Beacon {
 export interface BeaconDetail extends Beacon {
   beaconId?: string;
   tlsFingerprint?: string | null;
-  verificationCode?: string | null;
   fingerprintConfirmed?: boolean | null;
 }
 

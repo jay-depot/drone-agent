@@ -6,9 +6,12 @@ import '@fastify/websocket';
 import {
   loadConfigFile,
   mergeConfig,
+  loadOrCreateCaIdentity,
   loadOrCreateIdentity,
   DEFAULT_COORDINATOR_PORT,
   DEFAULT_COORDINATOR_USE_HTTPS,
+  defaultCaConfig,
+  type CaConfig,
   type ServerConfigFile,
   type SessionEndTrigger,
 } from 'drone-swarm-common';
@@ -40,12 +43,14 @@ import {
 } from './db/index.js';
 import { initStorage } from './storage.js';
 import { registerRoutes } from './routes/index.js';
-import { setCoordinatorFingerprint } from './routes/health.js';
+import { setCoordinatorTls } from './coordinator-tls.js';
+import { setSwarmCa, setClientCertTtlHours } from './ca.js';
 import { setSigningIdentity } from './signing-identity.js';
 import { logger } from './logger.js';
 import {
   loadOrCreateTlsIdentity,
   getTlsOptions,
+  fingerprintCertPem,
   setTlsLogger,
 } from 'drone-swarm-common/tls';
 import { setKnowledgeBaseDir } from 'drone-swarm-common/wiki-storage';
@@ -98,6 +103,7 @@ interface Config {
   rateLimitWindowMs: number;
   sessionEnd?: SessionEndTrigger;
   autoApproveBeacons?: boolean;
+  ca?: CaConfig;
   command:
     | 'serve'
     | 'approve-beacon'
@@ -202,6 +208,9 @@ async function parseArgs(): Promise<Config> {
     if (merged.autoApproveBeacons !== undefined) {
       config.autoApproveBeacons = merged.autoApproveBeacons as boolean;
     }
+    if (merged.ca !== undefined) {
+      config.ca = merged.ca as CaConfig;
+    }
   }
 
   return config;
@@ -236,7 +245,7 @@ async function handleApproveBeacon(config: Config) {
     if (existing.fingerprintConfirmedAt === null) {
       console.error(
         'Error: Beacon has not confirmed the coordinator fingerprint yet. ' +
-          'Run /trust-coordinator <code> on the beacon first.'
+          'The beacon must pin the coordinator certificate first.'
       );
       closeDatabase();
       process.exit(1);
@@ -361,6 +370,7 @@ export async function buildApp(opts?: {
   https?: {
     cert: Buffer;
     key: Buffer;
+    ca?: Buffer[];
     requestCert?: boolean;
     rejectUnauthorized?: boolean;
   };
@@ -626,9 +636,21 @@ export async function main() {
       'coordinator'
     );
     tlsOptions = getTlsOptions(tlsIdentity);
-    setCoordinatorFingerprint(tlsIdentity.fingerprint);
+    setCoordinatorTls({
+      fingerprint: tlsIdentity.fingerprint,
+      certPem: tlsIdentity.certPem,
+    });
     logger.info(`TLS certificate fingerprint: ${tlsIdentity.fingerprint}`);
   }
+
+  const swarmCa = await loadOrCreateCaIdentity(config.configDir);
+  setSwarmCa(swarmCa);
+  setClientCertTtlHours(
+    config.ca?.clientCertTtlHours ?? defaultCaConfig().clientCertTtlHours ?? 24
+  );
+  logger.info(
+    `Swarm CA ready (cert fingerprint: ${fingerprintCertPem(swarmCa.certs[0] ?? '')})`
+  );
 
   const signingIdentity = await loadOrCreateIdentity(
     'coordinator',
@@ -643,7 +665,18 @@ export async function main() {
 
   // Primary server (with TLS if configured)
   const app = await buildApp({
-    ...(tlsOptions ? { https: tlsOptions } : {}),
+    ...(tlsOptions
+      ? {
+          https: {
+            ...tlsOptions,
+            // Trust the swarm CA for client-cert verification. Permissive:
+            // rejectUnauthorized stays false, so unverified clients still
+            // connect; `socket.authorized` becomes the chain proof the
+            // registration route checks for CA-issued certs (ADR 317).
+            ca: swarmCa.certs.map(cert => Buffer.from(cert)),
+          },
+        }
+      : {}),
     enableMtls: true,
     rateLimitMax: config.rateLimitMax,
     rateLimitWindowMs: config.rateLimitWindowMs,
