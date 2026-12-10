@@ -4,37 +4,54 @@ import { createSwarmContext } from '../../src/plugins/swarm/context.js';
 import { connectWebSocket } from '../../src/plugins/swarm/websocket.js';
 import { silentLogger } from '../helpers.js';
 
-/** Minimal fake WebSocket capturing handlers so tests can drive the loop. */
-class FakeWebSocket {
-  static instances: FakeWebSocket[] = [];
-  static OPEN = 1;
-  readyState = FakeWebSocket.OPEN;
-  sent: string[] = [];
-  onopen: (() => void) | null = null;
-  onmessage: ((event: { data: string }) => void) | null = null;
-  onclose: ((event: { code: number; reason: string }) => void) | null = null;
-  onerror: ((event: unknown) => void) | null = null;
+/**
+ * Minimal fake of the `ws` library surface the swarm plugin uses. Hoisted so
+ * the `vi.mock('ws')` factory (which runs when websocket.js first imports
+ * 'ws') can close over it.
+ */
+const { FakeWebSocket } = vi.hoisted(() => {
+  class FakeWebSocket {
+    static instances: FakeWebSocket[] = [];
+    static OPEN = 1;
+    static CLOSED = 3;
+    readyState = FakeWebSocket.OPEN;
+    sent: string[] = [];
+    onopen: (() => void) | null = null;
+    onmessage: ((event: { data: string }) => void) | null = null;
+    onclose: ((event: { code: number; reason: string }) => void) | null = null;
+    onerror: ((event: unknown) => void) | null = null;
 
-  constructor(public url: string) {
-    FakeWebSocket.instances.push(this);
-  }
+    constructor(
+      public url: string,
+      _options?: unknown
+    ) {
+      FakeWebSocket.instances.push(this);
+    }
 
-  send(data: string): void {
-    this.sent.push(data);
-  }
+    on(_event: 'upgrade', _listener: (res: unknown) => void): this {
+      return this;
+    }
 
-  close(): void {
-    this.readyState = 3;
-  }
+    send(data: string): void {
+      this.sent.push(data);
+    }
 
-  emitMessage(payload: unknown): void {
-    this.onmessage?.({ data: JSON.stringify(payload) });
-  }
+    close(): void {
+      this.readyState = FakeWebSocket.CLOSED;
+    }
 
-  emitOpen(): void {
-    this.onopen?.();
+    emitMessage(payload: unknown): void {
+      this.onmessage?.({ data: JSON.stringify(payload) });
+    }
+
+    emitOpen(): void {
+      this.onopen?.();
+    }
   }
-}
+  return { FakeWebSocket };
+});
+
+vi.mock('ws', () => ({ default: FakeWebSocket }));
 
 function makeRegistration(): DronePluginRegistration {
   return {
@@ -46,7 +63,6 @@ function makeRegistration(): DronePluginRegistration {
 describe('connectWebSocket swarm-info caching', () => {
   beforeEach(() => {
     FakeWebSocket.instances = [];
-    vi.stubGlobal('WebSocket', FakeWebSocket);
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {

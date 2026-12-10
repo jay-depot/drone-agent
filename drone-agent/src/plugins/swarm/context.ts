@@ -10,6 +10,7 @@ import type { SwarmFragmentStore } from './fragment-store.js';
 import { createSwarmFragmentStore } from './fragment-store.js';
 import type { SwarmInfoStore } from './swarm-info.js';
 import { createSwarmInfoStore } from './swarm-info.js';
+import type WebSocket from 'ws';
 import type {
   DronePersonaDefinition,
   DronePluginRegistration,

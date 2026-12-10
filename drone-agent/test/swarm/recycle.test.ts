@@ -8,28 +8,40 @@ import {
 import { buildWsUrl } from '../../src/plugins/swarm/websocket.js';
 import { silentLogger } from '../helpers.js';
 
-class FakeWebSocket {
-  static instances: FakeWebSocket[] = [];
-  static OPEN = 1;
-  readyState = FakeWebSocket.OPEN;
-  sent: string[] = [];
-  closed = false;
-  onopen: (() => void) | null = null;
-  onmessage: ((event: { data: string }) => void) | null = null;
-  onclose: ((event: { code: number; reason: string }) => void) | null = null;
-  onerror: ((event: unknown) => void) | null = null;
+const { FakeWebSocket } = vi.hoisted(() => {
+  class FakeWebSocket {
+    static instances: FakeWebSocket[] = [];
+    static OPEN = 1;
+    static CLOSED = 3;
+    readyState = FakeWebSocket.OPEN;
+    sent: string[] = [];
+    closed = false;
+    onopen: (() => void) | null = null;
+    onmessage: ((event: { data: string }) => void) | null = null;
+    onclose: ((event: { code: number; reason: string }) => void) | null = null;
+    onerror: ((event: unknown) => void) | null = null;
 
-  constructor(public url: string) {
-    FakeWebSocket.instances.push(this);
+    constructor(
+      public url: string,
+      _options?: unknown
+    ) {
+      FakeWebSocket.instances.push(this);
+    }
+    on(_event: 'upgrade', _listener: (res: unknown) => void): this {
+      return this;
+    }
+    send(data: string): void {
+      this.sent.push(data);
+    }
+    close(): void {
+      this.closed = true;
+      this.readyState = FakeWebSocket.CLOSED;
+    }
   }
-  send(data: string): void {
-    this.sent.push(data);
-  }
-  close(): void {
-    this.closed = true;
-    this.readyState = 3;
-  }
-}
+  return { FakeWebSocket };
+});
+
+vi.mock('ws', () => ({ default: FakeWebSocket }));
 
 function makeRegistration(): DronePluginRegistration {
   return {
@@ -83,7 +95,6 @@ describe('recycleSwarmSession', () => {
 
   beforeEach(() => {
     FakeWebSocket.instances = [];
-    vi.stubGlobal('WebSocket', FakeWebSocket);
     fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
     vi.stubGlobal('fetch', fetchMock);
   });
