@@ -2,12 +2,12 @@ import { describe, expect, it, beforeEach } from 'vitest';
 import { mkdtemp } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { loadOrCreateCaIdentity } from 'drone-swarm-common';
+import { loadOrCreateCaIdentity, type CaIdentity } from 'drone-swarm-common';
 import { getSwarmCa, setSwarmCa } from '../src/ca.js';
 
 describe('swarm CA holder', () => {
   beforeEach(() => {
-    setSwarmCa(undefined as unknown as ReturnType<typeof loadOrCreateCaIdentity>);
+    setSwarmCa(undefined as unknown as CaIdentity);
   });
 
   it('round-trips the CA identity', async () => {

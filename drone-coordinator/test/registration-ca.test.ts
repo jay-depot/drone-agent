@@ -53,7 +53,9 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await teardownDb();
-  await Promise.all(dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })));
+  await Promise.all(
+    dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))
+  );
 });
 
 describe('CA-issued registration (real TLS)', () => {
@@ -210,7 +212,12 @@ describe('CA-issued registration (real TLS)', () => {
       const res = await fetchFn('/api/beacons/trust/issue', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ nodeId: 'certless-node', timestamp, csrPem, sig }),
+        body: JSON.stringify({
+          nodeId: 'certless-node',
+          timestamp,
+          csrPem,
+          sig,
+        }),
       });
       expect(res.status).toBe(201);
       const body = (await res.json()) as { certPem: string; notAfter: number };

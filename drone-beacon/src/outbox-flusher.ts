@@ -15,7 +15,7 @@ export interface OutboxFlusherOptions {
   /** Returns the coordinator base URL, or undefined when not configured. */
   getBaseUrl: () => string | undefined;
   /** Beacon client certificate (PEM pair), presented as the mTLS client
-  * certificate. A mutable holder reference is read per request. */
+   * certificate. A mutable holder reference is read per request. */
   tlsIdentity?: { certPem: string; keyPem: string };
   /** Expected coordinator TLS certificate PEM to pin as the `ca` value. */
   expectedCoordinatorCertPem?: string;

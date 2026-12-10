@@ -227,9 +227,9 @@ describe('POST /api/beacons/trust/issue', () => {
 
     const leaf = new crypto.X509Certificate(body.certPem);
     const ca = await loadOrCreateCaIdentity(configDir);
-    expect(leaf.verify(new crypto.X509Certificate(ca.certs[0]!).publicKey)).toBe(
-      true
-    );
+    expect(
+      leaf.verify(new crypto.X509Certificate(ca.certs[0]!).publicKey)
+    ).toBe(true);
     expect(leaf.ca).toBe(false);
     expect(leaf.subject).toContain('happy-node');
     expect(body.notAfter).toBe(leaf.validToDate.getTime());

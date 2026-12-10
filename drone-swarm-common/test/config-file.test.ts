@@ -314,9 +314,9 @@ describe('validateConfigFile', () => {
     expect(validateConfigFile({ ca: { clientCertTtlHours: -1 } })).toEqual([
       '"ca.clientCertTtlHours" must be a positive finite number',
     ]);
-    expect(validateConfigFile({ ca: { clientCertTtlHours: Infinity } })).toEqual(
-      ['"ca.clientCertTtlHours" must be a positive finite number']
-    );
+    expect(
+      validateConfigFile({ ca: { clientCertTtlHours: Infinity } })
+    ).toEqual(['"ca.clientCertTtlHours" must be a positive finite number']);
   });
 
   it('rejects unknown keys inside the ca block', () => {

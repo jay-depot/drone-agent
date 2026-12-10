@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -212,7 +212,10 @@ describe('redeemPreApprovalToken', () => {
     });
     const redeemBody = captured.bodies[1] as Record<string, string>;
     expect(redeemBody.csrPem).toContain('CERTIFICATE REQUEST');
-    const raw = await readFile(path.join(dataDir, 'node-client-cert.pem'), 'utf-8');
+    const raw = await readFile(
+      path.join(dataDir, 'node-client-cert.pem'),
+      'utf-8'
+    );
     expect(raw).toContain('BEGIN CERTIFICATE');
     expect(raw).toContain('BEGIN PRIVATE KEY');
   });

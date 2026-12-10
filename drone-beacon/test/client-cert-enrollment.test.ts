@@ -142,10 +142,7 @@ describe('client-cert enrollment', () => {
       configDir,
       nodeId: 'enroll-node',
       identity,
-      issue: makeIssue(
-        Date.now(),
-        Date.now() + 2 * 3_600_000
-      ),
+      issue: makeIssue(Date.now(), Date.now() + 2 * 3_600_000),
       holder,
     });
     await enrollment.runOnce();

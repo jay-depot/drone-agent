@@ -528,7 +528,10 @@ describe('createExtensionNode', () => {
       dataDir,
       coordinatorUrl: 'https://127.0.0.1:3456',
     });
-    const [, options] = FakeWebSocket.args[0] as [string, Record<string, unknown>];
+    const [, options] = FakeWebSocket.args[0] as [
+      string,
+      Record<string, unknown>,
+    ];
     expect(options.cert).toBe(certPem);
     await node.stop();
   });
@@ -543,7 +546,10 @@ describe('createExtensionNode', () => {
       dataDir,
       coordinatorUrl: 'https://127.0.0.1:3456',
     });
-    const [, options] = FakeWebSocket.args[0] as [string, Record<string, unknown>];
+    const [, options] = FakeWebSocket.args[0] as [
+      string,
+      Record<string, unknown>,
+    ];
     expect(options.cert).not.toBe(expiredPem);
     expect(options.cert).toContain('BEGIN CERTIFICATE');
     expect(options.key).toBeTruthy();

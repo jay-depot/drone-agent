@@ -434,8 +434,7 @@ export async function main() {
   let coordinatorClient: CoordinatorClient | undefined;
   let clientCertHolder: { certPem: string; keyPem: string } | undefined;
   let clientCertEnrollment:
-    | ReturnType<typeof createClientCertEnrollment>
-    | undefined;
+    ReturnType<typeof createClientCertEnrollment> | undefined;
   if (config.coordinatorHost && config.coordinatorPort) {
     const coordinatorBase = `${config.coordinatorUseHttps ? 'https' : 'http'}://${config.coordinatorHost}:${config.coordinatorPort}`;
 

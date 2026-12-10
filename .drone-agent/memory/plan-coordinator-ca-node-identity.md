@@ -59,10 +59,21 @@ No migration. Beta: operators re-provision (consistent with ADR 316 D9).
 **Step 1 — CA module.** Agent: coder. New `drone-swarm-common/src/ca.ts`:
 
 ```ts
-export interface CaIdentity { keyPem: string; certs: string[]; certPath: string; keyPath: string; }
-export async function loadOrCreateCaIdentity(configDir: string): Promise<CaIdentity>
-export async function signCsr(ca: CaIdentity, csrPem: string, ttlHours: number): Promise<{ certPem: string; notAfter: number }>
-export async function csrPublicKeyBase64(csrPem: string): Promise<string>
+export interface CaIdentity {
+  keyPem: string;
+  certs: string[];
+  certPath: string;
+  keyPath: string;
+}
+export async function loadOrCreateCaIdentity(
+  configDir: string
+): Promise<CaIdentity>;
+export async function signCsr(
+  ca: CaIdentity,
+  csrPem: string,
+  ttlHours: number
+): Promise<{ certPem: string; notAfter: number }>;
+export async function csrPublicKeyBase64(csrPem: string): Promise<string>;
 ```
 
 Generation via openssl CLI through `execFileAsync` with an argv array (the `tls.ts` precedent; never a shell string):
@@ -89,6 +100,7 @@ Test: `drone-swarm-common/test/ca.test.ts` — generate; sign; the issued cert c
 Test: mode is 0600 after create, and a 0644 fixture self-heals on load. Bite: revert -> both fail.
 
 **Step 3 — Coordinator CA load + config key.** Agent: coder.
+
 - New `drone-coordinator/src/ca.ts`: `setSwarmCa`/`getSwarmCa` holder (mirror `coordinator-tls.ts`).
 - `index.ts` `main()`: after the TLS load (~:624), beside the signing-identity load (:636): `setSwarmCa(await loadOrCreateCaIdentity(config.configDir))`. Log the CA cert fingerprint.
 - `drone-swarm-common/src/config-file.ts`: add `'ca'` to ALLOWED_KEYS; `CaConfig { clientCertTtlHours?: number }`, default 24; `validateCa` rejects non-positive-finite and unknown keys inside the block (the `embedding`/`ranking` block precedent).
@@ -98,10 +110,12 @@ Tests: holder round-trip; config-file cases (valid, invalid, unknown inner key, 
 **Step 4 — Public-key resolver.** Agent: coder. `drone-coordinator/src/mtls.ts`:
 
 ```ts
-export function getClientCertPublicKeyBase64(req: FastifyRequest): string | undefined
+export function getClientCertPublicKeyBase64(
+  req: FastifyRequest
+): string | undefined;
 // req.socket.getPeerCertificate() -> cert.pubkey (SPKI DER Buffer); fallback
 // new crypto.X509Certificate(cert.raw).publicKey.export({type:'spki',format:'der'})
-export function resolveCertNodeId(req: FastifyRequest): string | undefined
+export function resolveCertNodeId(req: FastifyRequest): string | undefined;
 // pubKey -> db.getBeaconTrustByPublicKey(pubKey)?.beaconId
 // else getClientCertFingerprint(req) -> resolveBeaconIdByFingerprint
 ```
@@ -140,12 +154,20 @@ Tests: redeem with CSR -> approved + cert in the response; redeem without CSR ->
 **Step 8 — Client-cert cache module.** Agent: coder. New `drone-swarm-common/src/client-cert.ts`:
 
 ```ts
-export interface ClientCert { certPem: string; keyPem: string; }
+export interface ClientCert {
+  certPem: string;
+  keyPem: string;
+}
 export async function loadOrIssueClientCert(opts: {
-  configDir: string; nodeId: string; identity: SwarmNodeIdentity;
+  configDir: string;
+  nodeId: string;
+  identity: SwarmNodeIdentity;
   issue: (csrPem: string) => Promise<{ certPem: string; notAfter: number }>;
-}): Promise<ClientCert | undefined>
-export async function generateCsr(nodeId: string, privateKeyPem: string): Promise<string>
+}): Promise<ClientCert | undefined>;
+export async function generateCsr(
+  nodeId: string,
+  privateKeyPem: string
+): Promise<string>;
 ```
 
 Cache file `<configDir>/node-client-cert.pem`. Fresh rule: remaining = validTo - now; reissue when `remaining < span / 2` (span = validTo - validFrom). `generateCsr`: write the identity key to a temp file (0600), `openssl req -new -key <tmpKey> -subj /CN=<nodeId> -out csr.pem`, delete the temp. Any failure -> log + return `undefined` (fail-soft). Cert cache writes are tmp+rename.
@@ -155,6 +177,7 @@ Test: with a fake `issue` fn — cached-fresh returns the cache; stale reissues;
 **Step 9 — Widen client-cert parameter types.** Agent: coder. `drone-swarm-common/src/coordinator-fetch.ts`: `PinnedFetchOptions.tlsIdentity` becomes `{ certPem: string; keyPem: string }` (structural; both `TlsIdentity` and `ClientCert` fit; the function reads only those two fields per request). `drone-beacon/src/coordinator-ws.ts`: `startCoordinatorWsClient` identity param -> the same structural type. Existing `TlsIdentity` fixtures keep compiling. No behavior change; tests pass unchanged.
 
 **Step 10 — Beacon enrollment, presentation, renewal.** Agent: coder. `drone-beacon/src/index.ts`:
+
 - Only when `config.coordinatorUseHttps`: create a mutable holder `{ certPem?: string; keyPem: string }` (`keyPem` = `identity.privateKeyPem`).
 - After `registerBeacon` (:616 path): call `loadOrIssueClientCert` with `issue = csr => coordinatorClient.issueClientCert(csr, identity)` — a new client method that POSTs the issue endpoint over the pinned cfetch, signing `${beaconId}:${Date.now()}:${csr}` with `signBeaconPayload(identity.privateKeyPem, payload)`. A 403/404 answer means pending/unapproved: warn, retry on the timer.
 - Presentation: pass the holder where the RSA identity was the client cert — `createCoordinatorClient` opts (new optional `clientCert`), the outbox flusher, and `startCoordinatorWsClient(coordinatorBase, clientCertPresent ? holder : tlsIdentity, coordinatorCertPem)`. No cert yet -> keep the RSA identity (transition path, D11).
@@ -169,6 +192,7 @@ Tests: redeem writes the cache; the extension presents it. Bite: revert the cach
 **Step 12 — Docs.** Agent: coder. New `docs/adr/317-swarm-ca-node-identity.md` (D1–D15, the measured facts, the rotation drill). Update `docs/agents/swarm-plugin.md` (trust section: issuance, renewal, resolution order) and `docs/agents/swarm-extensions.md` (cert capture, presentation, the long-lived-extension caveat). `docs/adr/index.md` gains the 317 row (count 316 -> 317). ADR 258 gets an "UPDATED by 317" note (redeem body/response). ADR 316 gets a pointer note (node identity is now CA-based).
 
 **Step 13 — Reviewer sweep.** Agent: reviewer.
+
 - grep: no new `rejectUnauthorized: false` outside `drone-coordinator/src/index.ts:377`; no shell-string openssl (argv arrays only); chmod 0600 on every new private-key write (`ca.ts`, `client-cert.ts`, `identity.ts`).
 - The issue route is in the exemption list. The `resolveRequestNodeId` claim path is untouched. The redeem response is backward compatible.
 - No ADR 316 regression: agent->beacon pin, the token `tlsCertPem` field, the `coordinator-trust.json` shape unchanged.

@@ -33,7 +33,7 @@ const CERT_PEM_PATTERN =
 function splitCertBundle(pem: string): string[] {
   const matches = pem.match(CERT_PEM_PATTERN);
   if (!matches) return [];
-  return matches.map((block) => `${block.trim()}\n`);
+  return matches.map(block => `${block.trim()}\n`);
 }
 
 /**

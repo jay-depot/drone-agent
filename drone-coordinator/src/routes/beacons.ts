@@ -1,10 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { publishMutationEvent } from '../ws-pubsub.js';
 import { EXTENSION_PROTOCOL_VERSION } from 'drone-core';
-import {
-  evaluateClientCertProof,
-  getClientCertFingerprint,
-} from '../mtls.js';
+import { evaluateClientCertProof, getClientCertFingerprint } from '../mtls.js';
 import { buildBeaconView } from '../beacon-view.js';
 import { isLoopbackIp } from '../ip.js';
 import type {

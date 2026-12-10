@@ -37,9 +37,7 @@ export async function generateCsr(
   privateKeyPem: string
 ): Promise<string> {
   if (/[\r\n\0]/.test(nodeId)) {
-    throw new Error(
-      'Invalid nodeId: must not contain newlines or null bytes'
-    );
+    throw new Error('Invalid nodeId: must not contain newlines or null bytes');
   }
   const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'drone-csr-'));
   const keyPath = path.join(tmpDir, 'key.pem');

@@ -214,9 +214,6 @@ describe('beacon reverse-channel client', () => {
 
   it('logs a present client certificate when an identity is supplied', () => {
     startCoordinatorWsClient('https://coord.test:3456', {
-      certPath: '/tmp/cert.pem',
-      keyPath: '/tmp/key.pem',
-      fingerprint: 'fp',
       certPem: 'cert',
       keyPem: 'key',
     });

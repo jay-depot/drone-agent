@@ -115,7 +115,9 @@ describe('certificate public-key resolution', () => {
 
   it('extracts the leaf public key as base64', () => {
     expect(
-      getClientCertPublicKeyBase64(makeReq('/api/x', 'GET', undefined, {}, PK_A))
+      getClientCertPublicKeyBase64(
+        makeReq('/api/x', 'GET', undefined, {}, PK_A)
+      )
     ).toBe(PK_A);
     expect(getClientCertPublicKeyBase64(makeReq('/api/x'))).toBeUndefined();
   });
@@ -129,9 +131,9 @@ describe('certificate public-key resolution', () => {
 
   it('falls back to the fingerprint when the pubkey is unregistered', () => {
     registerWithKey('beacon-b', PK_B, FP_B);
-    expect(
-      resolveCertNodeId(makeReq('/api/x', 'GET', FP_B, {}, PK_A))
-    ).toBe('beacon-b');
+    expect(resolveCertNodeId(makeReq('/api/x', 'GET', FP_B, {}, PK_A))).toBe(
+      'beacon-b'
+    );
   });
 
   it('returns undefined when neither pubkey nor fingerprint matches', () => {
@@ -144,9 +146,9 @@ describe('certificate public-key resolution', () => {
   it('prefers the pubkey match over the fingerprint match', () => {
     registerWithKey('beacon-a', PK_A);
     registerWithKey('beacon-b', PK_B, FP_B);
-    expect(
-      resolveCertNodeId(makeReq('/api/x', 'GET', FP_B, {}, PK_A))
-    ).toBe('beacon-a');
+    expect(resolveCertNodeId(makeReq('/api/x', 'GET', FP_B, {}, PK_A))).toBe(
+      'beacon-a'
+    );
   });
 
   it('resolves a pubkey-only cert in resolveRequestNodeId and fails closed against claims', () => {
@@ -425,10 +427,7 @@ describe('createMtlsMiddleware', () => {
     approveBeaconById('b-ca');
     const middleware = createMtlsMiddleware({ httpsEnabled: true });
     const reply = makeReply();
-    await middleware(
-      makeReq('/api/personas', 'GET', undefined, {}, PK),
-      reply
-    );
+    await middleware(makeReq('/api/personas', 'GET', undefined, {}, PK), reply);
     expect(reply._code()).toBe(0);
   });
 
@@ -436,10 +435,7 @@ describe('createMtlsMiddleware', () => {
     const PK = Buffer.from('spki-der-stranger').toString('base64');
     const middleware = createMtlsMiddleware({ httpsEnabled: true });
     const reply = makeReply();
-    await middleware(
-      makeReq('/api/personas', 'GET', undefined, {}, PK),
-      reply
-    );
+    await middleware(makeReq('/api/personas', 'GET', undefined, {}, PK), reply);
     expect(reply._code()).toBe(401);
   });
 
@@ -454,10 +450,7 @@ describe('createMtlsMiddleware', () => {
     });
     const middleware = createMtlsMiddleware({ httpsEnabled: true });
     const reply = makeReply();
-    await middleware(
-      makeReq('/api/personas', 'GET', undefined, {}, PK),
-      reply
-    );
+    await middleware(makeReq('/api/personas', 'GET', undefined, {}, PK), reply);
     expect(reply._code()).toBe(403);
   });
 });

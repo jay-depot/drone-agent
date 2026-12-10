@@ -102,11 +102,10 @@ describe('loadOrIssueClientCert', () => {
   /** Fake issuer: ignores the CSR and hands back a real forged leaf. */
   function fakeIssue(notBefore?: number, notAfter?: number) {
     return vi.fn(async () => {
-      const certPem = await forgeLeafPem(
-        identity.privateKeyPem,
-        'cache-node',
-        { notBefore, notAfter }
-      );
+      const certPem = await forgeLeafPem(identity.privateKeyPem, 'cache-node', {
+        notBefore,
+        notAfter,
+      });
       const notAfterMs = new crypto.X509Certificate(
         certPem
       ).validToDate.getTime();
@@ -127,9 +126,9 @@ describe('loadOrIssueClientCert', () => {
     expect(cert?.keyPem).toBe(identity.privateKeyPem);
     const raw = await readFile(path.join(configDir, CACHE_FILENAME), 'utf-8');
     expect(raw).toContain('BEGIN CERTIFICATE');
-    expect((await stat(path.join(configDir, CACHE_FILENAME))).mode & 0o777).toBe(
-      0o600
-    );
+    expect(
+      (await stat(path.join(configDir, CACHE_FILENAME))).mode & 0o777
+    ).toBe(0o600);
   });
 
   it('returns a fresh cache without reissuing', async () => {
@@ -168,7 +167,8 @@ describe('loadOrIssueClientCert', () => {
     const cachedCert = new crypto.X509Certificate(raw);
     // The new cache must be fresher than the stale fixture: its remaining
     // lifetime exceeds half of its own span.
-    const span = cachedCert.validToDate.getTime() - cachedCert.validFromDate.getTime();
+    const span =
+      cachedCert.validToDate.getTime() - cachedCert.validFromDate.getTime();
     expect(cachedCert.validToDate.getTime() - Date.now()).toBeGreaterThan(
       span / 2
     );
