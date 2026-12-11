@@ -27,12 +27,12 @@ Add the knowledge base items that a new user needs and does not have. The curren
 
 A read-only review of the content on 2026-12-11 found these gaps. They are omissions, not deliberate scope choices. The content names each subject in one line and never explains it.
 
-| Subject | What exists now | What is missing |
-|---|---|---|
-| Skills and personas | Named in `knowledge/swarm.md:8-16` and `knowledge/memory.md`. `knowledge/plugins.md` mentions `/persona` once. | What a skill and a persona are. Scopes and precedence. How to make one. How to share one between agents. The difference between a skill and a project-memory entry. |
-| Trust and networking | `knowledge/swarm.md` explains trust. `knowledge/troubleshooting.md` gives a diagnosis method. | One page that puts ports, schemes, certificates and approval together. Which port serves what. Which link uses mTLS and which uses plain HTTP. How a multi-host setup gets its certificates. |
-| Embeddings and search | `knowledge/native-dependencies.md:33-49` gives the overview. `knowledge/memory.md:52-56` explains what is indexed. | A playbook that sets a backend up and proves that it works. The `embedding` config block. The model registry. The index fingerprint. When to use `ollama` and when to use `onnx`. |
-| Security and operating limits | Nothing. | Which processes hold a secret and where it lives. What an agent tool can do to the host. When to say yes to a tool call. The boundary of the swarm: what one host can reach. |
+| Subject                       | What exists now                                                                                                    | What is missing                                                                                                                                                                              |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Skills and personas           | Named in `knowledge/swarm.md:8-16` and `knowledge/memory.md`. `knowledge/plugins.md` mentions `/persona` once.     | What a skill and a persona are. Scopes and precedence. How to make one. How to share one between agents. The difference between a skill and a project-memory entry.                          |
+| Trust and networking          | `knowledge/swarm.md` explains trust. `knowledge/troubleshooting.md` gives a diagnosis method.                      | One page that puts ports, schemes, certificates and approval together. Which port serves what. Which link uses mTLS and which uses plain HTTP. How a multi-host setup gets its certificates. |
+| Embeddings and search         | `knowledge/native-dependencies.md:33-49` gives the overview. `knowledge/memory.md:52-56` explains what is indexed. | A playbook that sets a backend up and proves that it works. The `embedding` config block. The model registry. The index fingerprint. When to use `ollama` and when to use `onnx`.            |
+| Security and operating limits | Nothing.                                                                                                           | Which processes hold a secret and where it lives. What an agent tool can do to the host. When to say yes to a tool call. The boundary of the swarm: what one host can reach.                 |
 
 ## Candidate items
 

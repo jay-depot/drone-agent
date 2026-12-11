@@ -9,14 +9,35 @@ tags:
   - swarm
   - playbooks
 created: 2026-12-11T19:41:39.273Z
-updated: 2026-12-11T19:47:23.587Z
+updated: 2026-12-11T20:14:21.660Z
 ---
 
 # Plan: Bootstrap Content Truth Fixes
 
 ## Status
 
-READY FOR EXECUTION. Approved by the operator on 2026-12-11.
+COMPLETE (2026-12-11). All 20 steps executed; all 14 validation criteria verified. Commits on `rc/beta-1`: `5e260569` (content), `009acf48` (docs), `ccb24633` (gates).
+
+### Outcome
+
+Every step landed. The review at step 19 found four defects in the executor's
+own work, all fixed before commit:
+
+1. `architecture.md` said the gateway needs a token only for a *remote*
+   coordinator. Wrong: it needs one on every host, because it has no loopback
+   certificate auto-read and an HTTPS call with no pin is refused.
+2. `troubleshooting.md` said "only" the web UI uses port 8080. Wrong: `mcp-swarm`
+   and `drone-swarm-project` default to it too.
+3. `beacon.md` still had `--plugin swarm` without `--plugin persona` in its
+   Verify section, which throws at startup.
+4. **The persona gate did not bite.** It checked per page, so `beacon.md` passed
+   because `persona` appeared in step 6 while a broken line elsewhere was
+   excused. Rewritten to check per command block, via a new `commandBlocks()`
+   helper. Verified by injecting the break: it now reports both bad lines.
+
+Lesson recorded: a gate must be proven by injecting the failure it claims to
+catch. Writing the gate is not the same as it biting. The first version of the
+per-page check would have gone green forever.
 
 ## Summary
 
@@ -32,16 +53,17 @@ The plugin is opt-in. A user starts it with `--plugin bootstrap` and asks the ag
 
 ## Decisions taken
 
-| # | Decision | Answer |
-|---|---|---|
-| 1 | Swarm trust and connection drift | **Fix the documentation only.** Describe pre-approval tokens for a remote coordinator. Describe automatic certificate pinning for a loopback coordinator. Do **not** add or restore a beacon flag. Do **not** change `drone-beacon` code. |
-| 2 | Plugin and provider activation claims | **Document the real path.** `config__set` with key `enabledPlugins.<id>` writes the entry. The entry applies at the next start. `--plugin <id>` applies to the current session. Remove the `enablePlugin` claim. |
-| 3 | Playbook prerequisites | **Add the prerequisites, and add the test gate.** Each playbook must name the opt-in plugins that it needs. `playbook-tools.test.ts` must fail when a playbook uses a tool from an opt-in plugin and does not name that plugin. |
-| 4 | Gateway and troubleshooting drift | **Correct all copies.** Correct the gateway playbook, `drone-gateway/README.md`, `knowledge/architecture.md`, and `knowledge/troubleshooting.md`. Add the remote-coordinator pre-approval step to the gateway playbook. |
+| #   | Decision                              | Answer                                                                                                                                                                                                                                    |
+| --- | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | Swarm trust and connection drift      | **Fix the documentation only.** Describe pre-approval tokens for a remote coordinator. Describe automatic certificate pinning for a loopback coordinator. Do **not** add or restore a beacon flag. Do **not** change `drone-beacon` code. |
+| 2   | Plugin and provider activation claims | **Document the real path.** `config__set` with key `enabledPlugins.<id>` writes the entry. The entry applies at the next start. `--plugin <id>` applies to the current session. Remove the `enablePlugin` claim.                          |
+| 3   | Playbook prerequisites                | **Add the prerequisites, and add the test gate.** Each playbook must name the opt-in plugins that it needs. `playbook-tools.test.ts` must fail when a playbook uses a tool from an opt-in plugin and does not name that plugin.           |
+| 4   | Gateway and troubleshooting drift     | **Correct all copies.** Correct the gateway playbook, `drone-gateway/README.md`, `knowledge/architecture.md`, and `knowledge/troubleshooting.md`. Add the remote-coordinator pre-approval step to the gateway playbook.                   |
 
 ## Scope boundary
 
 In scope:
+
 - `drone-agent/src/plugins/bootstrap/content/knowledge/*.md`
 - `drone-agent/src/plugins/bootstrap/content/playbooks/*.md`
 - `drone-agent/test/plugins/bootstrap/playbook-tools.test.ts`
@@ -53,6 +75,7 @@ In scope:
 - `docs/adr/294-bootstrap-kb-and-playbooks.md` (one sentence only)
 
 Not in scope:
+
 - Any runtime code in `drone-agent`, `drone-beacon`, `drone-coordinator`, `drone-gateway`, or `drone-swarm-common`.
 - A plugin-enable tool. See the seed `plan-seed-plugin-enable-tool`.
 - New knowledge base items or new playbooks. See the seed `plan-seed-bootstrap-kb-expansions`.
@@ -547,7 +570,9 @@ describe('playbook tool availability', () => {
         const pluginId = match[1];
         if (isAlwaysAvailable(pluginId)) continue;
         if (named.has(pluginId)) continue;
-        unavailabile.push(`${playbook.id}: ${match[0]} needs --plugin ${pluginId}`);
+        unavailabile.push(
+          `${playbook.id}: ${match[0]} needs --plugin ${pluginId}`
+        );
       }
     }
     expect(unavailabile).toEqual([]);
@@ -563,7 +588,13 @@ describe('playbook tool availability', () => {
       config: true,
     };
     const engine = createTestEngine({
-      plugins: [bootstrapPlugin, filePlugin, execPlugin, cronPlugin, configPlugin],
+      plugins: [
+        bootstrapPlugin,
+        filePlugin,
+        execPlugin,
+        cronPlugin,
+        configPlugin,
+      ],
       config,
       logger: silentLogger(),
     });
@@ -610,7 +641,8 @@ const RETIRED = [
   },
   {
     pattern: /--swarm\.[a-z]+/,
-    reason: 'the swarm plugin reads no namespaced flags; use --beacon-host/--beacon-port',
+    reason:
+      'the swarm plugin reads no namespaced flags; use --beacon-host/--beacon-port',
   },
   {
     pattern: /trust-coordinator/,
@@ -659,6 +691,7 @@ Write the helper `namedPluginsInclude(body, id)` in this file. It must scan for 
 ### Step 19 — Review (owner: reviewer)
 
 Give the diff to a `review` agent. Ask for these checks:
+
 - Does any changed sentence claim a behaviour that no code provides?
 - Does every changed command match a flag that the target program parses?
 - Is any content item now inconsistent with another item?
@@ -683,18 +716,19 @@ A gate that passes on a broken input proves nothing. Do these two checks.
 
 ## Dependencies and order
 
-| Step | Depends on | Note |
-|---|---|---|
-| 1-11 | nothing | Content edits. Any order. |
-| 12 | 1-11 | Same theme as steps 6-9. |
-| 13 | 10 | Same subject as the gateway playbook. |
-| 14-16 | nothing | Contributor docs. |
-| 17 | 11 | The gate needs the prerequisites to exist first, or it fails. |
-| 18 | 1-11 | Same reason. |
-| 19 | 1-18 | |
-| 20 | 19 | |
+| Step  | Depends on | Note                                                          |
+| ----- | ---------- | ------------------------------------------------------------- |
+| 1-11  | nothing    | Content edits. Any order.                                     |
+| 12    | 1-11       | Same theme as steps 6-9.                                      |
+| 13    | 10         | Same subject as the gateway playbook.                         |
+| 14-16 | nothing    | Contributor docs.                                             |
+| 17    | 11         | The gate needs the prerequisites to exist first, or it fails. |
+| 18    | 1-11       | Same reason.                                                  |
+| 19    | 1-18       |                                                               |
+| 20    | 19         |                                                               |
 
 Recommended commit split:
+
 1. Steps 1-11: one commit, "fix: correct bootstrap content against current code".
 2. Steps 12-16: one commit, "docs: correct beacon, gateway and contributor docs".
 3. Steps 17-18: one commit, "test: gate bootstrap content against retired flags and unavailable tools".
