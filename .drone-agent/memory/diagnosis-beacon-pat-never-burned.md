@@ -19,7 +19,7 @@ Status: OPEN (2026-12-11). Nothing run, nothing fixed. Observed by user bringing
 
 `drone-beacon/src/index.ts:441-454` calls `redeemPreApprovalToken(...)` **outside any try/catch**, and `main()` is invoked **bare** at `drone-beacon/src/index.ts:724` (`main();`). The beacon registers no `unhandledRejection`/`uncaughtException` handler (grep in `drone-beacon/src` → 0 hits). Every failure path inside the helper therefore becomes an unhandled rejection → Node 25 exits non-zero **before** `app.listen`, i.e. the beacon never listens and the token is never burned.
 
-Contrast: `drone-gateway/src/index.ts:148-170` and `mcp-swarm/src/index.ts:207-223` wrap the same helper in try/catch and `return` after a one-shot redemption. The beacon adopted a helper whose ADR 258 contract (one-shot run, exits) it does not honour — ADR 258 D8 explicitly *deferred* drone-beacon; `index.ts:441` was added later by the ADR 316/317 commit `1415996`.
+Contrast: `drone-gateway/src/index.ts:148-170` and `mcp-swarm/src/index.ts:207-223` wrap the same helper in try/catch and `return` after a one-shot redemption. The beacon adopted a helper whose ADR 258 contract (one-shot run, exits) it does not honour — ADR 258 D8 explicitly _deferred_ drone-beacon; `index.ts:441` was added later by the ADR 316/317 commit `1415996`.
 
 ## Failure paths that all land in that hole (ranked for this incident)
 

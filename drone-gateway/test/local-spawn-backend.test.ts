@@ -205,7 +205,7 @@ describe('BUG-010: child stdio errors are contained', () => {
     const writeErr = Object.assign(new Error('write EPIPE'), { code: 'EPIPE' });
     const turn = backend.sendMessage(session, 'hello');
     await flush();
-    mock.proc.stdin.emit('error', writeErr);
+    mock.proc.stdin!.emit('error', writeErr);
     await expect(turn).rejects.toThrow(/EPIPE|exited/);
 
     // The slot is freed: a new turn can be issued on the same session.
