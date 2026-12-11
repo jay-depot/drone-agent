@@ -3,6 +3,8 @@ import { loadOrCreateIdentity } from './identity.js';
 import { loadOrCreateTlsIdentity } from './tls.js';
 import { createCoordinatorFetch } from './coordinator-fetch.js';
 import { saveCoordinatorTrust } from './coordinator-trust.js';
+import { generateCsr, writeClientCertCache } from './client-cert.js';
+import { logger } from './logger.js';
 import { EXTENSION_PROTOCOL_VERSION } from 'drone-core';
 import {
   buildRedemptionSignaturePayload,
@@ -17,6 +19,16 @@ export interface RedeemPreApprovalTokenOptions {
   id: string;
   name: string;
   tokenPath: string;
+  identityFilename?: string;
+  /** TLS service name prefix for the certificate files. Defaults to `node`. */
+  tlsServiceName?: string;
+  /**
+   * Address other swarm members should use to reach this node. Defaults to
+   * `127.0.0.1` (the extension-node default).
+   */
+  host?: string;
+  /** Listen port to register, when the node serves one. */
+  port?: number;
 }
 
 /**
@@ -35,13 +47,15 @@ export async function redeemPreApprovalToken(
   const identity = await loadOrCreateIdentity(
     opts.id,
     opts.dataDir,
-    'node-identity.json'
+    opts.identityFilename ?? 'node-identity.json'
   );
-  const tlsIdentity = await loadOrCreateTlsIdentity(opts.dataDir, 'node');
+  const tlsIdentity = await loadOrCreateTlsIdentity(
+    opts.dataDir,
+    opts.tlsServiceName ?? 'node'
+  );
   const cfetch = createCoordinatorFetch(
     opts.coordinatorUrl,
-    token.tlsFingerprint,
-    undefined,
+    token.tlsCertPem,
     tlsIdentity
   );
 
@@ -51,7 +65,8 @@ export async function redeemPreApprovalToken(
     body: JSON.stringify({
       id: opts.id,
       name: opts.name,
-      host: '127.0.0.1',
+      host: opts.host ?? '127.0.0.1',
+      port: opts.port,
       publicKey: identity.publicKey,
       tlsFingerprint: tlsIdentity.fingerprint,
       fingerprintConfirmed: false,
@@ -61,6 +76,18 @@ export async function redeemPreApprovalToken(
   if (!register.ok) {
     throw new Error(
       `Registration failed: ${register.status} ${await register.text()}`
+    );
+  }
+
+  // ADR 317: offer a CSR so the coordinator issues a CA client cert during
+  // redemption. Fail-soft: a CSR generation failure redeems without one and
+  // the node keeps presenting its legacy RSA identity.
+  let csrPem: string | undefined;
+  try {
+    csrPem = await generateCsr(opts.id, identity.privateKeyPem);
+  } catch (err) {
+    logger.warn(
+      `CSR generation failed; redeeming without a client cert: ${err}`
     );
   }
 
@@ -80,6 +107,7 @@ export async function redeemPreApprovalToken(
           token.burnKey,
           buildRedemptionSignaturePayload(redemption)
         ),
+        ...(csrPem ? { csrPem } : {}),
       }),
     }
   );
@@ -89,8 +117,24 @@ export async function redeemPreApprovalToken(
     );
   }
 
+  // Cache the CA-issued client cert when the redemption returned one; the
+  // node presents it on the reverse channel until it expires (re-issuance on
+  // restart, ADR 317).
+  try {
+    const redeemBody = (await redeem.json()) as { certPem?: string };
+    if (csrPem && redeemBody.certPem) {
+      await writeClientCertCache(opts.dataDir, {
+        certPem: redeemBody.certPem,
+        keyPem: identity.privateKeyPem,
+      });
+      logger.info('Client certificate captured from redemption');
+    }
+  } catch (err) {
+    logger.warn(`Failed to cache the client certificate: ${err}`);
+  }
+
   await saveCoordinatorTrust(opts.dataDir, {
     coordinatorUrl: opts.coordinatorUrl,
-    tlsFingerprint: token.tlsFingerprint,
+    tlsCertPem: token.tlsCertPem,
   });
 }

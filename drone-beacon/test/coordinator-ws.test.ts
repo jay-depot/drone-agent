@@ -214,9 +214,6 @@ describe('beacon reverse-channel client', () => {
 
   it('logs a present client certificate when an identity is supplied', () => {
     startCoordinatorWsClient('https://coord.test:3456', {
-      certPath: '/tmp/cert.pem',
-      keyPath: '/tmp/key.pem',
-      fingerprint: 'fp',
       certPem: 'cert',
       keyPem: 'key',
     });
@@ -226,45 +223,15 @@ describe('beacon reverse-channel client', () => {
     expect(connectLog).toContain('(client certificate: present)');
   });
 
-  it('passes rejectUnauthorized: false in the WS options', () => {
-    startClient('https://coord.test:3456');
-    expect(FakeWebSocket.lastOptions).toMatchObject({
-      rejectUnauthorized: false,
-    });
-  });
-
-  it('destroys the socket on a coordinator fingerprint mismatch', () => {
-    startCoordinatorWsClient(
-      'https://coord.test:3456',
-      undefined,
-      'ab'.repeat(32)
+  it('pins the coordinator certificate PEM as ca with no rejectUnauthorized write', () => {
+    const pem =
+      '-----BEGIN CERTIFICATE-----\ncoordinator\n-----END CERTIFICATE-----';
+    startCoordinatorWsClient('https://coord.test:3456', undefined, pem);
+    expect(FakeWebSocket.lastOptions).toMatchObject({ ca: pem });
+    expect(FakeWebSocket.lastOptions).not.toHaveProperty('rejectUnauthorized');
+    expect(FakeWebSocket.lastOptions?.checkServerIdentity).toBeInstanceOf(
+      Function
     );
-    const ws = FakeWebSocket.instances.at(-1)!;
-    const destroy = vi.fn();
-    ws.emit('upgrade', {
-      socket: {
-        getPeerCertificate: () => ({ fingerprint256: 'cd'.repeat(32) }),
-        destroy,
-      },
-    });
-    expect(destroy).toHaveBeenCalledTimes(1);
-    expect(logger.warn).toHaveBeenCalledWith(
-      expect.stringContaining('fingerprint mismatch on WS upgrade')
-    );
-  });
-
-  it('accepts a matching coordinator fingerprint', () => {
-    const fp = 'ab'.repeat(32);
-    startCoordinatorWsClient('https://coord.test:3456', undefined, fp);
-    const ws = FakeWebSocket.instances.at(-1)!;
-    const destroy = vi.fn();
-    ws.emit('upgrade', {
-      socket: {
-        getPeerCertificate: () => ({ fingerprint256: fp.toUpperCase() }),
-        destroy,
-      },
-    });
-    expect(destroy).not.toHaveBeenCalled();
   });
 
   it('resets reconnect backoff after a successful open', async () => {

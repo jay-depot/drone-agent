@@ -128,4 +128,13 @@ describe('TLS', () => {
       identity.fingerprint
     );
   });
+
+  itIfOpenssl('readCertPem reads a certificate file', async () => {
+    const { loadOrCreateTlsIdentity, readCertPem } =
+      await import('../src/tls.js');
+    const identity = await loadOrCreateTlsIdentity(configDir, 'beacon');
+    const pem = await readCertPem(identity.certPath);
+    expect(pem).toContain('BEGIN CERTIFICATE');
+    expect(pem).toBe(identity.certPem);
+  });
 });

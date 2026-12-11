@@ -358,7 +358,6 @@ describe('TopologyPage approve by beacon ID', () => {
               trustStatus: 'pending',
               connected: false,
               fingerprintConfirmed: true,
-              verificationCode: 'acorn-badge-cabin-daisy',
             }),
           ])
         );
@@ -387,12 +386,6 @@ describe('TopologyPage approve by beacon ID', () => {
         within(dialog).getByText(/Approve beacon "B1"/)
       ).toBeInTheDocument();
     });
-    // The approve dialog must surface the bidirectional verification code
-    // inline so the operator can compare it against the value entered on the
-    // beacon.
-    expect(
-      within(dialog).getByText('acorn-badge-cabin-daisy')
-    ).toBeInTheDocument();
 
     await userEvent.click(
       within(dialog).getByRole('button', { name: 'Approve' })
@@ -413,7 +406,6 @@ describe('TopologyPage approve by beacon ID', () => {
         trustStatus: 'pending',
         connected: false,
         fingerprintConfirmed: false,
-        verificationCode: 'acorn-badge-cabin-daisy',
       }),
     ]);
 
@@ -445,7 +437,6 @@ describe('TopologyPage approve by beacon ID', () => {
         trustStatus: 'pending',
         connected: false,
         fingerprintConfirmed: false,
-        verificationCode: 'acorn-badge-cabin-daisy',
       }),
     ]);
 

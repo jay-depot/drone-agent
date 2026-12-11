@@ -1,4 +1,5 @@
 export * from './config-file.js';
+export * from './ca.js';
 export * from './coordinator-defaults.js';
 export * from './wiki-storage.js';
 export * from './wiki-fts.js';
@@ -6,6 +7,8 @@ export * from './keyword-coverage.js';
 export * from './memory-fusion.js';
 export * from './tls.js';
 export * from './identity.js';
+export * from './client-cert.js';
+export * from './client-cert-enrollment.js';
 export * from './coordinator-fetch.js';
 export * from './spawner.js';
 export * from './db-helpers.js';

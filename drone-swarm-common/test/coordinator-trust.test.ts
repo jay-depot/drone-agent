@@ -21,7 +21,8 @@ describe('coordinator trust file', () => {
   it('round-trips the trust record', async () => {
     const trust = {
       coordinatorUrl: 'https://10.0.0.5:3456',
-      tlsFingerprint: 'deadbeef',
+      tlsCertPem:
+        '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----',
     };
     await saveCoordinatorTrust(dataDir, trust);
     const loaded = await loadCoordinatorTrust(dataDir);
@@ -35,7 +36,7 @@ describe('coordinator trust file', () => {
   it('writes the trust file with mode 0600', async () => {
     await saveCoordinatorTrust(dataDir, {
       coordinatorUrl: 'https://10.0.0.5:3456',
-      tlsFingerprint: 'deadbeef',
+      tlsCertPem: 'pem',
     });
     const stats = await stat(path.join(dataDir, 'coordinator-trust.json'));
     expect(stats.mode & 0o777).toBe(0o600);

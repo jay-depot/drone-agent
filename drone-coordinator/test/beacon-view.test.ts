@@ -47,17 +47,15 @@ describe('buildBeaconView', () => {
       connected: false,
       trustStatus: null,
       publicKey: null,
-      verificationCode: null,
       fingerprintConfirmed: false,
     });
   });
 
-  it('maps trust status/publicKey/verificationCode and reports fingerprintConfirmed=false before the announce', () => {
+  it('maps trust status/publicKey and reports fingerprintConfirmed=false before the announce', () => {
     const trust = registerBeaconTrust(TRUST_PAYLOAD);
     const view = buildBeaconView('b1', trust);
     expect(view.trustStatus).toBe('pending');
     expect(view.publicKey).toBe('key1');
-    expect(view.verificationCode).toBe(trust.verificationCode);
     expect(view.fingerprintConfirmed).toBe(false);
   });
 
@@ -87,7 +85,6 @@ describe('WS initial beacon snapshot contract', () => {
     const b1 = initialBeacons.find(b => b.id === 'b1');
     expect(b1).toBeDefined();
     expect(b1!.trustStatus).toBe('pending');
-    expect(b1!.verificationCode).toBeTruthy();
     expect(b1!.fingerprintConfirmed).toBe(true);
   });
 });
