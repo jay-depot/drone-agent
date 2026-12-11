@@ -3,9 +3,6 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { readFile } from 'node:fs/promises';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createDefaultAgentConfig } from 'drone-core';
 
 import { createTestEngine, silentLogger } from '../../helpers.js';
@@ -14,30 +11,34 @@ import { filePlugin } from '../../../src/plugins/file.js';
 import { execPlugin } from '../../../src/plugins/exec.js';
 import { cronPlugin } from '../../../src/plugins/cron/index.js';
 import { configPlugin } from '../../../src/plugins/config/index.js';
+import {
+  isAlwaysAvailable,
+  itemsByKind,
+  namedPlugins,
+  TOOL_TOKEN,
+} from './helpers.js';
 
-const CONTENT_DIR = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  '../../../src/plugins/bootstrap/content'
-);
+describe('playbook tool availability', () => {
+  it('names every opt-in plugin that owns a tool the playbook uses', async () => {
+    const playbooks = await itemsByKind('playbook');
+    expect(playbooks.length).toBe(7);
 
-const TOOL_TOKEN = /\b[a-z][a-z0-9-]*__[a-z][a-z0-9_]*\b/g;
+    const unavailable: string[] = [];
+    for (const playbook of playbooks) {
+      const named = namedPlugins(playbook.body);
+      for (const match of playbook.body.matchAll(TOOL_TOKEN)) {
+        const pluginId = match[1];
+        if (isAlwaysAvailable(pluginId)) continue;
+        if (named.has(pluginId)) continue;
+        unavailable.push(
+          `${playbook.id}: ${match[0]} needs --plugin ${pluginId}`
+        );
+      }
+    }
+    expect(unavailable).toEqual([]);
+  });
 
-type ManifestItem = { id: string; kind: string; file: string };
-
-async function playbookBodies(): Promise<Array<{ id: string; body: string }>> {
-  const raw = await readFile(path.join(CONTENT_DIR, 'manifest.json'), 'utf-8');
-  const parsed = JSON.parse(raw) as { items: ManifestItem[] };
-  const playbooks = parsed.items.filter(item => item.kind === 'playbook');
-  return Promise.all(
-    playbooks.map(async item => ({
-      id: item.id,
-      body: await readFile(path.join(CONTENT_DIR, item.file), 'utf-8'),
-    }))
-  );
-}
-
-describe('playbook tool references', () => {
-  it('names only tools the engine knows', async () => {
+  it('keeps every tool token resolvable after its plugin is enabled', async () => {
     const config = createDefaultAgentConfig();
     config.enabledPlugins = {
       bootstrap: true,
@@ -59,9 +60,7 @@ describe('playbook tool references', () => {
     });
     await engine.initialize();
 
-    const playbooks = await playbookBodies();
-    expect(playbooks.length).toBe(7);
-
+    const playbooks = await itemsByKind('playbook');
     const missing: string[] = [];
     for (const playbook of playbooks) {
       for (const token of playbook.body.match(TOOL_TOKEN) ?? []) {
