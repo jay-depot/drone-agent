@@ -378,16 +378,37 @@ It reads a cache only — never the network — and the cache is refreshed:
 
 Sources:
 
-| Field              | Source                                                          |
-| ------------------ | --------------------------------------------------------------- |
-| Local beacon       | `GET /info` (`{ id, name, coordinatorHost, coordinatorPort }`)  |
-| Coordinator        | `coordinatorHost[:coordinatorPort]` from `/info`                |
-| Registered beacons | beacon proxy `GET /coordinator/beacons` (name/host/port/status) |
+| Field              | Source                                                                          |
+| ------------------ | ------------------------------------------------------------------------------- |
+| Local beacon       | `GET /info` (`{ id, name, coordinatorHost, coordinatorPort, coordinatorLink }`) |
+| Coordinator        | `coordinatorHost[:coordinatorPort]` from `/info`                                |
+| Coordinator link   | `coordinatorLink` from `/info` (live reverse-channel state)                     |
+| Registered beacons | beacon proxy `GET /coordinator/beacons` (name/host/port/status)                 |
+
+#### Coordinator link status
+
+`coordinatorLink` carries `{ configured, connected }`:
+
+- `configured` is true only when the beacon has a coordinator at all.
+- `connected` is true only while the beacon's reverse-channel WebSocket to
+  the coordinator is open. The beacon records it from
+  `coordinator-ws.ts` on every connect, disconnect, and stop.
+
+The value rides `GET /info` and the WS `connected` handshake, so the two
+cannot disagree: both read the one `getBeaconInfo()` result. It is liveness,
+not trust — the trust gate is separate (see `/coordinator/trust`).
+
+The agent's cache is treated as stale after two refresh intervals (120s). A
+stale cache reports "beacon unreachable" rather than hiding the warning,
+because a dead beacon means the coordinator's state is unknown, not healthy.
+The TUI renders this as a persistent warning in its alert bar.
 
 The beacon also pushes the same `/info` payload in the WS `connected`
 handshake, so the cache self-heals after a beacon restart or reconfiguration
 without waiting for a fetch. A failed refresh keeps the last known values and
 never regresses the roster to empty (only a successful response replaces it).
+The refresh loop also runs once immediately at startup, so a beacon that is
+down from the first second still produces a "beacon unreachable" warning.
 
 Render shape:
 

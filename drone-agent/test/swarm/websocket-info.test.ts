@@ -74,6 +74,7 @@ describe('connectWebSocket swarm-info caching', () => {
               name: 'from-fetch',
               coordinatorHost: null,
               coordinatorPort: null,
+              coordinatorLink: { configured: false, connected: false },
             }),
           } as Response;
         }
@@ -107,6 +108,7 @@ describe('connectWebSocket swarm-info caching', () => {
           name: 'home-office',
           coordinatorHost: 'coord.example',
           coordinatorPort: 3456,
+          coordinatorLink: { configured: true, connected: false },
         },
       },
     });

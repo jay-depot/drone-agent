@@ -100,7 +100,7 @@ Config files live in `.drone-agent/config.json` at each scope; the loader (`runt
 
 ### TUI Architecture
 
-The TUI is built with Ink 5.x (React for CLIs). It renders a five-region layout: chat log (scrollable via `<Static>`), tail region (live-updating in-flight content), mid panel (widgets), input line (custom multiline), optional elicitation prompt, and status bar. The TUI deliberately avoids the alternate screen buffer.
+The TUI is built with Ink 5.x (React for CLIs). It renders a five-region layout: chat log (scrollable via `<Static>`), tail region (live-updating in-flight content), mid panel (widgets), input line (custom multiline), optional elicitation prompt, and status bar. The TUI deliberately avoids the alternate screen buffer. A plugin-contributed alert bar (`AlertBar`) renders between the input line and the completion menu; a plugin exposes one via the structurally-discovered `StatusAlertProvider` capability, and it stays visible until the plugin stops reporting the alert.
 
 **→ When working on TUI components, recall the `ui-architecture` skill via `skills.recall({"id": "ui-architecture"})` for detailed component tree, theme system, and patterns.**
 

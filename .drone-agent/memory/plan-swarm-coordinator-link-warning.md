@@ -33,17 +33,17 @@ When the coordinator link breaks, the agent loses coordinator-scoped personas, s
 
 ## Decisions (all confirmed with the user)
 
-| # | Decision |
-|---|---|
-| D1 | "Connection is failing" means the beacon's coordinator reverse-channel WebSocket is NOT open. It does not mean the trust gate, and it does not mean outbound HTTP success. |
-| D2 | The warning uses a generic alert seam, not the mid panel, not the status bar, not a one-shot notice. |
-| D3 | A stale `/info` cache shows a "beacon unreachable" warning. It does not hide the warning. |
-| D4 | The link status travels inside `BeaconInfo`, served by `GET /info` and pushed in the WS `connected` frame. |
-| D5 | No grace period. Warn as soon as `connected === false` is observed. |
-| D6 | The `BeaconInfo` and `CoordinatorLinkStatus` types move to `drone-swarm-common`. |
-| D7 | The store keeps two timestamps: `infoObservedAt` (last success) and `infoAttemptedAt` (last attempt). |
-| D8 | Nothing renders during boot. `AlertBar` lives inside `App`, and `App` is created after all startup work. |
-| D9 | `startSwarmInfoRefresh()` runs one immediate refresh before its interval. |
+| #   | Decision                                                                                                                                                                   |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | "Connection is failing" means the beacon's coordinator reverse-channel WebSocket is NOT open. It does not mean the trust gate, and it does not mean outbound HTTP success. |
+| D2  | The warning uses a generic alert seam, not the mid panel, not the status bar, not a one-shot notice.                                                                       |
+| D3  | A stale `/info` cache shows a "beacon unreachable" warning. It does not hide the warning.                                                                                  |
+| D4  | The link status travels inside `BeaconInfo`, served by `GET /info` and pushed in the WS `connected` frame.                                                                 |
+| D5  | No grace period. Warn as soon as `connected === false` is observed.                                                                                                        |
+| D6  | The `BeaconInfo` and `CoordinatorLinkStatus` types move to `drone-swarm-common`.                                                                                           |
+| D7  | The store keeps two timestamps: `infoObservedAt` (last success) and `infoAttemptedAt` (last attempt).                                                                      |
+| D8  | Nothing renders during boot. `AlertBar` lives inside `App`, and `App` is created after all startup work.                                                                   |
+| D9  | `startSwarmInfoRefresh()` runs one immediate refresh before its interval.                                                                                                  |
 
 ## Current State
 
@@ -215,9 +215,9 @@ function publishLinkState(): void {
 3. Call it in `startCoordinatorWsClient` after `stopped = false` and before `connect()`:
 
 ```ts
-  stopped = false;
-  publishLinkState();
-  connect();
+stopped = false;
+publishLinkState();
+connect();
 ```
 
 4. Call it in `stopCoordinatorWsClient` after `ws = null`:
@@ -232,23 +232,23 @@ function publishLinkState(): void {
 5. Call it in the `ws.on('open')` handler, right after `attempts = 0`:
 
 ```ts
-  ws.on('open', () => {
-    logger.info('Connected to coordinator reverse channel');
-    attempts = 0;
-    publishLinkState();
-    announceFingerprint();
-  });
+ws.on('open', () => {
+  logger.info('Connected to coordinator reverse channel');
+  attempts = 0;
+  publishLinkState();
+  announceFingerprint();
+});
 ```
 
 6. Call it in the `ws.on('close')` handler after `ws = null`, before `scheduleReconnect()`:
 
 ```ts
-  ws.on('close', () => {
-    logger.info('Coordinator reverse channel closed');
-    ws = null;
-    publishLinkState();
-    scheduleReconnect();
-  });
+ws.on('close', () => {
+  logger.info('Coordinator reverse channel closed');
+  ws = null;
+  publishLinkState();
+  scheduleReconnect();
+});
 ```
 
 7. Call it in the construction-failure path, after `scheduleReconnect()`:
@@ -282,35 +282,36 @@ Do not change `index.ts` for this step except for the `setBeaconInfo` call shape
 Add to the existing suite:
 
 ```ts
-  it('reports the coordinator link as connected while the socket is open', () => {
-    const { getBeaconInfo } = require('../src/beacon-info.js') as typeof import('../src/beacon-info.js');
-    startClient('https://coord.test:3456');
-    const ws = FakeWebSocket.instances.at(-1)!;
-    expect(getBeaconInfo().coordinatorLink).toEqual({
-      configured: true,
-      connected: false,
-    });
-    ws.emit('open');
-    expect(getBeaconInfo().coordinatorLink).toEqual({
-      configured: true,
-      connected: true,
-    });
+it('reports the coordinator link as connected while the socket is open', () => {
+  const { getBeaconInfo } =
+    require('../src/beacon-info.js') as typeof import('../src/beacon-info.js');
+  startClient('https://coord.test:3456');
+  const ws = FakeWebSocket.instances.at(-1)!;
+  expect(getBeaconInfo().coordinatorLink).toEqual({
+    configured: true,
+    connected: false,
   });
+  ws.emit('open');
+  expect(getBeaconInfo().coordinatorLink).toEqual({
+    configured: true,
+    connected: true,
+  });
+});
 
-  it('reports the coordinator link as disconnected after close', () => {
-    const ws = startClient('https://coord.test:3456');
-    ws.emit('open');
-    ws.emit('close');
-    expect(getBeaconInfo().coordinatorLink.connected).toBe(false);
-  });
+it('reports the coordinator link as disconnected after close', () => {
+  const ws = startClient('https://coord.test:3456');
+  ws.emit('open');
+  ws.emit('close');
+  expect(getBeaconInfo().coordinatorLink.connected).toBe(false);
+});
 
-  it('reports the coordinator link as disconnected after stop', () => {
-    const ws = startClient('https://coord.test:3456');
-    ws.emit('open');
-    resetCoordinatorWsClient();
-    expect(getBeaconInfo().coordinatorLink.configured).toBe(true);
-    expect(getBeaconInfo().coordinatorLink.connected).toBe(false);
-  });
+it('reports the coordinator link as disconnected after stop', () => {
+  const ws = startClient('https://coord.test:3456');
+  ws.emit('open');
+  resetCoordinatorWsClient();
+  expect(getBeaconInfo().coordinatorLink.configured).toBe(true);
+  expect(getBeaconInfo().coordinatorLink.connected).toBe(false);
+});
 ```
 
 **Use static ESM imports, not `require`.** The file already uses top-level `await import(...)`. Follow that pattern:
@@ -330,32 +331,32 @@ Update the two existing `setBeaconInfo` calls. They still compile, because the p
 Add one assertion to the first test:
 
 ```ts
-    expect(JSON.parse(res.body).coordinatorLink).toEqual({
-      configured: false,
-      connected: false,
-    });
+expect(JSON.parse(res.body).coordinatorLink).toEqual({
+  configured: false,
+  connected: false,
+});
 ```
 
 Add one new test:
 
 ```ts
-  it('reports the coordinator link state in /info', async () => {
-    setBeaconInfo({
-      id: 'beacon-2',
-      name: 'home-office',
-      coordinatorHost: 'coord.example',
-      coordinatorPort: 3456,
-    });
-    const { setCoordinatorLink } = await import('../src/beacon-info.js');
-    setCoordinatorLink({ configured: true, connected: false });
-
-    const res = await app.inject({ method: 'GET', url: '/info' });
-    const body = JSON.parse(res.body);
-    expect(body.coordinatorLink).toEqual({
-      configured: true,
-      connected: false,
-    });
+it('reports the coordinator link state in /info', async () => {
+  setBeaconInfo({
+    id: 'beacon-2',
+    name: 'home-office',
+    coordinatorHost: 'coord.example',
+    coordinatorPort: 3456,
   });
+  const { setCoordinatorLink } = await import('../src/beacon-info.js');
+  setCoordinatorLink({ configured: true, connected: false });
+
+  const res = await app.inject({ method: 'GET', url: '/info' });
+  const body = JSON.parse(res.body);
+  expect(body.coordinatorLink).toEqual({
+    configured: true,
+    connected: false,
+  });
+});
 ```
 
 The existing `connected` handshake test asserts `toMatchObject`, so the new field does not break it.
@@ -451,16 +452,16 @@ export function createSwarmInfoStore(localAddress: string): SwarmInfoStore {
 In `drone-agent/src/plugins/swarm/swarm-info.ts`, wrap the existing `/info` try block so the attempt is always recorded:
 
 ```ts
-  try {
-    const res = await fetchImpl(`${baseUrl}/info`);
-    if (res.ok) {
-      store.applyBeaconInfo((await res.json()) as SwarmBeaconInfo);
-    }
-  } catch (err) {
-    logger.warn(`Swarm info refresh failed: ${err}`);
-  } finally {
-    store.markInfoAttempt();
+try {
+  const res = await fetchImpl(`${baseUrl}/info`);
+  if (res.ok) {
+    store.applyBeaconInfo((await res.json()) as SwarmBeaconInfo);
   }
+} catch (err) {
+  logger.warn(`Swarm info refresh failed: ${err}`);
+} finally {
+  store.markInfoAttempt();
+}
 ```
 
 Leave the roster refresh block unchanged.
@@ -592,13 +593,13 @@ import type { StatusAlertProvider } from '../../tui/types.js';
 In `drone-agent/src/plugins/swarm/status-fragment.ts`, after the coordinator line:
 
 ```ts
-      if (info?.coordinatorHost) {
-        const port = info.coordinatorPort ? `:${info.coordinatorPort}` : '';
-        const link = info.coordinatorLink.connected
-          ? ''
-          : ' (UNREACHABLE — coordinator-scoped data may be stale)';
-        lines.push(`- Coordinator: ${info.coordinatorHost}${port}${link}`);
-      }
+if (info?.coordinatorHost) {
+  const port = info.coordinatorPort ? `:${info.coordinatorPort}` : '';
+  const link = info.coordinatorLink.connected
+    ? ''
+    : ' (UNREACHABLE — coordinator-scoped data may be stale)';
+  lines.push(`- Coordinator: ${info.coordinatorHost}${port}${link}`);
+}
 ```
 
 This tells the model that coordinator-scoped personas and skills can be stale. It costs one line and uses data the fragment already renders.
@@ -784,7 +785,7 @@ import { useStatusAlerts } from './hooks/useStatusAlerts.js';
 2. Add the hook call next to the other hooks:
 
 ```ts
-  const statusAlerts = useStatusAlerts(opts.engine);
+const statusAlerts = useStatusAlerts(opts.engine);
 ```
 
 3. Render it between `InputLine` and the completion menu:
@@ -846,9 +847,9 @@ In the "TUI Architecture" paragraph, add one sentence: the TUI renders a plugin-
 1. **Invert the interval test.** It currently asserts `expect(fetchMock).not.toHaveBeenCalled()` before advancing timers. With the immediate refresh this is wrong. Replace with:
 
 ```ts
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-      vi.advanceTimersByTime(60_000);
-      expect(fetchMock).toHaveBeenCalledTimes(2);
+expect(fetchMock).toHaveBeenCalledTimes(1);
+vi.advanceTimersByTime(60_000);
+expect(fetchMock).toHaveBeenCalledTimes(2);
 ```
 
 State in a comment why: the immediate refresh is what lets a down beacon report itself.
@@ -856,45 +857,45 @@ State in a comment why: the immediate refresh is what lets a down beacon report 
 2. **Add timestamp tests:**
 
 ```ts
-  it('records the attempt but not the observation on failure', async () => {
-    const store = createSwarmInfoStore('localhost:3457');
-    expect(store.getInfoAttemptedAt()).toBeNull();
+it('records the attempt but not the observation on failure', async () => {
+  const store = createSwarmInfoStore('localhost:3457');
+  expect(store.getInfoAttemptedAt()).toBeNull();
+  expect(store.getInfoObservedAt()).toBeNull();
+
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('down')));
+  try {
+    await refreshSwarmInfo(store, 'http://beacon.test', silentLogger());
+    expect(store.getInfoAttemptedAt()).not.toBeNull();
     expect(store.getInfoObservedAt()).toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('down')));
-    try {
-      await refreshSwarmInfo(store, 'http://beacon.test', silentLogger());
-      expect(store.getInfoAttemptedAt()).not.toBeNull();
-      expect(store.getInfoObservedAt()).toBeNull();
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it('records both timestamps on success', async () => {
-    const store = createSwarmInfoStore('localhost:3457');
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: string) =>
-        url.endsWith('/info')
-          ? infoResponse({
-              id: 'b1',
-              name: 'home-office',
-              coordinatorHost: null,
-              coordinatorPort: null,
-              coordinatorLink: { configured: false, connected: false },
-            })
-          : infoResponse([])
-      )
-    );
-    try {
-      await refreshSwarmInfo(store, 'http://beacon.test', silentLogger());
-      expect(store.getInfoAttemptedAt()).not.toBeNull();
-      expect(store.getInfoObservedAt()).not.toBeNull();
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
+it('records both timestamps on success', async () => {
+  const store = createSwarmInfoStore('localhost:3457');
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      url.endsWith('/info')
+        ? infoResponse({
+            id: 'b1',
+            name: 'home-office',
+            coordinatorHost: null,
+            coordinatorPort: null,
+            coordinatorLink: { configured: false, connected: false },
+          })
+        : infoResponse([])
+    )
+  );
+  try {
+    await refreshSwarmInfo(store, 'http://beacon.test', silentLogger());
+    expect(store.getInfoAttemptedAt()).not.toBeNull();
+    expect(store.getInfoObservedAt()).not.toBeNull();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 ```
 
 3. **Update every existing `applyBeaconInfo` literal** in this file to include `coordinatorLink: { configured: false, connected: false }`. The type now requires it.
@@ -943,7 +944,11 @@ describe('deriveSwarmStatusAlert', () => {
   });
 
   it('reports the beacon when the cache is stale', () => {
-    const store = storeWith({ attempted: true, observedAt: NOW, connected: true });
+    const store = storeWith({
+      attempted: true,
+      observedAt: NOW,
+      connected: true,
+    });
     const alert = deriveSwarmStatusAlert(store, NOW + SWARM_INFO_STALE_MS + 1);
     expect(alert?.id).toBe('swarm-beacon');
     expect(alert?.severity).toBe('warning');
@@ -964,19 +969,31 @@ describe('deriveSwarmStatusAlert', () => {
   });
 
   it('returns nothing while the link is up', () => {
-    const store = storeWith({ attempted: true, observedAt: NOW, connected: true });
+    const store = storeWith({
+      attempted: true,
+      observedAt: NOW,
+      connected: true,
+    });
     expect(deriveSwarmStatusAlert(store, NOW)).toBeNull();
   });
 
   it('reports the coordinator when the link is down', () => {
-    const store = storeWith({ attempted: true, observedAt: NOW, connected: false });
+    const store = storeWith({
+      attempted: true,
+      observedAt: NOW,
+      connected: false,
+    });
     const alert = deriveSwarmStatusAlert(store, NOW);
     expect(alert?.id).toBe('swarm-coordinator');
     expect(alert?.text).toContain('coord.example:3456');
   });
 
   it('prefers the beacon alert over the coordinator alert when the cache is stale', () => {
-    const store = storeWith({ attempted: true, observedAt: NOW, connected: false });
+    const store = storeWith({
+      attempted: true,
+      observedAt: NOW,
+      connected: false,
+    });
     const alert = deriveSwarmStatusAlert(store, NOW + SWARM_INFO_STALE_MS + 1);
     expect(alert?.id).toBe('swarm-beacon');
   });
@@ -988,18 +1005,18 @@ describe('deriveSwarmStatusAlert', () => {
 Add:
 
 ```ts
-  it('flags an unreachable coordinator', async () => {
-    const store = createSwarmInfoStore('localhost:3457');
-    store.applyBeaconInfo({
-      id: 'b1',
-      name: 'home-office',
-      coordinatorHost: 'coord.example',
-      coordinatorPort: 3456,
-      coordinatorLink: { configured: true, connected: false },
-    });
-    const rendered = (await createSwarmStatusFragment(store).render()) as string;
-    expect(rendered).toContain('- Coordinator: coord.example:3456 (UNREACHABLE');
+it('flags an unreachable coordinator', async () => {
+  const store = createSwarmInfoStore('localhost:3457');
+  store.applyBeaconInfo({
+    id: 'b1',
+    name: 'home-office',
+    coordinatorHost: 'coord.example',
+    coordinatorPort: 3456,
+    coordinatorLink: { configured: true, connected: false },
   });
+  const rendered = (await createSwarmStatusFragment(store).render()) as string;
+  expect(rendered).toContain('- Coordinator: coord.example:3456 (UNREACHABLE');
+});
 ```
 
 Update every existing `applyBeaconInfo` literal in this file to include `coordinatorLink`.
@@ -1009,56 +1026,74 @@ Update every existing `applyBeaconInfo` literal in this file to include `coordin
 Follow the patterns in `drone-agent/test/tui.test.tsx`: `makeEngine`/`makeOptions` helpers, `ink-testing-library`, and `waitUntilFrame`.
 
 ```tsx
-  it('renders a plugin alert above the input line', async () => {
-    const provider = {
-      getStatusAlert: () => ({
-        id: 'swarm-coordinator',
-        severity: 'warning' as const,
-        text: 'Coordinator unreachable (coord.example:3456)',
-      }),
-    };
-    const opts = makeOptions({
-      engine: makeEngine({
-        pluginStatuses: [
-          { id: 'core', name: 'Core', enabled: true, required: true, defaultEnabled: true },
-          { id: 'swarm', name: 'Swarm', enabled: true, required: false, defaultEnabled: false },
-        ],
-        capability: pluginId => (pluginId === 'swarm' ? provider : undefined),
-      }),
-    });
-    const instance = render(<App {...opts} />);
-    cleanup = instance.cleanup;
-    const frame = await waitUntilFrame(instance, f =>
-      f.includes('Coordinator unreachable')
-    );
-    expect(frame).toContain('Coordinator unreachable');
-  });
-
-  it('renders nothing when no plugin reports an alert', async () => {
-    const opts = makeOptions({
-      engine: makeEngine({
-        pluginStatuses: [
-          { id: 'core', name: 'Core', enabled: true, required: true, defaultEnabled: true },
-        ],
-        capability: () => ({ getActivePersona: () => null }),
-      }),
-    });
-    const instance = render(<App {...opts} />);
-    cleanup = instance.cleanup;
-    const frame = await waitUntilFrame(instance, f => f.includes('drone>'));
-    expect(frame).not.toContain('⚠');
-  });
-
-  it('clears the alert when the provider stops reporting it', async () => {
-    let current: { id: string; severity: 'warning'; text: string } | null = {
+it('renders a plugin alert above the input line', async () => {
+  const provider = {
+    getStatusAlert: () => ({
       id: 'swarm-coordinator',
-      severity: 'warning',
-      text: 'Coordinator unreachable',
-    };
-    const provider = { getStatusAlert: () => current };
-    /* mount as above, wait for the alert, then set `current = null` and poll
-       with waitUntilFrame until the frame no longer contains the text */
+      severity: 'warning' as const,
+      text: 'Coordinator unreachable (coord.example:3456)',
+    }),
+  };
+  const opts = makeOptions({
+    engine: makeEngine({
+      pluginStatuses: [
+        {
+          id: 'core',
+          name: 'Core',
+          enabled: true,
+          required: true,
+          defaultEnabled: true,
+        },
+        {
+          id: 'swarm',
+          name: 'Swarm',
+          enabled: true,
+          required: false,
+          defaultEnabled: false,
+        },
+      ],
+      capability: pluginId => (pluginId === 'swarm' ? provider : undefined),
+    }),
   });
+  const instance = render(<App {...opts} />);
+  cleanup = instance.cleanup;
+  const frame = await waitUntilFrame(instance, f =>
+    f.includes('Coordinator unreachable')
+  );
+  expect(frame).toContain('Coordinator unreachable');
+});
+
+it('renders nothing when no plugin reports an alert', async () => {
+  const opts = makeOptions({
+    engine: makeEngine({
+      pluginStatuses: [
+        {
+          id: 'core',
+          name: 'Core',
+          enabled: true,
+          required: true,
+          defaultEnabled: true,
+        },
+      ],
+      capability: () => ({ getActivePersona: () => null }),
+    }),
+  });
+  const instance = render(<App {...opts} />);
+  cleanup = instance.cleanup;
+  const frame = await waitUntilFrame(instance, f => f.includes('drone>'));
+  expect(frame).not.toContain('⚠');
+});
+
+it('clears the alert when the provider stops reporting it', async () => {
+  let current: { id: string; severity: 'warning'; text: string } | null = {
+    id: 'swarm-coordinator',
+    severity: 'warning',
+    text: 'Coordinator unreachable',
+  };
+  const provider = { getStatusAlert: () => current };
+  /* mount as above, wait for the alert, then set `current = null` and poll
+       with waitUntilFrame until the frame no longer contains the text */
+});
 ```
 
 **For the clearing test:** do not shorten the poll interval with a fixed `setTimeout`. Either export `STATUS_ALERT_POLL_MS` and use `vi.useFakeTimers` with `advanceTimersByTimeAsync`, or pass the interval through the component. **Recommended:** make `useStatusAlerts` accept an optional `intervalMs` argument defaulting to `STATUS_ALERT_POLL_MS`, and inject a short value in the test. That keeps the test honest without a fake-timer render race.
@@ -1076,10 +1111,10 @@ Add a plain unit suite (no Ink) for `collectStatusAlerts`:
 Add `coordinatorLink` to the three `/info` and `connected` handshake payload literals. Add one assertion that the handshake's `coordinatorLink` reaches the store:
 
 ```ts
-    expect(ctx.swarmInfo.getInfo()?.coordinatorLink).toEqual({
-      configured: true,
-      connected: false,
-    });
+expect(ctx.swarmInfo.getInfo()?.coordinatorLink).toEqual({
+  configured: true,
+  connected: false,
+});
 ```
 
 ### Every other test that builds a `BeaconInfo`

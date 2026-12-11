@@ -353,7 +353,10 @@ describe('createPersonaAssignmentSurface', () => {
 
       await surface.handleBatch?.([
         msg('first', { conversationName: 'Council', conversationKind: 'room' }),
-        msg('second', { conversationName: 'Council', conversationKind: 'room' }),
+        msg('second', {
+          conversationName: 'Council',
+          conversationKind: 'room',
+        }),
       ]);
 
       expect(sentText(backend)).toBe(

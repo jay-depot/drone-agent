@@ -158,18 +158,14 @@ export class CoordinatorSpawnBackend implements SpawnBackend {
       logger.warn(
         `Cannot terminate agent ${session.processId}: no target beacon recorded on the session`
       );
-      this.sessions.delete(
-      this.key(session.conversationId, session.adapterId)
-    );
+      this.sessions.delete(this.key(session.conversationId, session.adapterId));
       return;
     }
     if (!session.spawnId) {
       logger.warn(
         `Cannot terminate agent ${session.processId}: no spawn id recorded on the session`
       );
-      this.sessions.delete(
-      this.key(session.conversationId, session.adapterId)
-    );
+      this.sessions.delete(this.key(session.conversationId, session.adapterId));
       return;
     }
 
@@ -184,8 +180,6 @@ export class CoordinatorSpawnBackend implements SpawnBackend {
       logger.warn(`Failed to terminate agent ${session.processId}: ${err}`);
     }
 
-    this.sessions.delete(
-      this.key(session.conversationId, session.adapterId)
-    );
+    this.sessions.delete(this.key(session.conversationId, session.adapterId));
   }
 }

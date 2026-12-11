@@ -139,7 +139,7 @@ describe('BUG-010: shared-room-id sessions are keyed per adapter', () => {
     expect(mockSpawn).toHaveBeenCalledTimes(1);
   });
 
-  it('terminating one adapter\'s session leaves the other adapter\'s intact', async () => {
+  it("terminating one adapter's session leaves the other adapter's intact", async () => {
     const mockA = makeMockProcess(3001);
     const mockB = makeMockProcess(3002);
     mockSpawn.mockReturnValueOnce(mockA.proc).mockReturnValueOnce(mockB.proc);
