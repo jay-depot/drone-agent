@@ -182,6 +182,149 @@ describe('conversation service — new batch events', () => {
     expect(executionOrder).toContain('tool_b');
   });
 
+  it('emits each tool result as soon as that call resolves, not when the batch finishes', async () => {
+    const engine = createMockEngine({
+      tools: [
+        {
+          name: 'tool_slow',
+          description: 'slow tool',
+          inputSchema: { type: 'object', properties: {} },
+        },
+        {
+          name: 'tool_fast',
+          description: 'fast tool',
+          inputSchema: { type: 'object', properties: {} },
+        },
+      ],
+      executeToolImpl: async name => {
+        if (name === 'tool_slow') {
+          await new Promise(resolve => setTimeout(resolve, 80));
+        }
+        return `result from ${name}`;
+      },
+    });
+    const provider = makeProvider([
+      {
+        toolCalls: [
+          { id: 'slow', name: 'tool_slow', arguments: {} },
+          { id: 'fast', name: 'tool_fast', arguments: {} },
+        ],
+      },
+      { message: 'done' },
+    ]);
+
+    const config = createDefaultAgentConfig();
+    const sessionManager = createSessionManager();
+    const budgetService = makeBudgetService(provider);
+    const conversation = createConversationService({
+      engine: engine as unknown as DronePluginEngine,
+      config,
+      logger: silentLogger(),
+      sessionManager,
+      budgetService,
+    });
+    (engine as { getCapability: (id: string) => unknown }).getCapability = (
+      id: string
+    ) => (id === 'llm' ? makeLlmCapability(provider) : undefined);
+
+    const order: string[] = [];
+    await conversation.sendUserMessage('run tools', evt => {
+      if (evt.kind === 'toolResult') order.push(evt.callId);
+      if (evt.kind === 'toolResultBatch') order.push('batch');
+    });
+
+    // The fast call's result arrives before the slow call's, and both arrive
+    // before the batch. That is what lets a finished call move to the static
+    // zone without waiting for its batch siblings.
+    expect(order.indexOf('fast')).toBeLessThan(order.indexOf('slow'));
+    expect(order.indexOf('fast')).toBeLessThan(order.indexOf('batch'));
+    expect(order.indexOf('slow')).toBeLessThan(order.indexOf('batch'));
+  });
+
+  it('assigns a distinct callId to each parallel call of the same tool', async () => {
+    const engine = createMockEngine({
+      tools: [
+        {
+          name: 'tool_same',
+          description: 'same tool',
+          inputSchema: { type: 'object', properties: {} },
+        },
+      ],
+      executeToolImpl: async () => 'ok',
+    });
+    const provider = makeProvider([
+      {
+        toolCalls: [
+          { id: 'a', name: 'tool_same', arguments: { n: 1 } },
+          { id: 'b', name: 'tool_same', arguments: { n: 2 } },
+        ],
+      },
+      { message: 'done' },
+    ]);
+
+    const config = createDefaultAgentConfig();
+    const sessionManager = createSessionManager();
+    const budgetService = makeBudgetService(provider);
+    const conversation = createConversationService({
+      engine: engine as unknown as DronePluginEngine,
+      config,
+      logger: silentLogger(),
+      sessionManager,
+      budgetService,
+    });
+    (engine as { getCapability: (id: string) => unknown }).getCapability = (
+      id: string
+    ) => (id === 'llm' ? makeLlmCapability(provider) : undefined);
+
+    const callIds: string[] = [];
+    await conversation.sendUserMessage('run tools', evt => {
+      if (evt.kind === 'toolResult') callIds.push(evt.callId);
+    });
+
+    // Two parallel calls to the same tool must carry two distinct ids.
+    expect(callIds).toHaveLength(2);
+    expect(new Set(callIds).size).toBe(2);
+  });
+
+  it('assigns a callId when the provider omits the tool-call id', async () => {
+    const engine = createMockEngine({
+      tools: [
+        {
+          name: 'tool_anon',
+          description: 'no id',
+          inputSchema: { type: 'object', properties: {} },
+        },
+      ],
+      executeToolImpl: async () => 'ok',
+    });
+    const provider = makeProvider([
+      { toolCalls: [{ name: 'tool_anon', arguments: {} }] },
+      { message: 'done' },
+    ]);
+
+    const config = createDefaultAgentConfig();
+    const sessionManager = createSessionManager();
+    const budgetService = makeBudgetService(provider);
+    const conversation = createConversationService({
+      engine: engine as unknown as DronePluginEngine,
+      config,
+      logger: silentLogger(),
+      sessionManager,
+      budgetService,
+    });
+    (engine as { getCapability: (id: string) => unknown }).getCapability = (
+      id: string
+    ) => (id === 'llm' ? makeLlmCapability(provider) : undefined);
+
+    const ids: string[] = [];
+    await conversation.sendUserMessage('run tools', evt => {
+      if (evt.kind === 'toolResult') ids.push(evt.callId);
+    });
+
+    expect(ids).toHaveLength(1);
+    expect(ids[0]).toBeTruthy();
+  });
+
   it('emits reasoningComplete event when reasoning is present', async () => {
     const engine = createMockEngine({
       tools: [],
@@ -253,7 +396,7 @@ describe('conversation service — new batch events', () => {
 // ---------------------------------------------------------------------------
 
 describe('conversation service — system reminders', () => {
-  it('delivers a queued reminder exactly once as a synthetic user-tail message', async () => {
+  it('delivers a queued reminder exactly once, folded into the single trailing user message', async () => {
     const engine = createMockEngine({
       tools: [],
       executeToolImpl: async () => '',
@@ -265,7 +408,17 @@ describe('conversation service — system reminders', () => {
 
     const config = createDefaultAgentConfig();
     const sessionManager = createSessionManager();
-    const budgetService = makeBudgetService(provider);
+    // A footer fragment is present so we can prove footer content and the
+    // drained reminder share ONE trailing user message rather than being
+    // delivered as two separate turns.
+    const budgetService = createContextBudgetService({
+      config,
+      renderPromptFragments: async () => [],
+      renderPromptFragmentsByPhase: async phase =>
+        phase === 'footer' ? ['# Footer Clock'] : [],
+      getProvider: () => provider,
+      getModel: () => 'fake',
+    });
     const conversation = createConversationService({
       engine: engine as unknown as DronePluginEngine,
       config,
@@ -285,12 +438,23 @@ describe('conversation service — system reminders', () => {
     await conversation.sendUserMessage('hello one', () => {});
     const firstCallMessages = provider.__chatMock.mock.calls[0][0]
       .messages as DroneChatMessage[];
-    const reminderUserTurns = firstCallMessages.filter(
-      message =>
-        message.role === 'user' &&
-        message.content.includes('approaching the compaction threshold')
+    const trailing = firstCallMessages[firstCallMessages.length - 1];
+    expect(trailing.role).toBe('user');
+    expect(trailing.content.startsWith('<system-reminder>')).toBe(true);
+    expect(trailing.content.endsWith('</system-reminder>')).toBe(true);
+    expect(trailing.content).toContain('# Footer Clock');
+    expect(trailing.content).toContain('approaching the compaction threshold');
+    expect(trailing.content.indexOf('# Footer Clock')).toBeLessThan(
+      trailing.content.indexOf('approaching the compaction threshold')
     );
-    expect(reminderUserTurns).toHaveLength(1);
+    // Exactly one reminder-bearing user message — not two.
+    expect(
+      firstCallMessages.filter(
+        message =>
+          message.role === 'user' &&
+          message.content.includes('approaching the compaction threshold')
+      )
+    ).toHaveLength(1);
 
     // One-shot: the reminder must not appear in the next call, and it must
     // never enter session history.

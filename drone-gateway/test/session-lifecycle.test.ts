@@ -39,6 +39,7 @@ function makeCtx(
 ): SurfaceContext {
   return {
     spawnBackend: backend,
+    adapterId: 'test-adapter',
     swarm: undefined,
     postMessage: vi.fn(async () => undefined),
     ...overrides,
@@ -108,9 +109,10 @@ describe('SessionLifecycle', () => {
     await lifecycle.send('hi');
 
     expect(backend.spawnSession).toHaveBeenCalledWith('conv-1', 'coder', {
+      adapterId: 'test-adapter',
       targetBeaconId: 'beacon-9',
       workingDir: '/srv/bots',
-      extensionHint: 'drone-gateway:conv-1',
+      extensionHint: 'drone-gateway:test-adapter:conv-1',
     });
   });
 
@@ -128,7 +130,9 @@ describe('SessionLifecycle', () => {
     expect(backend.spawnSession).toHaveBeenCalledWith(
       '!room:server',
       'coder',
-      expect.objectContaining({ extensionHint: 'gw-custom:!room:server' })
+      expect.objectContaining({
+        extensionHint: 'gw-custom:test-adapter:!room:server',
+      })
     );
   });
 

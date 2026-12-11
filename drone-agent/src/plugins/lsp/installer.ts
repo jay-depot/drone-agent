@@ -21,8 +21,6 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
-import { Readable } from 'node:stream';
-import { pipeline } from 'node:stream/promises';
 import { extract as extractTar } from 'tar';
 
 const CACHE_DIR_ENV = 'DRONE_AGENT_LSP_CACHE';
@@ -438,13 +436,11 @@ async function extractTarball(
   strip: number = 1
 ): Promise<void> {
   await mkdir(destination, { recursive: true });
-  await pipeline(
-    Readable.from(tarball),
-    extractTar({
-      cwd: destination,
-      strip,
-    })
-  );
+  await extractTar({
+    input: tarball,
+    cwd: destination,
+    strip,
+  });
 }
 
 /**

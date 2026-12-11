@@ -1,6 +1,16 @@
 # Docker Compose for Swarm Integration Testing
 # This configuration provides a full swarm environment for testing
 # agent-beacon-coordinator interactions.
+#
+# Readiness: every service declares a healthcheck and each dependent waits on
+# `condition: service_healthy`. Plain `depends_on` orders container START only,
+# never readiness, so on a cold or loaded host the test-runner could start
+# before a service was listening; the suites' beforeAll `waitForService`
+# (~30s) then threw "service not available" and the job failed. That was a
+# flake, not a product failure. The healthchecks close the race.
+#
+# No image ships `curl` (node:*-alpine and node:*-slim both lack it), so every
+# healthcheck uses node's built-in fetch/https instead.
 
 services:
   # Echo LLM - deterministic responses for testing
@@ -13,6 +23,16 @@ services:
       - PORT=3458
     networks:
       - test-swarm
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3458/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
 
   # Drone Coordinator - the central coordination layer
   drone-coordinator:
@@ -39,7 +59,21 @@ services:
     networks:
       - test-swarm
     depends_on:
-      - echo-llm
+      echo-llm:
+        condition: service_healthy
+    healthcheck:
+      # The coordinator serves HTTPS on its primary port with a self-signed
+      # certificate, so the probe must not verify it. The /health route is
+      # exempt from the mTLS middleware.
+      test:
+        - CMD
+        - node
+        - -e
+        - "require('https').request('https://127.0.0.1:3456/health',{rejectUnauthorized:false},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1)).end()"
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
 
   # Drone Beacon - the local agent hub
   drone-beacon:
@@ -62,7 +96,8 @@ services:
     networks:
       - test-swarm
     depends_on:
-      - drone-coordinator
+      drone-coordinator:
+        condition: service_healthy
     # Fixed ID so the coordinator's sessionEnd config can target it.
     command:
       [
@@ -75,6 +110,18 @@ services:
         '--id',
         'beacon-teste2e',
       ]
+    healthcheck:
+      # The beacon dials the coordinator before it starts listening, so a
+      # healthy /health means it has fully started.
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3457/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
 
   # Dummy Agent - controlled testing agent
   # This is a minimal agent for testing agent-beacon interactions
@@ -95,7 +142,20 @@ services:
     networks:
       - test-swarm
     depends_on:
-      - drone-beacon
+      drone-beacon:
+        condition: service_healthy
+      echo-llm:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3459/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
 
   # Test Runner - executes integration tests
   test-runner:
@@ -113,15 +173,22 @@ services:
       - RUN_LSP_SMOKE_TESTS=true
       - LLM_PROVIDER=echo
       - LLM_ECHO_URL=http://echo-llm:3458
+      # The JSON reporter writes here; the bind mount puts it on the runner so
+      # the workflow can upload it. Path is relative to this compose file.
+      - INTEGRATION_RESULTS_DIR=/results
     volumes:
-      - test-results:/results
+      - ../test-results:/results
     networks:
       - test-swarm
     depends_on:
-      - echo-llm
-      - drone-coordinator
-      - drone-beacon
-      - dummy-agent
+      echo-llm:
+        condition: service_healthy
+      drone-coordinator:
+        condition: service_healthy
+      drone-beacon:
+        condition: service_healthy
+      dummy-agent:
+        condition: service_healthy
 
 networks:
   test-swarm:
@@ -133,4 +200,3 @@ volumes:
   beacon-data:
   beacon-config:
   agent-config:
-  test-results:

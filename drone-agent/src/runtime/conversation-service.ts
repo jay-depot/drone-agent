@@ -1,7 +1,6 @@
 import {
   DroneLlmError,
   createDebugFlagRegistry,
-  estimateTextTokens,
   parseModelSelection,
   resolveConfiguredReasoningLevel,
   toToolResultContent,
@@ -29,7 +28,9 @@ import type {
   DroneToolDescriptor,
   DroneToolExecutionContext,
 } from 'drone-core';
+import { randomUUID } from 'node:crypto';
 import { coerceOrphanToolMessages } from '../shared/tool-message-integrity.js';
+import { buildSystemReminderMessage } from '../shared/system-reminder-envelope.js';
 import {
   DEFAULT_RETRY_CONFIG,
   isContextWindowExceeded,
@@ -41,6 +42,8 @@ import type { DroneSessionManager } from './session-manager.js';
 import type { ContextBudgetService } from './context-budget-service.js';
 import { buildAsideMessages } from './aside.js';
 import { deduplicateToolCalls, toolCallSignature } from './tool-call-utils.js';
+import { capToolResultContent, resolveTokenBudget } from './cap-tool-result.js';
+import { applyBatchBudget } from './tool-result-budget.js';
 import {
   DEFAULT_MAX_IMAGES_PER_MESSAGE,
   capImages,
@@ -57,6 +60,19 @@ export type { DroneConversationEvent as ConversationEvent } from 'drone-core';
  * is cancelled via `cancelCurrentRequest()`.
  */
 export const CANCEL_SENTINEL = '__CANCELLED__';
+
+/**
+ * A tool call whose `id` is guaranteed to be set. Providers may omit the id,
+ * so the conversation service assigns one (via `randomUUID`) before executing,
+ * emitting, or persisting the call. The batch event, the per-call events, and
+ * the session all correlate on this id.
+ */
+type ResolvedToolCall = DroneToolCall & { id: string };
+
+const IDENTICAL_CALL_NUDGE =
+  'You appear to be stuck in a loop, making the same tool call repeatedly. Try a different approach, use different arguments, or explain why you cannot proceed differently.';
+const BROKEN_RESPONSE_HINT =
+  'Your last response was empty (no text and no tool calls). Please respond to the user. If you have nothing to say, provide a brief acknowledgment.';
 
 export type ConversationService = {
   sendUserMessage: (
@@ -310,6 +326,7 @@ export function createConversationService({
   // current round, not deferred to a round boundary.
   const steeringMessages: string[] = [];
   let cancelled = false;
+  let activeTurnAbort: AbortController | undefined;
   // True while a sendUserMessage turn is actively processing. Used by the
   // concurrency-safe submitUserMessage path to decide queue-vs-send.
   let turnInFlight = false;
@@ -599,21 +616,6 @@ export function createConversationService({
     });
   }
 
-  /**
-   * Truncate a tool result to a maximum token budget, appending a note
-   * about the original size and guidance for retrieving the full output.
-   */
-  function truncateToolResult(content: string, maxTokens: number): string {
-    if (maxTokens <= 0) return content;
-    const estimatedTokens = estimateTextTokens(content);
-    if (estimatedTokens <= maxTokens) return content;
-
-    // Truncate to the character equivalent of the token limit
-    const maxChars = maxTokens * 4;
-    const truncated = content.slice(0, maxChars);
-    return `${truncated}\n\n[Output truncated at ~${maxTokens} tokens. Full output was ~${estimatedTokens} tokens. For file__read and similar tools, request a smaller window. For exec__run, if you need the full output, consider piping the output of the command into a temp file and reading that.]`;
-  }
-
   async function executeToolSafely(
     canonicalName: string,
     input: Record<string, unknown>,
@@ -652,6 +654,26 @@ export function createConversationService({
       // NOT set when cancelled (CANCEL_SENTINEL) or on a thrown error — the
       // finally drain only runs for normally-completed turns (Q10).
       let completedNormally = false;
+      const turnAbort = new AbortController();
+      const streamingEnabled = config.llm.streaming ?? true;
+      let deltasEmitted = false;
+
+      const emit = (event: DroneConversationEvent): void => {
+        if (onEvent) {
+          try {
+            onEvent(event);
+          } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            logger.warn(`Conversation event handler threw: ${message}`);
+          }
+        }
+        // Fire the engine hook (fire-and-forget so a slow/failing hook
+        // doesn't block the conversation loop).
+        engine.runConversationEventHooks(event).catch(err => {
+          logger.warn(`Conversation event hook threw: ${err}`);
+        });
+      };
+
       try {
         hasWarnedAboutSafetyTrim = false;
 
@@ -663,6 +685,7 @@ export function createConversationService({
         await drainPendingEntries('append');
 
         turnInFlight = true;
+        activeTurnAbort = turnAbort;
 
         const expandedPrompt = await expandAndAppend(prompt);
 
@@ -690,22 +713,6 @@ export function createConversationService({
         let lastBudgetKey: string | undefined;
         let shouldStopLoop = false;
 
-        const emit = (event: DroneConversationEvent): void => {
-          if (onEvent) {
-            try {
-              onEvent(event);
-            } catch (err) {
-              const message = err instanceof Error ? err.message : String(err);
-              logger.warn(`Conversation event handler threw: ${message}`);
-            }
-          }
-          // Fire the engine hook (fire-and-forget so a slow/failing hook
-          // doesn't block the conversation loop).
-          engine.runConversationEventHooks(event).catch(err => {
-            logger.warn(`Conversation event hook threw: ${err}`);
-          });
-        };
-
         /**
          * Run a chat() call with the unified error/retry classification:
          *   T1  bounded silent auto-retry on transient statuses (429/5xx),
@@ -718,7 +725,8 @@ export function createConversationService({
          */
         async function runWithRetry(
           provider: DroneLlmProvider,
-          request: DroneChatRequest
+          request: DroneChatRequest,
+          onBeforeRetry?: () => void
         ): Promise<DroneChatResponse> {
           let failureCount = 0;
           while (true) {
@@ -752,6 +760,7 @@ export function createConversationService({
                 retryConfig,
                 (llmErr, attempt, delay) => {
                   failureCount = attempt;
+                  onBeforeRetry?.();
                   emit({
                     kind: 'notice',
                     content: `LLM API error (${llmErr.status ?? '?'}), retrying in ${Math.round(delay / 1000)}s (${attempt}/${retryConfig.maxRetries})`,
@@ -791,6 +800,7 @@ export function createConversationService({
                 );
                 if (shouldRetry) {
                   failureCount += 1;
+                  onBeforeRetry?.();
                   continue;
                 }
               }
@@ -806,11 +816,13 @@ export function createConversationService({
         // structured images. Returns the buffered results plus stuck-detector
         // info so the caller can make its own loop decisions (iteration limit,
         // stop, throw).
-        async function executeToolCalls(toolCalls: DroneToolCall[]): Promise<{
+        async function executeToolCalls(
+          toolCalls: ResolvedToolCall[]
+        ): Promise<{
           bufferedResults: Array<{
             name: string;
             content: string;
-            toolCallId: string | undefined;
+            toolCallId: string;
             images?: DroneImageContent[];
           }>;
           allErrors: boolean;
@@ -820,6 +832,22 @@ export function createConversationService({
           } | null;
           allSameSignature: boolean;
         }> {
+          // Resolve the tool-result budgets one time per batch. The per-result
+          // cap is applied before the per-call emit so the TUI and the session
+          // see the same content. The per-batch cap is applied at the session
+          // append only.
+          const ctxWindow = await budgetService.resolveContextWindow();
+          const maxResultPct = config.session.maxToolResultTokensPercent ?? 15;
+          const maxBatchPct = config.session.maxToolBatchTokensPercent ?? 30;
+          const maxResultTokens = resolveTokenBudget(
+            ctxWindow.contextWindowTokens,
+            maxResultPct
+          );
+          const maxBatchTokens = resolveTokenBudget(
+            ctxWindow.contextWindowTokens,
+            maxBatchPct
+          );
+
           // Execute all tool calls in parallel.
           const rawResults = await Promise.all(
             toolCalls.map(toolCall =>
@@ -829,6 +857,7 @@ export function createConversationService({
                 (chunk: string) => {
                   emit({
                     kind: 'toolProgress',
+                    callId: toolCall.id,
                     name: toolCall.name,
                     content: chunk,
                   });
@@ -838,36 +867,41 @@ export function createConversationService({
                     shouldStopLoop = true;
                   },
                 }
-              ).then(toolResult => ({
-                name: toolCall.name,
-                toolResult,
-                toolCallId: toolCall.id,
-              }))
+              ).then(toolResult => {
+                toolResult.content = capToolResultContent(
+                  toolResult.content,
+                  maxResultTokens
+                );
+                emit({
+                  kind: 'toolResult',
+                  callId: toolCall.id,
+                  name: toolCall.name,
+                  arguments: toolCall.arguments,
+                  content: toolResult.content,
+                });
+                return {
+                  name: toolCall.name,
+                  toolResult,
+                  toolCallId: toolCall.id,
+                };
+              })
             )
           );
 
-          // ── Tool result truncation ──────────────────────────────────────
-          // Cap each successful tool result to a percentage of the context
-          // window to prevent a single large result from consuming a
-          // disproportionate share of the budget.
-          const maxToolResultPct =
-            config.session.maxToolResultTokensPercent ?? 15;
-          if (maxToolResultPct > 0) {
-            const ctxWindow = await budgetService.resolveContextWindow();
-            const maxToolResultTokens = Math.max(
-              1,
-              Math.floor(
-                ctxWindow.contextWindowTokens * (maxToolResultPct / 100)
-              )
-            );
-            for (const r of rawResults) {
-              if (r.toolResult.kind === 'ok') {
-                r.toolResult.content = truncateToolResult(
-                  r.toolResult.content,
-                  maxToolResultTokens
-                );
-              }
-            }
+          // ── Tool result batch budget ────────────────────────────────────
+          // Cap the whole batch of parallel results to a percentage of the
+          // context window so that many results in one turn cannot sum past
+          // the budget. Applied at the session append seam only; the TUI
+          // already received the per-result-capped content above.
+          const omitted = applyBatchBudget(
+            rawResults.map(r => r.toolResult),
+            maxBatchTokens
+          );
+          if (omitted > 0) {
+            emit({
+              kind: 'notice',
+              content: `Per-batch tool-result budget exceeded; ${omitted} result(s) omitted from the model context.`,
+            });
           }
 
           // Collect results in order (the map preserves the array order),
@@ -881,7 +915,7 @@ export function createConversationService({
           const bufferedResults: Array<{
             name: string;
             content: string;
-            toolCallId: string | undefined;
+            toolCallId: string;
             images?: DroneImageContent[];
           }> = [];
           for (const result of rawResults) {
@@ -1044,7 +1078,19 @@ export function createConversationService({
           // ── Soft cancel check ──
           if (cancelled) {
             cancelled = false;
+            if (deltasEmitted) {
+              emit({ kind: 'streamReset' });
+              deltasEmitted = false;
+            }
             return CANCEL_SENTINEL;
+          }
+
+          // Discard any provisional streaming output left over from the
+          // previous iteration (or a discarded response) before the next
+          // request. The whole-payload event is the commit point.
+          if (deltasEmitted) {
+            emit({ kind: 'streamReset' });
+            deltasEmitted = false;
           }
 
           // Absorb any /steer messages queued since the previous iteration.
@@ -1104,31 +1150,30 @@ export function createConversationService({
             (await llm.hasVision?.(currentModel)) ?? false;
           const chatRequest: DroneChatRequest = {
             model: currentModel,
+            signal: turnAbort.signal,
+            onDelta: streamingEnabled
+              ? delta => {
+                  deltasEmitted = true;
+                  emit(
+                    delta.channel === 'reasoning'
+                      ? { kind: 'reasoningDelta', content: delta.text }
+                      : { kind: 'assistantMessageDelta', content: delta.text }
+                  );
+                }
+              : undefined,
             messages: await (async () => {
               const base: DroneChatMessage[] = [
                 ...systemMessages,
                 ...sessionManager.getMessages(),
-                ...footerMessages,
               ];
-              if (identicalCallNudgeActive) {
-                base.push({
-                  role: 'system',
-                  content:
-                    'You appear to be stuck in a loop, making the same tool call repeatedly. Try a different approach, use different arguments, or explain why you cannot proceed differently.',
-                });
-              }
-              if (brokenResponseHintActive) {
-                base.push({
-                  role: 'system',
-                  content:
-                    'Your last response was empty (no text and no tool calls). Please respond to the user. If you have nothing to say, provide a brief acknowledgment.',
-                });
-              }
-              for (const reminder of engine.drainSystemReminders()) {
-                base.push({
-                  role: 'user',
-                  content: `<system-reminder>\n\n${reminder}\n\n</system-reminder>`,
-                });
+              const trailing = buildSystemReminderMessage([
+                ...footerMessages.map(message => message.content),
+                ...(identicalCallNudgeActive ? [IDENTICAL_CALL_NUDGE] : []),
+                ...(brokenResponseHintActive ? [BROKEN_RESPONSE_HINT] : []),
+                ...engine.drainSystemReminders(),
+              ]);
+              if (trailing) {
+                base.push(trailing);
               }
               // Lazy description (D3): when a non-vision model is about to
               // receive an undescribed image, describe it now (once-cached into
@@ -1153,7 +1198,12 @@ export function createConversationService({
           // T2  prompt the user to retry on other HTTP statuses (auth too)
           //     after T1 is exhausted.
           // T3  fail fast on transport errors and context-window overflow.
-          const response = await runWithRetry(provider, chatRequest);
+          const response = await runWithRetry(provider, chatRequest, () => {
+            if (deltasEmitted) {
+              emit({ kind: 'streamReset' });
+              deltasEmitted = false;
+            }
+          });
 
           // ── Deduplicate parallel identical tool calls ─────────────────
           // A degenerate model loop can spew a massive batch of identical
@@ -1173,6 +1223,14 @@ export function createConversationService({
             }
             toolCalls = deduped;
           }
+
+          // Guarantee a stable, non-empty id for every tool call. Providers may
+          // omit the id (e.g. Ollama), but the session, the batch event, and the
+          // TUI all correlate tool calls by this id, so it must always be set.
+          const resolvedToolCalls: ResolvedToolCall[] = toolCalls.map(tc => ({
+            ...tc,
+            id: tc.id ?? randomUUID(),
+          }));
 
           const assistantText = response.message ?? '';
           const isBrokenResponse =
@@ -1294,6 +1352,7 @@ export function createConversationService({
             emit({ kind: 'reasoning', content: response.reasoning });
             emit({ kind: 'reasoningComplete' });
           }
+          deltasEmitted = false;
 
           // Iteration-limit check for tool-call rounds. Runs before the
           // assistant append so a limit hit doesn't leave a dangling turn.
@@ -1303,6 +1362,7 @@ export function createConversationService({
               emit({ kind: 'assistantMessage', content: assistantText });
               emit({ kind: 'assistantMessageComplete' });
             }
+            deltasEmitted = false;
 
             // ── Feature 2: identical tool-call streak detection ────────
             if (toolCalls.length === 1) {
@@ -1398,14 +1458,15 @@ export function createConversationService({
           // Every assistant message is its own turn.
           sessionManager.appendAssistantMessage(
             response.message ?? '',
-            toolCalls.length > 0 ? toolCalls : undefined
+            resolvedToolCalls.length > 0 ? resolvedToolCalls : undefined
           );
 
-          if (toolCalls.length > 0) {
+          if (resolvedToolCalls.length > 0) {
             // Emit the batch start so the TUI can create one TailItem per tool call.
             emit({
               kind: 'toolCallBatch',
-              toolCalls: toolCalls.map(tc => ({
+              toolCalls: resolvedToolCalls.map(tc => ({
+                callId: tc.id,
                 name: tc.name,
                 arguments: tc.arguments,
               })),
@@ -1413,7 +1474,7 @@ export function createConversationService({
 
             // Execute all tool calls through the shared pipeline.
             const { firstErrorSignature, allSameSignature, allErrors } =
-              await executeToolCalls(toolCalls);
+              await executeToolCalls(resolvedToolCalls);
 
             if (
               firstErrorSignature &&
@@ -1460,15 +1521,29 @@ export function createConversationService({
             emit({ kind: 'assistantMessage', content: assistantMessage });
             emit({ kind: 'assistantMessageComplete' });
           }
+          deltasEmitted = false;
           completedNormally = true;
           return assistantMessage;
         }
+      } catch (err) {
+        // An abort-induced failure is a cancellation, not an error. This is the
+        // same result as a between-rounds cancel.
+        if (turnAbort.signal.aborted) {
+          if (deltasEmitted) {
+            emit({ kind: 'streamReset' });
+            deltasEmitted = false;
+          }
+          return CANCEL_SENTINEL;
+        }
+        throw err;
       } finally {
         turnInFlight = false;
+        cancelled = false;
+        activeTurnAbort = undefined;
         // Any steering messages that never reached a loop boundary targeted a
-        // round that is now over. Discard them and tell the user. The local
-        // `emit` is out of scope here, so use the engine hook directly (same
-        // fire-and-forget pattern as the loop-top absorption).
+        // round that is now over. Discard them and tell the user via the
+        // engine hook directly (same fire-and-forget pattern as the loop-top
+        // absorption).
         if (steeringMessages.length > 0) {
           for (const msg of steeringMessages.splice(0)) {
             engine
@@ -1603,6 +1678,7 @@ export function createConversationService({
     },
     cancelCurrentRequest: () => {
       cancelled = true;
+      activeTurnAbort?.abort();
     },
     steerMessage: async (content: string) => {
       if (turnInFlight) {

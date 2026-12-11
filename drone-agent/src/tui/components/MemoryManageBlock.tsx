@@ -2,8 +2,11 @@ import { Text } from 'ink';
 import type { ReactNode } from 'react';
 import type { DroneColorScheme } from '../theme.js';
 import type { ToolRenderState } from 'drone-core';
-import { tryParseJson } from '../shared/format.js';
+import { summarizeText, tryParseJson } from '../shared/format.js';
 import { Markdown } from './Markdown.js';
+
+/** Maximum recall-value lines rendered in the tail block. */
+const MAX_RECALL_LINES = 15;
 
 export function MemoryManageBlock({
   state,
@@ -35,7 +38,7 @@ export function MemoryManageBlock({
   if (!parsed) {
     return (
       <Text color={scheme.toolResult} wrap="wrap">
-        {`✓ ${result}`}
+        {`✓ ${summarizeText(result, MAX_RECALL_LINES)}`}
       </Text>
     );
   }
@@ -64,7 +67,9 @@ export function MemoryManageBlock({
           <Text color={scheme.toolResult} wrap="wrap">
             {`✓ memory.recall: "${key}"`}
           </Text>
-          <Markdown color={scheme.info}>{value}</Markdown>
+          <Markdown color={scheme.info}>
+            {summarizeText(value, MAX_RECALL_LINES)}
+          </Markdown>
           <Text>{'\n'}</Text>
         </>
       );

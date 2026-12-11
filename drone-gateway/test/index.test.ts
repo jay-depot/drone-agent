@@ -1,4 +1,9 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import { fileURLToPath } from 'node:url';
+
+// Point --config at a file that exists so loadConfig's existsSync guard
+// passes; loadGatewayConfig itself is mocked, so contents are never read.
+const EXISTING_CONFIG_PATH = fileURLToPath(import.meta.url);
 
 const callOrder: string[] = [];
 
@@ -86,6 +91,7 @@ vi.mock('../src/control-api/server.js', () => ({
 
 const { parseArgs, loadConfig, createSpawnBackends, main } =
   await import('../src/index.js');
+const { GatewayEngine } = await import('../src/engine.js');
 
 describe('parseArgs', () => {
   const originalArgv = process.argv;
@@ -179,7 +185,7 @@ describe('main', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     callOrder.length = 0;
-    process.argv = ['node', 'drone-gateway'];
+    process.argv = ['node', 'drone-gateway', '--config', EXISTING_CONFIG_PATH];
     mockLoadGatewayConfig.mockResolvedValue({
       coordinatorUrl: 'http://localhost:8080',
       serviceAdapters: [],
@@ -245,6 +251,31 @@ describe('main', () => {
     await vi.waitFor(() => expect(mockNodeStart).toHaveBeenCalled());
   });
 
+  it('constructs GatewayEngine with the node handle as the 4th argument (BUG-013)', async () => {
+    mockEngineStart.mockResolvedValue(undefined);
+    mockLoadGatewayConfig.mockResolvedValue({
+      coordinatorUrl: 'http://127.0.0.1:3456',
+      swarmExtension: {
+        id: 'drone-gateway',
+        name: 'Drone Gateway',
+        dataDir: '/tmp/ext',
+        requestTimeoutMs: 15000,
+      },
+      serviceAdapters: [],
+    });
+
+    void main();
+    await vi.waitFor(() => expect(mockEngineStart).toHaveBeenCalled());
+
+    const constructor = GatewayEngine as unknown as ReturnType<typeof vi.fn>;
+    const args = constructor.mock.calls[0];
+    expect(args).toHaveLength(4);
+    // Slot 2 is the coordinator client, slot 3 the extension node handle. When
+    // the node handle is omitted the engine's `node` is undefined and schedule
+    // tools never inject (DRONE-GW-BUG-013).
+    expect(args?.[3]).toBeDefined();
+  });
+
   it('shuts down control API, then engine, then the extension node', async () => {
     mockEngineStart.mockResolvedValue(undefined);
     mockLoadGatewayConfig.mockResolvedValue({
@@ -273,7 +304,8 @@ describe('main', () => {
 
     const shutdown = handlers.get('SIGTERM');
     expect(shutdown).toBeDefined();
-    await shutdown!();
+    shutdown!();
+    await vi.waitFor(() => expect(mockExit).toHaveBeenCalledWith(0));
 
     expect(callOrder).toEqual([
       'node.start',
@@ -283,5 +315,120 @@ describe('main', () => {
     ]);
     expect(mockExit).toHaveBeenCalledWith(0);
     onSpy.mockRestore();
+  });
+
+  const swarmExtensionConfig = {
+    coordinatorUrl: 'http://127.0.0.1:3456',
+    swarmExtension: {
+      id: 'drone-gateway',
+      name: 'Drone Gateway',
+      dataDir: '/tmp/ext',
+      requestTimeoutMs: 15000,
+    },
+    serviceAdapters: [],
+    controlApi: { enabled: true, host: '127.0.0.1', port: 8090 },
+  };
+
+  function captureProcessHandlers(): {
+    handlers: Map<string, (arg?: unknown) => void>;
+    restore: () => void;
+  } {
+    const handlers = new Map<string, (arg?: unknown) => void>();
+    const onSpy = vi.spyOn(process, 'on').mockImplementation(((
+      event: string,
+      handler: (arg?: unknown) => void
+    ) => {
+      handlers.set(event, handler);
+      return process;
+    }) as never);
+    return { handlers, restore: () => onSpy.mockRestore() };
+  }
+
+  function restoreShutdownMocks(): void {
+    mockEngineStop.mockReset();
+    mockEngineStop.mockImplementation(async () => {
+      callOrder.push('engine.stop');
+    });
+    mockControlApiStop.mockReset();
+    mockControlApiStop.mockImplementation(async () => {
+      callOrder.push('controlApi.stop');
+    });
+  }
+
+  it('cleans up then exits 1 on an unhandled rejection', async () => {
+    mockEngineStart.mockResolvedValue(undefined);
+    mockLoadGatewayConfig.mockResolvedValue(swarmExtensionConfig);
+    const { handlers, restore } = captureProcessHandlers();
+    try {
+      void main();
+      await vi.waitFor(() => expect(mockControlApiStart).toHaveBeenCalled());
+
+      const onRejection = handlers.get('unhandledRejection');
+      expect(onRejection).toBeDefined();
+      onRejection!(new Error('boom'));
+
+      await vi.waitFor(() => expect(mockExit).toHaveBeenCalledWith(1));
+      expect(callOrder).toEqual([
+        'node.start',
+        'controlApi.stop',
+        'engine.stop',
+        'node.stop',
+      ]);
+    } finally {
+      restore();
+      restoreShutdownMocks();
+    }
+  });
+
+  it('ignores a second shutdown while one is in flight', async () => {
+    mockEngineStart.mockResolvedValue(undefined);
+    mockLoadGatewayConfig.mockResolvedValue(swarmExtensionConfig);
+    const { handlers, restore } = captureProcessHandlers();
+    try {
+      void main();
+      await vi.waitFor(() => expect(mockControlApiStart).toHaveBeenCalled());
+
+      let release!: () => void;
+      const blocked = new Promise<void>(resolve => {
+        release = resolve;
+      });
+      mockControlApiStop.mockImplementationOnce(() => blocked);
+
+      const onSigterm = handlers.get('SIGTERM');
+      const onRejection = handlers.get('unhandledRejection');
+      expect(onSigterm).toBeDefined();
+      expect(onRejection).toBeDefined();
+
+      onSigterm!();
+      onRejection!(new Error('boom'));
+
+      release();
+      await vi.waitFor(() => expect(mockExit).toHaveBeenCalledTimes(1));
+      expect(mockControlApiStop).toHaveBeenCalledTimes(1);
+      expect(mockExit).toHaveBeenCalledWith(0);
+    } finally {
+      restore();
+      restoreShutdownMocks();
+    }
+  });
+
+  it('exits 1 even when a cleanup step throws', async () => {
+    mockEngineStart.mockResolvedValue(undefined);
+    mockLoadGatewayConfig.mockResolvedValue(swarmExtensionConfig);
+    const { handlers, restore } = captureProcessHandlers();
+    try {
+      void main();
+      await vi.waitFor(() => expect(mockControlApiStart).toHaveBeenCalled());
+
+      mockEngineStop.mockRejectedValueOnce(new Error('stop failed'));
+      const onRejection = handlers.get('unhandledRejection');
+      expect(onRejection).toBeDefined();
+      onRejection!(new Error('boom'));
+
+      await vi.waitFor(() => expect(mockExit).toHaveBeenCalledWith(1));
+    } finally {
+      restore();
+      restoreShutdownMocks();
+    }
   });
 });

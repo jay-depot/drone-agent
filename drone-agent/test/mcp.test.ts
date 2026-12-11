@@ -36,7 +36,11 @@ import {
 } from 'drone-core';
 
 import { mcpPlugin } from '../src/plugins/mcp/index.js';
-import { startFakeMcpServer } from './mcp-fake-server.js';
+import { createMockFetch, startFakeMcpServer } from './mcp-fake-server.js';
+import {
+  readMcpAuthRecord,
+  writeMcpAuthRecord,
+} from '../src/plugins/mcp/oauth/credentials.js';
 
 import { createTestEngine } from './helpers.js';
 
@@ -721,5 +725,61 @@ describe('mcp plugin integration (stdio child)', () => {
 
     const header = await headerFragments(engine);
     expect(header).toContain('- demo (1 tool)');
+  });
+});
+
+describe('mcp oauth integration (streamable_http)', () => {
+  const savedFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = savedFetch;
+  });
+
+  function authServerConfig(url = 'http://localhost:9999/mcp') {
+    return { transport: 'streamable_http', url, auth: { enabled: true } };
+  }
+
+  it('reports authRequired: true in server_status after a 401', async () => {
+    globalThis.fetch = createMockFetch({ forceHttpError: 401 }).fetch;
+    const engine = await bootWithServers({ github: authServerConfig() });
+    const github = await statusOf(engine, 'github');
+    expect(github.authRequired).toBe(true);
+    expect(github.authStatus).toBe('auth_required');
+  });
+
+  it('registers the authorize and logout tools for an auth-enabled server', async () => {
+    globalThis.fetch = createMockFetch({ forceHttpError: 401 }).fetch;
+    const engine = await bootWithServers({ github: authServerConfig() });
+    const all = engine.listAllTools().map(t => t.name);
+    expect(all).toContain('mcp__github__authorize');
+    expect(all).toContain('mcp__github__logout');
+  });
+
+  it('does not register auth tools for a non-auth server', async () => {
+    globalThis.fetch = createMockFetch().fetch;
+    const engine = await bootWithServers({
+      plain: { transport: 'streamable_http', url: 'http://localhost:9999/mcp' },
+    });
+    const all = engine.listAllTools().map(t => t.name);
+    expect(all).not.toContain('mcp__plain__authorize');
+    expect(all).not.toContain('mcp__plain__logout');
+  });
+
+  it('logout clears the stored credential and sets authStatus none', async () => {
+    globalThis.fetch = createMockFetch().fetch;
+    const engine = await bootWithServers({ github: authServerConfig() });
+    await writeMcpAuthRecord('github', {
+      issuer: 'http://localhost:9999',
+      clientId: 'client-abc',
+      redirectUri: 'http://127.0.0.1/callback',
+      accessToken: 'tok',
+    });
+    const result = JSON.parse(
+      toToolResultContent(await engine.executeTool('mcp__github__logout', {}))
+    );
+    expect(result.status).toBe('logged_out');
+    expect(await readMcpAuthRecord('github')).toBeUndefined();
+    const github = await statusOf(engine, 'github');
+    expect(github.authStatus).toBe('none');
   });
 });

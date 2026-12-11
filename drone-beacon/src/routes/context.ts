@@ -23,6 +23,7 @@ function coordinatorFetch(url: string, init?: RequestInit): Promise<Response> {
 let coordinatorClient: CoordinatorClient | undefined;
 let beaconHost = 'localhost';
 let beaconPort = 3457;
+let beaconUseHttps = false;
 
 export { setBeaconInfo, getBeaconInfo } from '../beacon-info.js';
 export type { BeaconInfo } from '../beacon-info.js';
@@ -68,8 +69,13 @@ export function setBeaconAddress(host: string, port: number) {
   beaconPort = port;
 }
 
+export function setBeaconUseHttps(useHttps: boolean) {
+  beaconUseHttps = useHttps;
+}
+
 export function getBeaconUrl(): string {
-  return `http://${beaconHost}:${beaconPort}`;
+  const scheme = beaconUseHttps ? 'https' : 'http';
+  return `${scheme}://${beaconHost}:${beaconPort}`;
 }
 
 /**
@@ -201,6 +207,7 @@ export async function triggerCoordinatorSync(): Promise<{
   synced?: {
     personas: number;
     skills: number;
+    macros: number;
     knowledge: number;
     fragments: number;
     configs: number;
@@ -234,6 +241,14 @@ export async function triggerCoordinatorSync(): Promise<{
       db.deleteCoordinatorGlobalSkillsNotIn(
         new Set(skills.filter(s => s.personaId === null).map(s => s.id))
       );
+    }
+
+    const macros = await client.fetchMacros();
+    for (const macro of macros) {
+      db.upsertMacroFromCoordinator(macro);
+    }
+    if (macros.length > 0) {
+      db.deleteCoordinatorMacrosNotIn(new Set(macros.map(m => m.id)));
     }
 
     // Sync knowledge from coordinator
@@ -280,13 +295,14 @@ export async function triggerCoordinatorSync(): Promise<{
     }
 
     logger.info(
-      `Synced ${personas.length} personas, ${skills.length} skills, ${knowledgeCount} knowledge entries, ${fragmentCount} fragments, and ${configCount} config entries from coordinator`
+      `Synced ${personas.length} personas, ${skills.length} skills, ${macros.length} macros, ${knowledgeCount} knowledge entries, ${fragmentCount} fragments, and ${configCount} config entries from coordinator`
     );
     return {
       success: true,
       synced: {
         personas: personas.length,
         skills: skills.length,
+        macros: macros.length,
         knowledge: knowledgeCount,
         fragments: fragmentCount,
         configs: configCount,

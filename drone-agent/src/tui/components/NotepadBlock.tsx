@@ -2,8 +2,11 @@ import { Text } from 'ink';
 import type { ReactNode } from 'react';
 import type { DroneColorScheme } from '../theme.js';
 import type { ToolRenderState } from 'drone-core';
-import { tryParseJson } from '../shared/format.js';
+import { summarizeText, tryParseJson } from '../shared/format.js';
 import { Markdown } from './Markdown.js';
+
+/** Maximum content lines rendered in the tail block. */
+const MAX_CONTENT_LINES = 15;
 
 export function NotepadBlock({ state }: { state: ToolRenderState }): ReactNode {
   const scheme = state.scheme as DroneColorScheme;
@@ -30,7 +33,7 @@ export function NotepadBlock({ state }: { state: ToolRenderState }): ReactNode {
   if (!parsed) {
     return (
       <Text color={scheme.toolResult} wrap="wrap">
-        {`✓ ${result}`}
+        {`✓ ${summarizeText(result, MAX_CONTENT_LINES)}`}
       </Text>
     );
   }
@@ -75,7 +78,7 @@ export function NotepadBlock({ state }: { state: ToolRenderState }): ReactNode {
           syntaxColors={state.syntaxColors}
           codeBackground={state.codeBackground}
         >
-          {content}
+          {summarizeText(content, MAX_CONTENT_LINES)}
         </Markdown>
         <Text>{'\n'}</Text>
       </>

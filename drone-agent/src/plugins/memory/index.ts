@@ -50,11 +50,6 @@ export const memoryPlugin: DronePlugin = {
     const projectDir = process.cwd();
     const memoryDir = resolveMemoryDir(projectDir);
 
-    // Lazy loader: all loaded entries, keyed by their sanitized key.
-    // We keep an in-memory cache so repeated reads avoid disk I/O,
-    // but writes always flush to disk immediately.
-    const cache = new Map<string, MemoryEntry>();
-
     // ── capability: DroneMemoryCapability ──────────────────────────────
     const capability: DroneMemoryCapability = {
       store: async (key, value, tags) => {
@@ -62,13 +57,11 @@ export const memoryPlugin: DronePlugin = {
           throw new Error('Memory is disabled by configuration.');
         }
         return withKeyLock(`memory:${sanitizeKey(key)}`, async () => {
-          const existing =
-            cache.get(key) ?? (await readMemoryEntry(memoryDir, key));
+          const existing = await readMemoryEntry(memoryDir, key);
           const entry = existing
             ? updateMemoryEntry(existing, value, tags)
             : createMemoryEntry(key, value, tags);
 
-          cache.set(entry.key, entry);
           await writeMemoryEntry(memoryDir, entry);
           registration.logger.info(`memory stored: ${entry.key}`);
           return entry;
@@ -79,15 +72,7 @@ export const memoryPlugin: DronePlugin = {
         if (!config.enabled) {
           return null;
         }
-        const cached = cache.get(key);
-        if (cached) {
-          return cached;
-        }
-        const entry = await readMemoryEntry(memoryDir, key);
-        if (entry) {
-          cache.set(entry.key, entry);
-        }
-        return entry;
+        return readMemoryEntry(memoryDir, key);
       },
 
       list: async prefix => {
@@ -109,7 +94,6 @@ export const memoryPlugin: DronePlugin = {
           return false;
         }
         return withKeyLock(`memory:${sanitizeKey(key)}`, async () => {
-          cache.delete(key);
           return deleteMemoryEntry(memoryDir, key);
         });
       },
@@ -119,15 +103,13 @@ export const memoryPlugin: DronePlugin = {
           return null;
         }
         return withKeyLock(`memory:${sanitizeKey(key)}`, async () => {
-          const existing =
-            cache.get(key) ?? (await readMemoryEntry(memoryDir, key));
+          const existing = await readMemoryEntry(memoryDir, key);
           if (!existing) {
             return null;
           }
           const { value, tags } = patch(existing);
           const entry = updateMemoryEntry(existing, value, tags);
 
-          cache.set(entry.key, entry);
           await writeMemoryEntry(memoryDir, entry);
           registration.logger.info(`memory edited: ${entry.key}`);
           return entry;
@@ -429,7 +411,6 @@ export const memoryPlugin: DronePlugin = {
 
     // ── lifecycle hooks ────────────────────────────────────────────────
 
-    // onPluginsLoaded: log memory status and load cache
     registration.hooks.onPluginsLoaded(async () => {
       if (!config.enabled) {
         registration.logger.info('memory plugin disabled by configuration.');

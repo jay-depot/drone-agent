@@ -1,6 +1,7 @@
 import { getDatabase } from './init.js';
 import { logger } from '../logger.js';
 import type { DroneSessionSnapshot } from 'drone-core';
+import { STREAM_DELTA_KINDS } from 'drone-core';
 
 const LIVE_STATUSES = new Set(['active', 'stale']);
 /** A non-live TARGET status stops the clock; the caller checks the from-status. */
@@ -151,7 +152,7 @@ export function listSwarmSessions(options?: {
   const sortDir = options?.sortDirection === 'ASC' ? 'ASC' : 'DESC';
   query += ` ORDER BY ${sortCol} ${sortDir}`;
 
-  if (options?.limit) {
+  if (options?.limit !== undefined) {
     query += ' LIMIT ?';
     params.push(options.limit);
   }
@@ -455,8 +456,10 @@ export function getChatFeedEvents(
   limit: number,
   beforeCursor?: string
 ): ChatFeedPage {
-  let where = 'WHERE sessionId = ?';
-  const params: unknown[] = [sessionId];
+  const deltaKinds = [...STREAM_DELTA_KINDS];
+  const placeholders = deltaKinds.map(() => '?').join(', ');
+  let where = `WHERE sessionId = ? AND type NOT IN (${placeholders})`;
+  const params: unknown[] = [sessionId, ...deltaKinds];
   if (beforeCursor) {
     const sep = beforeCursor.indexOf(':');
     const createdAt = Number(beforeCursor.slice(0, sep));

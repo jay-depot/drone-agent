@@ -95,7 +95,14 @@ export const createPersonaAssignmentSurface: SurfaceFactory = (
     mentioned: boolean
   ): Promise<{ response: string | null; handled: boolean }> {
     const { text: preamble, ids } = buildPreamble();
-    const text = preamble + messages.map(formatChatTurn).join('\n');
+    // Lead the turn with the conversation's human-readable name when the
+    // adapter supplies one (BUG-011): the agent otherwise sees only the raw
+    // room ID and cannot tell "Council" from any other room.
+    const convName = messages[0]?.conversationName?.trim();
+    const text =
+      (convName ? `[conversation: ${convName}]\n` : '') +
+      preamble +
+      messages.map(formatChatTurn).join('\n');
     const kind = messages[0]?.conversationKind ?? 'dm';
     const reminder = composeSystemReminder(mode, kind, mentioned);
 
@@ -200,13 +207,26 @@ export const createPersonaAssignmentSurface: SurfaceFactory = (
       await ctx.postMessage(conversationId, reply!.trim());
   }
 
-  /** Fire every due wake-up, oldest first. Serialized by the lifecycle tail. */
+  /**
+   * Fire every due wake-up, oldest first. Each row is claimed before its turn
+   * runs, so an overlapping tick skips a row a previous tick already holds.
+   */
   async function fireDue(): Promise<void> {
     const store = ctx.wakeupStore;
     if (!store || disposed) return;
     const due = store.due(conversationId, Date.now());
     for (const w of due) {
-      await runWake(w);
+      if (!store.claim(w.id)) continue;
+      try {
+        await runWake(w);
+      } catch (err) {
+        logger.error(
+          { err, conversationId, wakeupId: w.id },
+          'wake-up run failed unexpectedly'
+        );
+      } finally {
+        store.release(w.id);
+      }
     }
   }
 
@@ -245,7 +265,7 @@ export const createPersonaAssignmentSurface: SurfaceFactory = (
   }
 
   return {
-    id: `persona-assignment-${conversationId}`,
+    id: `persona-assignment-${ctx.adapterId}-${conversationId}`,
     type: 'persona-assignment',
     handleMessage: (msg: AdapterMessage) => ingest([msg]),
     handleBatch: (messages: AdapterMessage[]) => ingest(messages),

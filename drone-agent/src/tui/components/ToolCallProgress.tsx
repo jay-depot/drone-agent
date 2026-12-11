@@ -21,12 +21,15 @@ export function ToolCallProgress({
   result,
   status,
   scheme,
+  outputLines,
 }: {
   name: string;
   args: Record<string, unknown>;
   result?: string;
   status: 'running' | 'done' | 'error';
   scheme: DroneColorScheme;
+  /** Accumulated streaming output lines emitted during execution. */
+  outputLines?: string[];
 }): ReactNode {
   const color =
     status === 'error'
@@ -40,6 +43,10 @@ export function ToolCallProgress({
 
   const text = `${indicator} ${name}(${argsPreview})`;
   const resultText = result ? `\n${preview(result, 500)}` : '';
+  const progressText =
+    outputLines && outputLines.length > 0
+      ? `\n${preview(outputLines.join(''), PREVIEW_MAX)}`
+      : '';
   // Trailing newline so consecutive tool calls (and the entry that
   // follows) are visually separated in the scrollback.
   const trailing = '\n';
@@ -47,6 +54,7 @@ export function ToolCallProgress({
   return (
     <Text color={color} wrap="wrap">
       {text}
+      {progressText}
       {resultText}
       {trailing}
     </Text>

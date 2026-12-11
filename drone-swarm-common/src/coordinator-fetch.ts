@@ -1,67 +1,29 @@
 import http from 'http';
 import https from 'https';
-import type { PeerCertificate, TLSSocket } from 'tls';
-import type { TlsIdentity } from './tls.js';
 
 /**
- * Build the `checkServerIdentity` override used for coordinator TLS
- * connections. When `expectedFingerprint` is provided the server's SHA-256
- * certificate fingerprint is verified against it (TOFU-style MITM protection
- * without a trusted CA). When no fingerprint is known yet (first connection)
- * `onFirstFingerprint` is called with the observed fingerprint so the caller
- * can persist it; the connection is still accepted — this is the intentional
- * Trust-On-First-Use window.
+ * Create a fetch-compatible function that pins the peer TLS certificate.
+ *
+ * The peer (coordinator or beacon) uses a self-signed TLS certificate. A
+ * self-signed certificate is its own root, so passing the peer's PEM as the
+ * `ca` option makes Node validate the peer against that exact pinned
+ * certificate — no other certificate chains to it, so an attacker certificate
+ * is rejected. The `ca` value IS the pin, so the hostname check is unnecessary
+ * and is replaced with a no-op `checkServerIdentity`.
  */
-export function buildCheckServerIdentity(
-  expectedFingerprint: string | undefined,
-  onFirstFingerprint?: (fp: string) => void
-): (hostname: string, cert: PeerCertificate) => Error | undefined {
-  return (_hostname, cert) => {
-    const raw = cert.fingerprint256;
-    if (!raw) {
-      return new Error('TLS: coordinator certificate has no fingerprint');
-    }
-    const observed = raw.replace(/:/g, '').toLowerCase();
-    if (expectedFingerprint) {
-      if (observed !== expectedFingerprint.toLowerCase()) {
-        return new Error(
-          `TLS: coordinator certificate fingerprint mismatch — expected ${expectedFingerprint} but got ${observed}. Possible MITM attack.`
-        );
-      }
-    } else {
-      onFirstFingerprint?.(observed);
-    }
-    return undefined;
-  };
+export interface PinnedFetchOptions {
+  baseUrl: string;
+  expectedCertPem?: string;
+  tlsIdentity?: { certPem: string; keyPem: string };
+  timeoutMs?: number;
 }
 
-/**
- * Create a fetch-compatible function that connects to a coordinator.
- *
- * The coordinator uses a self-signed TLS certificate so standard CA
- * validation is disabled (`rejectUnauthorized: false`). MITM protection is
- * instead provided by certificate-fingerprint pinning via
- * `checkServerIdentity`: when `expectedCoordinatorFingerprint` is supplied the
- * server certificate is verified against that pinned SHA-256 hash. On the very
- * first connection — before the fingerprint is known — any certificate is
- * accepted and `onFirstFingerprint` is called so the caller can persist the
- * observed fingerprint for subsequent connections (TOFU).
- *
- * CodeQL note: `rejectUnauthorized: false` is intentional. CA validation is
- * inapplicable to self-signed certificates; MITM protection is provided by the
- * fingerprint check above.
- */
-export function createCoordinatorFetch(
-  baseUrl: string,
-  expectedCoordinatorFingerprint?: string,
-  onFirstFingerprint?: (fp: string) => void,
-  tlsIdentity?: TlsIdentity,
-  timeoutMs?: number
-): typeof fetch {
+export function createPinnedFetch(options: PinnedFetchOptions): typeof fetch {
+  const { baseUrl, expectedCertPem, tlsIdentity, timeoutMs } = options;
   const urlObj = new URL(baseUrl);
   const isHttps = urlObj.protocol === 'https:';
 
-  return async function coordinatorFetch(
+  return async function pinnedFetch(
     url: string | URL | Request,
     init?: RequestInit
   ): Promise<Response> {
@@ -83,16 +45,23 @@ export function createCoordinatorFetch(
       };
 
       if (isHttps) {
-        // codeql[js/disabling-certificate-verification]
-        (options as https.RequestOptions).rejectUnauthorized = false;
-        (options as https.RequestOptions).checkServerIdentity =
-          buildCheckServerIdentity(
-            expectedCoordinatorFingerprint,
-            onFirstFingerprint
+        if (!expectedCertPem) {
+          reject(
+            new Error(
+              'HTTPS peer requires a pinned certificate (expectedCertPem)'
+            )
           );
+          return;
+        }
+        const o = options as https.RequestOptions;
+        o.ca = expectedCertPem;
+        // The `ca` value pins the exact peer certificate, so the hostname check
+        // is not needed. The self-signed leaf is its own root; no other
+        // certificate chains to it.
+        o.checkServerIdentity = () => undefined;
         if (tlsIdentity) {
-          (options as https.RequestOptions).cert = tlsIdentity.certPem;
-          (options as https.RequestOptions).key = tlsIdentity.keyPem;
+          o.cert = tlsIdentity.certPem;
+          o.key = tlsIdentity.keyPem;
         }
       }
 
@@ -110,35 +79,6 @@ export function createCoordinatorFetch(
           );
         });
       });
-
-      // `checkServerIdentity` is never invoked when `rejectUnauthorized` is
-      // false (Node skips server-identity verification), so observe the peer
-      // certificate ourselves once the TLS handshake completes. This both
-      // records the fingerprint on first contact (TOFU) and enforces the
-      // pinned fingerprint on subsequent connections.
-      if (isHttps) {
-        req.on('socket', socket => {
-          socket.on('secureConnect', () => {
-            const cert = (socket as TLSSocket).getPeerCertificate();
-            const raw = cert?.fingerprint256;
-            if (!raw) {
-              return;
-            }
-            const observed = raw.replace(/:/g, '').toLowerCase();
-            if (expectedCoordinatorFingerprint) {
-              if (observed !== expectedCoordinatorFingerprint.toLowerCase()) {
-                req.destroy(
-                  new Error(
-                    `TLS: coordinator certificate fingerprint mismatch — expected ${expectedCoordinatorFingerprint} but got ${observed}. Possible MITM attack.`
-                  )
-                );
-              }
-            } else {
-              onFirstFingerprint?.(observed);
-            }
-          });
-        });
-      }
 
       if (timeoutMs && timeoutMs > 0) {
         req.setTimeout(timeoutMs, () => {
@@ -159,4 +99,22 @@ export function createCoordinatorFetch(
       req.end();
     });
   };
+}
+
+/**
+ * Create a fetch-compatible function that connects to a coordinator. Thin
+ * wrapper over {@link createPinnedFetch}, kept for existing call sites.
+ */
+export function createCoordinatorFetch(
+  baseUrl: string,
+  expectedCoordinatorCertPem?: string,
+  tlsIdentity?: { certPem: string; keyPem: string },
+  timeoutMs?: number
+): typeof fetch {
+  return createPinnedFetch({
+    baseUrl,
+    expectedCertPem: expectedCoordinatorCertPem,
+    tlsIdentity,
+    timeoutMs,
+  });
 }

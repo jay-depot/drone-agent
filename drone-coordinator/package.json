@@ -1,19 +1,40 @@
 {
   "name": "drone-coordinator",
-  "version": "1.0.0",
+  "version": "0.1.1",
   "description": "Global hub for drone swarm coordination",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jay-depot/drone-agent.git",
+    "directory": "drone-coordinator"
+  },
+  "homepage": "https://github.com/jay-depot/drone-agent#readme",
+  "bugs": {
+    "url": "https://github.com/jay-depot/drone-agent/issues"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
     "drone-coordinator": "./bin/drone-coordinator"
   },
+  "files": [
+    "dist",
+    "bin",
+    "dist/ui"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
-    "build": "tsc -b",
+    "build": "tsc -b && node scripts/copy-ui.mjs",
     "typecheck": "tsc -b --pretty false",
     "clean": "rm -rf dist tsconfig.tsbuildinfo",
     "start": "node ./bin/drone-coordinator",
-    "test": "vitest run"
+    "test": "vitest run",
+    "prepack": "pnpm run build"
   },
   "keywords": [],
   "author": "",
@@ -21,10 +42,10 @@
   "dependencies": {
     "@fastify/cors": "^11.2.0",
     "@fastify/rate-limit": "^11.2.0",
-    "@fastify/static": "^10.1.2",
+    "@fastify/static": "^10.1.12",
     "@fastify/websocket": "^11.2.0",
     "better-sqlite3": "^11.8.1",
-    "drone-coordinator-ui": "workspace:*",
+    "drone-common": "workspace:*",
     "drone-core": "workspace:*",
     "drone-swarm-common": "workspace:*",
     "fastify": "^5.12.6",

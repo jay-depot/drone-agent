@@ -9,6 +9,7 @@ import {
 } from 'drone-core';
 import { SkillsRecallBlock } from '../../tui/components/SkillsRecallBlock.js';
 import { appendSyntheticToolExchange } from '../../shared/synthetic-tool-exchange.js';
+import { resolveToolResultBudget } from '../../runtime/cap-tool-result.js';
 import { SkillsListBlock } from '../../tui/components/SkillsListBlock.js';
 import { SkillsCreateBlock } from '../../tui/components/SkillsCreateBlock.js';
 import type {
@@ -449,6 +450,11 @@ export const skillsPlugin: DronePlugin = {
               toolCallId: `skills-recall-${randomUUID()}`,
               arguments: { id },
               content: raw,
+              maxTokens: resolveToolResultBudget(
+                ctx.engine.getConfig?.()?.session ?? {
+                  contextWindowTokens: 32768,
+                }
+              ),
             });
           }
 

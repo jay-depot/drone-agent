@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   loadConfigFile,
   mergeConfig,
+  defaultCaConfig,
   validateConfigFile,
 } from '../src/config-file.js';
 
@@ -16,7 +17,6 @@ describe('validateConfigFile', () => {
       webPort: 8080,
       webHost: '127.0.0.1',
       dbPath: '/tmp/x.db',
-      useHttps: false,
       sessionEnd: {
         type: 'command',
         command: 'echo done {session_id}',
@@ -59,7 +59,7 @@ describe('validateConfigFile', () => {
       '"dbPath" must be a string',
     ]);
     expect(validateConfigFile({ useHttps: 'yes' })).toEqual([
-      '"useHttps" must be a boolean',
+      'unknown key "useHttps"',
     ]);
   });
 
@@ -248,6 +248,26 @@ describe('validateConfigFile', () => {
     ).toEqual(['unknown key "embedding.extra"']);
   });
 
+  it('accepts the embedding.enabled opt-out flag', () => {
+    expect(
+      validateConfigFile({
+        embedding: {
+          enabled: false,
+          backend: 'onnx',
+          model: 'nomic-embed-text-v1.5',
+        },
+      })
+    ).toEqual([]);
+  });
+
+  it('rejects a non-boolean embedding.enabled', () => {
+    expect(
+      validateConfigFile({
+        embedding: { enabled: 'no', backend: 'onnx', model: 'x' },
+      })
+    ).toEqual(['"embedding.enabled" must be a boolean']);
+  });
+
   it('accepts a valid wikiIndex block', () => {
     expect(
       validateConfigFile({
@@ -279,6 +299,30 @@ describe('validateConfigFile', () => {
     expect(
       validateConfigFile({ wikiIndex: { writeReindexDebounceMs: '5000' } })
     ).toEqual(['"wikiIndex.writeReindexDebounceMs" must be a finite number']);
+  });
+
+  it('accepts a valid ca block and fills the default', () => {
+    expect(validateConfigFile({ ca: { clientCertTtlHours: 12 } })).toEqual([]);
+    expect(validateConfigFile({ ca: {} })).toEqual([]);
+    expect(defaultCaConfig()).toEqual({ clientCertTtlHours: 24 });
+  });
+
+  it('rejects a non-positive clientCertTtlHours', () => {
+    expect(validateConfigFile({ ca: { clientCertTtlHours: 0 } })).toEqual([
+      '"ca.clientCertTtlHours" must be a positive finite number',
+    ]);
+    expect(validateConfigFile({ ca: { clientCertTtlHours: -1 } })).toEqual([
+      '"ca.clientCertTtlHours" must be a positive finite number',
+    ]);
+    expect(
+      validateConfigFile({ ca: { clientCertTtlHours: Infinity } })
+    ).toEqual(['"ca.clientCertTtlHours" must be a positive finite number']);
+  });
+
+  it('rejects unknown keys inside the ca block', () => {
+    expect(validateConfigFile({ ca: { ttl: 12 } })).toEqual([
+      'unknown key "ca.ttl"',
+    ]);
   });
 });
 

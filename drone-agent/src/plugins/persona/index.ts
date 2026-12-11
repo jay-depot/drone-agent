@@ -21,6 +21,7 @@ import type {
 } from 'drone-core';
 import { filterByGlobPatterns } from 'drone-core';
 import { personaCreateWorkflow } from './wizard.js';
+import { getRejectedPersonas } from './loader.js';
 
 // Re-export capability type from drone-core for backward compatibility.
 export type { DronePersonaCapability } from 'drone-core';
@@ -98,9 +99,9 @@ export const personaPlugin: DronePlugin = {
     function applyToolPremount(): void {
       // Unmount all currently-mounted non-runtime tools.
       for (const tool of registration.listMountedTools()) {
-        if (!tool.name.startsWith('runtime__')) {
-          registration.unmountTool(tool.name);
-        }
+        if (tool.name.startsWith('runtime__')) continue;
+        if (tool.preventUnmount) continue;
+        registration.unmountTool(tool.name);
       }
       // Mount the active persona's premounted tools.
       const premount = activePersona?.premountedTools;
@@ -146,7 +147,9 @@ export const personaPlugin: DronePlugin = {
 
       return allTools.filter(t => {
         if (premountedNames.has(t.name)) return true;
-        if (t.alwaysVisible) return notExcluded?.has(t.name) ?? true;
+        if (t.alwaysVisible || t.defaultMounted) {
+          return notExcluded?.has(t.name) ?? true;
+        }
         if (!includedByAllowedTools) return !t.defaultHidden;
         return includedByAllowedTools.has(t.name);
       });
@@ -394,6 +397,14 @@ export const personaPlugin: DronePlugin = {
       const swarmEnabled = registration
         .listPlugins()
         .some(p => p.id === 'swarm' && p.enabled);
+
+      const rejected = getRejectedPersonas().find(r => r.id === candidate);
+      if (explicit && rejected) {
+        throw new Error(
+          `persona "${candidate}" could not be loaded: ${rejected.reason}`
+        );
+      }
+
       const message = swarmEnabled
         ? `persona "${candidate}" not found. Swarm personas are loaded, but ` +
           `none has id "${candidate}" — check the id and its scope ` +

@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { publishMutationEvent } from '../ws-pubsub.js';
 import { EXTENSION_PROTOCOL_VERSION } from 'drone-core';
-import { getClientCertFingerprint } from '../mtls.js';
+import { evaluateClientCertProof, getClientCertFingerprint } from '../mtls.js';
 import { buildBeaconView } from '../beacon-view.js';
 import { isLoopbackIp } from '../ip.js';
 import type {
@@ -10,9 +10,15 @@ import type {
   CreateSessionRequest,
   EndSessionRequest,
   BeaconStatusResponse,
+  IssueClientCertBody,
 } from '../types.js';
 import * as db from '../db/index.js';
-import { verifyBeaconSignature } from 'drone-swarm-common';
+import {
+  verifyBeaconSignature,
+  signCsr,
+  csrPublicKeyBase64,
+} from 'drone-swarm-common';
+import { getSwarmCa, getClientCertTtlHours } from '../ca.js';
 
 export default function beaconRoutes(app: FastifyInstance) {
   // === Beacon Routes (Legacy - for backwards compatibility) ===
@@ -29,19 +35,26 @@ export default function beaconRoutes(app: FastifyInstance) {
             error: `Unsupported extension protocol version: ${request.body.extension.protocolVersion}`,
           });
         }
-        // Verify the presented client certificate matches the TLS fingerprint
-        // the beacon claims. This prevents a beacon from registering with a
-        // fingerprint it doesn't actually hold (spoofing).
-        const presentedFingerprint = getClientCertFingerprint(request);
+        // Verify the presented client certificate proves the claimed TLS
+        // identity (ADR 317). A CA-issued cert whose leaf public key matches
+        // body.publicKey is the strong proof — it wins even over a stale
+        // fingerprint claim, and the presented cert's own fingerprint is
+        // what gets recorded. The legacy fingerprint comparison still admits
+        // not-yet-enrolled nodes. Any other certificate presentation is
+        // treated as a spoof attempt.
+        const proof = evaluateClientCertProof(
+          request,
+          request.body.tlsFingerprint
+        );
+        const caKeyMatchesClaim =
+          proof.kind === 'ca-issued' &&
+          proof.publicKey === request.body.publicKey;
         if (
-          request.body.tlsFingerprint &&
-          presentedFingerprint &&
-          presentedFingerprint !==
-            request.body.tlsFingerprint.replace(/:/g, '').toLowerCase()
+          proof.kind === 'mismatch' ||
+          (proof.kind === 'ca-issued' && !caKeyMatchesClaim)
         ) {
           return reply.code(403).send({
-            error:
-              'Client certificate fingerprint does not match the claimed TLS fingerprint',
+            error: 'Client certificate does not prove the claimed TLS identity',
           });
         }
         const trustReq: RegisterBeaconTrustRequest = {
@@ -50,7 +63,10 @@ export default function beaconRoutes(app: FastifyInstance) {
           host: request.body.host,
           port: request.body.port,
           publicKey: request.body.publicKey,
-          tlsFingerprint: request.body.tlsFingerprint,
+          tlsFingerprint:
+            proof.kind === 'ca-issued'
+              ? getClientCertFingerprint(request)
+              : request.body.tlsFingerprint,
           fingerprintConfirmed: request.body.fingerprintConfirmed,
           extension: request.body.extension,
         };
@@ -68,9 +84,6 @@ export default function beaconRoutes(app: FastifyInstance) {
             defaultSpawnRoot: request.body.defaultSpawnRoot,
           });
           const response: BeaconStatusResponse = { status: trust.status };
-          if (trust.verificationCode) {
-            response.verificationCode = trust.verificationCode;
-          }
           return reply.code(201).send(response);
         } catch (err) {
           if (
@@ -89,10 +102,10 @@ export default function beaconRoutes(app: FastifyInstance) {
     }
   );
 
-  // Confirm the coordinator fingerprint. Called by the beacon the moment its
-  // compare-only /trust-coordinator handshake matches. The signature binds the
-  // announce to the beacon's Ed25519 identity (not proof-of-human — that is the
-  // warning copy + the human checking the beacon id/name/host in the UI).
+  // Confirm the coordinator fingerprint. Called by the beacon once it has
+  // pinned the coordinator certificate. The signature binds the announce to the
+  // beacon's Ed25519 identity (not proof-of-human — that is the warning copy +
+  // the human checking the beacon id/name/host in the UI).
   app.post<{ Params: { id: string }; Body: unknown }>(
     '/beacons/trust/:id/confirm-fingerprint',
     async (request, reply) => {
@@ -180,9 +193,6 @@ export default function beaconRoutes(app: FastifyInstance) {
           socketIsLocal: isLoopbackIp(request.ip),
         });
         const response: BeaconStatusResponse = { status: trust.status };
-        if (trust.verificationCode) {
-          response.verificationCode = trust.verificationCode;
-        }
         return reply.code(201).send(response);
       } catch (err) {
         if (
@@ -217,6 +227,85 @@ export default function beaconRoutes(app: FastifyInstance) {
     return db.listBeaconTrust();
   });
 
+  // === Client-Cert Issuance (ADR 317) ===
+  //
+  // Any node whose registered Ed25519 public key matches the CSR's public key
+  // self-serves a short-lived X.509 client cert signed by the swarm CA. The
+  // request must be signed by the node's identity key over
+  // `${nodeId}:${timestamp}:${csrPem}` (verified BEFORE signing) so a stolen
+  // CSR cannot mint certs. The route sits in the mTLS exemption list: renewal
+  // must work with an expired or absent client cert (D7).
+  app.post<{ Body: IssueClientCertBody }>(
+    '/beacons/trust/issue',
+    async (request, reply) => {
+      const { nodeId, timestamp, csrPem, sig } = request.body ?? {};
+      if (!nodeId || typeof timestamp !== 'number' || !csrPem || !sig) {
+        return reply.code(400).send({
+          error: 'nodeId, timestamp, csrPem and sig are required',
+          code: 'INVALID_REQUEST',
+        });
+      }
+      const ca = getSwarmCa();
+      if (!ca) {
+        return reply
+          .code(500)
+          .send({ error: 'Swarm CA not loaded', code: 'CA_NOT_LOADED' });
+      }
+      let csrPubKey: string;
+      try {
+        csrPubKey = await csrPublicKeyBase64(csrPem);
+      } catch {
+        return reply.code(400).send({
+          error: 'Malformed CSR',
+          code: 'INVALID_CSR',
+        });
+      }
+      const trust = db.getBeaconTrustByPublicKey(csrPubKey);
+      if (!trust) {
+        return reply.code(404).send({
+          error: 'No registered node holds this identity key',
+          code: 'NODE_NOT_REGISTERED',
+        });
+      }
+      if (trust.status !== 'approved') {
+        return reply.code(403).send({
+          error: 'Node is not approved yet',
+          code: 'NODE_NOT_APPROVED',
+        });
+      }
+      if (nodeId !== trust.beaconId) {
+        return reply.code(403).send({
+          error: 'nodeId does not match the registered node',
+          code: 'NODE_ID_MISMATCH',
+        });
+      }
+      if (Math.abs(Date.now() - timestamp) > 5 * 60_000) {
+        return reply.code(400).send({
+          error: 'timestamp skew too large',
+          code: 'STALE_REQUEST',
+        });
+      }
+      if (
+        !verifyBeaconSignature(
+          trust.publicKey,
+          `${nodeId}:${timestamp}:${csrPem}`,
+          sig
+        )
+      ) {
+        return reply.code(400).send({
+          error: 'Invalid signature',
+          code: 'INVALID_SIGNATURE',
+        });
+      }
+      const issued = await signCsr(ca, csrPem, getClientCertTtlHours());
+      return reply.code(201).send({
+        beaconId: trust.beaconId,
+        certPem: issued.certPem,
+        notAfter: issued.notAfter,
+      });
+    }
+  );
+
   app.delete<{ Params: { id: string } }>(
     '/beacons/trust/:id',
     async (request, reply) => {
@@ -240,7 +329,7 @@ export default function beaconRoutes(app: FastifyInstance) {
         }
         return reply.code(409).send({
           error:
-            'Beacon has not confirmed the coordinator fingerprint yet. Run /trust-coordinator <code> on the beacon first.',
+            'Beacon has not confirmed the coordinator fingerprint yet. The beacon must pin the coordinator certificate first.',
         });
       }
       publishMutationEvent({

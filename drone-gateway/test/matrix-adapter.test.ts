@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import type { AdapterMessage } from '../src/types.js';
+import { MessageTooLargeError } from '../src/errors.js';
 
 // Mock matrix-js-sdk
 const mockCreateClient = vi.fn();
@@ -31,6 +32,7 @@ const mockDbClose = vi.fn();
 
 vi.mock('../src/store/db.js', () => ({
   openGatewayDb: mockOpenGatewayDb,
+  migrateGatewayStateToAdapterKey: vi.fn(),
 }));
 
 vi.mock('../src/store/sqlite-sync-store.js', () => ({
@@ -428,6 +430,40 @@ describe('MatrixServiceAdapter', () => {
       expect(messages).toHaveLength(1);
       expect(messages[0].conversationId).toBe('!council:matrix.org');
       expect(messages[0].conversationKind).toBe('room');
+    });
+
+    it('BUG-011: stamps the conversation with the room name', async () => {
+      adapter = new MatrixServiceAdapter('matrix-1', {
+        homeserverUrl: 'https://matrix.org',
+        accessToken: 'syt_token',
+        userId: '@bot:matrix.org',
+        rooms: ['!council:matrix.org'],
+      });
+
+      const messages: AdapterMessage[] = [];
+      adapter.onMessage(msg => messages.push(msg));
+
+      await adapter.start();
+
+      const timelineHandler = mockOn.mock.calls.find(
+        call => call[0] === 'Room.timeline'
+      )?.[1];
+
+      const room = makeRoomStub({
+        roomId: '!council:matrix.org',
+        name: 'Council',
+        getJoinedMemberCount: vi.fn().mockReturnValue(2),
+        getMember: vi
+          .fn()
+          .mockReturnValue({ name: 'Alice', rawDisplayName: 'Alice' }),
+      });
+
+      const event = makeEventStub();
+
+      timelineHandler(event, room, false, false, { liveEvent: true });
+
+      expect(messages).toHaveLength(1);
+      expect(messages[0].conversationName).toBe('Council');
     });
 
     it('drops events from non-allowlisted rooms', async () => {
@@ -904,6 +940,79 @@ describe('MatrixServiceAdapter', () => {
     it('splitOutbound returns one chunk when splitting is disabled', async () => {
       await makeStartedAdapter({ maxMessageChars: 0 });
       expect(adapter.splitOutbound('x'.repeat(45))).toEqual(['x'.repeat(45)]);
+    });
+  });
+
+  describe('oversize rejection mapping', () => {
+    async function makeStartedAdapter(
+      config: Record<string, unknown> = {}
+    ): Promise<void> {
+      adapter = new MatrixServiceAdapter('matrix-1', {
+        homeserverUrl: 'https://matrix.org',
+        accessToken: 'syt_token',
+        userId: '@bot:matrix.org',
+        ...config,
+      });
+      await adapter.start();
+    }
+
+    it('maps a 413 rejection to MessageTooLargeError with code and message', async () => {
+      await makeStartedAdapter();
+      mockSendHtmlMessage.mockRejectedValueOnce({
+        httpStatus: 413,
+        errcode: 'M_TOO_LARGE',
+        data: { error: 'Event too large' },
+      });
+
+      const err = await adapter
+        .sendMessage('!test:matrix.org', 'hi')
+        .catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(MessageTooLargeError);
+      const typed = err as MessageTooLargeError;
+      expect(typed.adapterId).toBe('matrix-1');
+      expect(typed.conversationId).toBe('!test:matrix.org');
+      expect(typed.platformCode).toBe('M_TOO_LARGE');
+      expect(typed.platformMessage).toBe('Event too large');
+      expect(typed.message).toBe(
+        'Message too large for matrix-1/!test:matrix.org: Event too large (M_TOO_LARGE)'
+      );
+      expect(mockSendTyping).toHaveBeenLastCalledWith(
+        '!test:matrix.org',
+        false,
+        0
+      );
+    });
+
+    it('maps an errcode-only rejection (no httpStatus)', async () => {
+      await makeStartedAdapter();
+      mockSendHtmlMessage.mockRejectedValueOnce({ errcode: 'M_TOO_LARGE' });
+
+      const err = await adapter
+        .sendMessage('!test:matrix.org', 'hi')
+        .catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(MessageTooLargeError);
+      expect((err as MessageTooLargeError).message).toBe(
+        'Message too large for matrix-1/!test:matrix.org (M_TOO_LARGE)'
+      );
+    });
+
+    it('does not map a non-size rejection', async () => {
+      await makeStartedAdapter();
+      const raw = {
+        httpStatus: 403,
+        errcode: 'M_FORBIDDEN',
+        data: { error: 'Forbidden' },
+      };
+      mockSendHtmlMessage.mockRejectedValueOnce(raw);
+
+      const err = await adapter
+        .sendMessage('!test:matrix.org', 'hi')
+        .catch((e: unknown) => e);
+
+      expect(err).not.toBeInstanceOf(MessageTooLargeError);
+      expect(err).toBe(raw);
     });
   });
 

@@ -92,6 +92,10 @@ _Avoid_: teardown, cleanup, destroy
 An optional per-conversation allowlist (`allowedSenders: string[]`) enforced by the engine at dispatch time. When set, only listed `senderId`s match the conversation; other senders fall through to the wildcard. Unset means every sender is allowed. Authorization lives at the conversation level, never inside a surface.
 _Avoid_: ACL, permission list, access list
 
+**Loop Guard**:
+The engine's per-surface bot-loop circuit breaker (`loop-guard.ts`). The Matrix adapter drops only its **own** `userId` from inbound, so one bot's post is ordinary inbound for every other bot in the room; two `active` bots can drive each other without end. The guard counts consecutive inbound **bot** messages per `(adapterId, conversationId)` and drops the message that would exceed the budget `K`. It runs as the **first** statement of `GatewayEngine.handleMessage`, above the batch path, so a dropped message makes no surface call and spends no tokens (the same effect as a **Discard Control Surface**). The counter resets on any non-bot inbound (including a missing sender). The bot id set is derived from `config.serviceAdapters[].config.userId`, plus the optional `config.loopGuard.extraBotIds` for cross-host peers. On by default (`enabled: true`, `maxConsecutiveBotTurns: 4`); a single-bot gateway cannot trip it, because the adapter drops its own `userId`. In-memory only — a restart clears the counter (accepted). One `warn` logs on the first trip; no notice is posted (a notice is itself inbound stimulus). It gates inbound dispatch only — not **Wake Tick** posts, the internal `postMessage` seam, or the **Injection API**.
+_Avoid_: rate limiter, throttle, dedup, turn cap
+
 **Mention Router**:
 A control surface that watches for `!persona` mentions in a conversation and routes those messages to the specified persona. Falls through (unhandled) if no mention is detected, allowing other control surfaces to process the message.
 _Avoid_: Mention handler, persona mention, dispatch surface
@@ -109,7 +113,7 @@ The `[<message-id> from: Alice]` header line applied to each inbound turn by a s
 _Avoid_: Speaker prefix, username label, attribution
 
 **Snapshot Store**:
-A per-adapter SQLite store (`gateway-state-store.ts` over the adapter's `dataPath` DB) holding one **Portable Context** snapshot per conversation, latest-wins. A spawning surface exports the agent's context after every completed round and saves it here; on the next spawn (idle/death re-spawn or gateway restart) it restores the snapshot into the fresh agent **before** the first round. This is the continuity path that lets one rolling context run indefinitely (compaction is the counterweight to payload growth). **Absent when the adapter has no `dataPath`** — continuity is then disabled (one startup warning). The stored snapshot is already disclosure-free (the capability strips the continuation reminder on export).
+A per-adapter SQLite store (`gateway-state-store.ts` over the adapter's `dataPath` DB) holding one **Portable Context** snapshot per `(adapter_id, conversation_id)`, latest-wins (ADR [319](../docs/adr/319-gateway-adapter-scoped-scheduling.md)). A spawning surface exports the agent's context after every completed round and saves it here; on the next spawn (idle/death re-spawn or gateway restart) it restores the snapshot into the fresh agent **before** the first round. This is the continuity path that lets one rolling context run indefinitely (compaction is the counterweight to payload growth). **Absent when the adapter has no `dataPath`** — continuity is then disabled (one startup warning). The stored snapshot is already disclosure-free (the capability strips the continuation reminder on export).
 _Avoid_: checkpoint store, context cache, session DB
 
 **Outbound Ledger**:
@@ -121,11 +125,11 @@ The engine's per-conversation coalescer (`batcher.ts`). When a message resolves 
 _Avoid_: Coalescer, debouncer, aggregator
 
 **Scheduled Wake-up**:
-A one-time reminder a `persona-assignment` agent sets for itself (ADR [270](../docs/adr/270-gateway-agent-self-scheduling.md)). An enabled agent gets three `extensions__drone-gateway__schedule_*` tools (left unmounted) and a `# Scheduled Wake-ups` guidance fragment, injected on `sessionStarted`. A valid `schedule_wakeup` call (a required `note`, plus `dueAt` ISO-8601 or a relative `delayMs`) inserts a durable row (`scheduled_wakeups`, keyed by `conversation_id`) into the adapter's `dataPath` database. **Absent when the adapter has no `dataPath`** (one warning), and the feature is off unless `controlSurfaces[].config.schedule.enabled` is `true`.
+A one-time reminder a `persona-assignment` agent sets for itself (ADR [270](../docs/adr/270-gateway-agent-self-scheduling.md)). An enabled agent gets three `extensions__drone-gateway__schedule_*` tools (left unmounted) and a `# Scheduled Wake-ups` guidance fragment, injected on `sessionStarted`. A valid `schedule_wakeup` call (a required `note`, plus `dueAt` ISO-8601 or a relative `delayMs`) inserts a durable row (`scheduled_wakeups`, keyed by `(adapter_id, conversation_id)`) into the adapter's `dataPath` database. Injection and readiness are scoped to the `(adapterId, conversationId)` the session reports in its **Extension Hint** (ADR [319](../docs/adr/319-gateway-adapter-scoped-scheduling.md)). **Absent when the adapter has no `dataPath`** (one warning), and the feature is off unless `controlSurfaces[].config.schedule.enabled` is `true`.
 _Avoid_: timer, alarm, cron job
 
 **Wake Tick**:
-The per-surface polled interval (`DEFAULT_WAKEUP_TICK_MS`, 15 s, a module constant — not configurable) that fires **due** wake-ups oldest-first. Each wake runs an ordinary agent turn via `SessionLifecycle.send` with the **Wake Instruction**; the row is deleted once that send **resolves** (a reply is not required). A _thrown_ send keeps the row, increments `attempts`, and drops the row after `MAX_WAKEUP_ATTEMPTS` (3). A **deliverable round**, so its reply is posted in every **Surface Mode** through the engine's internal `postMessage` seam; the **No-Response Sentinel** and **Cancel Sentinel** still suppress the post. v1 is **local spawn mode only**.
+The per-surface polled interval (`DEFAULT_WAKEUP_TICK_MS`, 15 s, a module constant — not configurable) that fires **due** wake-ups oldest-first. Each wake runs an ordinary agent turn via `SessionLifecycle.send` with the **Wake Instruction**; the row is deleted once that send **resolves** (a reply is not required). A _thrown_ send keeps the row, increments `attempts`, and drops the row after `MAX_WAKEUP_ATTEMPTS` (3). The surface **claims** a row before the send (ADR [321](../docs/adr/321-gateway-wakeup-in-flight-claim.md)), so an overlapping tick never fires the same row twice; the claim is **in memory only** (one set per adapter's store, cleared on a restart), so a row that is still pending after a restart fires again. A **deliverable round**, so its reply is posted in every **Surface Mode** through the engine's internal `postMessage` seam; the **No-Response Sentinel** and **Cancel Sentinel** still suppress the post. v1 is **local spawn mode only**.
 _Avoid_: scheduler, ticker, heartbeat
 
 **Batch Debounce**:
@@ -153,7 +157,7 @@ The gateway's role when `coordinatorUrl` is set. The gateway registers with the 
 _Avoid_: swarm connector, extension server, beacon mode
 
 **Extension Hint**:
-The value `drone-gateway:<conversationId>` stamped onto every agent the gateway spawns, so the gateway can identify the sessions it caused. It goes to both spawn backends: coordinator mode forwards it as `config.extensionHint`, local mode appends `--extension-hint`. The prefix is the **Swarm Extension** id. Stamp-only in v0 — nothing filters on it yet.
+The value `<extensionId>:<adapterId>:<conversationId>` stamped onto every agent the gateway spawns, so the gateway can identify the sessions it caused and the adapter that owns each one. It goes to both spawn backends: coordinator mode forwards it as `config.extensionHint`, local mode appends `--extension-hint`. The prefix is the **Swarm Extension** id. Compose and parse live in `extension-hint.ts`; the parse splits the remainder on the first colon only (a conversation id contains colons). A hint with no adapter id is not schedulable. It is read by `ScheduleService.registerSession` (ADR [319](../docs/adr/319-gateway-adapter-scoped-scheduling.md)).
 _Avoid_: agent tag, spawn label
 
 **Pre-approval token**:
@@ -209,6 +213,11 @@ _Avoid_: poster, message sender
       host: string                   # Default 127.0.0.1 (loopback only).
       port: number                   # Default 8090.
       token?: string                 # Optional Bearer token; unset = trust loopback.
+    }
+    loopGuard?: {                     # Per-surface bot-loop circuit breaker (Loop Guard).
+      enabled: boolean               #   Default true.
+      maxConsecutiveBotTurns: number #   Budget K. Default 4 (K pass, K+1 dropped).
+      extraBotIds: string[]          #   Extra bot ids for cross-host peers. Default [].
     }
     agentPath?: string                # For local spawn backend
   adapters/

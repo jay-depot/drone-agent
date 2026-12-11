@@ -20,3 +20,4 @@ export type {
   AssetInfo,
   MigrateResult,
 } from './types.js';
+export type { LocalMacro } from './macros.js';

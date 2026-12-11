@@ -6,8 +6,10 @@ import type {
   DroneLogger,
   DroneLlmProvider,
   DroneLlmUsage,
+  DroneStreamDelta,
 } from 'drone-core';
 import { Ollama, type ShowResponse } from 'ollama';
+import type { ToolCall } from 'ollama';
 import { isTransientStatus } from '../../runtime/llm-retry.js';
 
 /** Reasoning level → Ollama `think` parameter (off disables thinking). */
@@ -257,6 +259,57 @@ export const ollamaParameterSchema = {
 } as const;
 
 /**
+ * Drain an ollama chat stream into one response object: concatenate the
+ * per-chunk content and thinking deltas, keep the last non-empty tool_calls
+ * batch, and take the final prompt/eval token counts. Streaming is what lets
+ * the SDK honour an AbortSignal mid-flight.
+ */
+export async function accumulateOllamaStream(
+  stream: AsyncIterable<{
+    message?: { content?: string; thinking?: string; tool_calls?: ToolCall[] };
+    prompt_eval_count?: number;
+    eval_count?: number;
+  }>,
+  onDelta?: (delta: DroneStreamDelta) => void
+): Promise<{
+  message: { content: string; thinking: string; tool_calls?: ToolCall[] };
+  prompt_eval_count?: number;
+  eval_count?: number;
+}> {
+  let content = '';
+  let thinking = '';
+  let toolCalls: ToolCall[] | undefined;
+  let promptEval: number | undefined;
+  let evalCount: number | undefined;
+  for await (const chunk of stream) {
+    if (chunk.message?.content) {
+      content += chunk.message.content;
+      onDelta?.({ channel: 'content', text: chunk.message.content });
+    }
+    if (chunk.message?.thinking) {
+      thinking += chunk.message.thinking;
+      onDelta?.({ channel: 'reasoning', text: chunk.message.thinking });
+    }
+    if (chunk.message?.tool_calls && chunk.message.tool_calls.length > 0) {
+      toolCalls = chunk.message.tool_calls;
+    }
+    if (typeof chunk.prompt_eval_count === 'number') {
+      promptEval = chunk.prompt_eval_count;
+    }
+    if (typeof chunk.eval_count === 'number') evalCount = chunk.eval_count;
+  }
+  return {
+    message: {
+      content,
+      thinking,
+      ...(toolCalls ? { tool_calls: toolCalls } : {}),
+    },
+    prompt_eval_count: promptEval,
+    eval_count: evalCount,
+  };
+}
+
+/**
  * Build the ollama DroneLlmProvider from a resolved provider entry. The
  * provider reads connection details exclusively from the entry.
  */
@@ -375,6 +428,8 @@ export function createOllamaProvider(providerConfig: {
       debug,
       parameters,
       extra,
+      signal,
+      onDelta,
     }: DroneChatRequest) => {
       let response;
       const options = buildOllamaOptions({ parameters, extra });
@@ -389,15 +444,29 @@ export function createOllamaProvider(providerConfig: {
       }
 
       try {
-        response = await client.chat({
+        const stream = await client.chat({
           model,
           messages: outboundMessages,
           tools: tools && tools.length > 0 ? toOllamaTools(tools) : undefined,
           think: mapReasoningLevel(reasoningLevel) as
             boolean | 'low' | 'medium' | 'high' | undefined,
+          stream: true,
           ...(Object.keys(options).length > 0 ? { options } : {}),
         });
+        const onAbort = () => stream.abort();
+        if (signal) {
+          if (signal.aborted) stream.abort();
+          else signal.addEventListener('abort', onAbort, { once: true });
+        }
+        try {
+          response = await accumulateOllamaStream(stream, onDelta);
+        } finally {
+          signal?.removeEventListener('abort', onAbort);
+        }
       } catch (error) {
+        if (signal?.aborted) {
+          throw error;
+        }
         if (debug) {
           console.error(
             `[llm:response] error: ${error instanceof Error ? error.message : String(error)}`

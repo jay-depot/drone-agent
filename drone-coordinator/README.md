@@ -234,7 +234,16 @@ Agent A (Beacon 1) → POST /messages/relay → Coordinator → Beacon 2 → Age
 - **@fastify/rate-limit** - Per-client rate limiting
 - **@fastify/websocket** - WebSocket support
 - **better-sqlite3** - SQLite database
-- **drone-coordinator-ui** - The React web UI served by the coordinator
 - **pino** - Logging
 - **drone-core** - Shared core types
 - **drone-swarm-common** - Shared TLS and wiki storage utilities
+
+The React web UI (`drone-coordinator-ui`) is built separately and copied into this package's `dist/ui/` at build time. It is not a runtime dependency.
+
+## Native dependencies
+
+The coordinator uses `better-sqlite3`. On some platforms it falls back to a source build, which needs a C/C++ toolchain. Linux users are highly recommended to have the C/C++ build tools for their distribution installed.
+
+## License
+
+MIT

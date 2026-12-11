@@ -425,7 +425,6 @@ describe('Beacon Trust', () => {
       }
     );
     expect(trust.status).toBe('approved');
-    expect(trust.verificationCode).toBeTruthy();
     expect(trust.approvedAt).not.toBeNull();
   });
 
@@ -527,7 +526,7 @@ describe('Beacon Trust', () => {
     expect(updated.fingerprintConfirmedAt).not.toBeNull();
   });
 
-  it('should create pending trust with verification code for remote beacons', () => {
+  it('should create pending trust for remote beacons', () => {
     const trust = registerBeaconTrust({
       id: 'b1',
       name: 'B1',
@@ -536,7 +535,6 @@ describe('Beacon Trust', () => {
       publicKey: 'key1',
     });
     expect(trust.status).toBe('pending');
-    expect(trust.verificationCode).toBeTruthy();
   });
 
   it('should re-register with matching public key and update connection info', () => {
@@ -562,11 +560,6 @@ describe('Beacon Trust', () => {
     expect(updated.host).toBe('10.0.0.2');
     expect(updated.port).toBe(3458);
     expect(updated.status).toBe('approved');
-    // The verification code must be recomputed and persisted on re-registration
-    // (re-registration runs on every restart, and existing rows may predate the
-    // verification_code column).
-    expect(updated.verificationCode).toBeTruthy();
-    expect(getBeaconTrust('b1')!.verificationCode).toBeTruthy();
   });
 
   it('should throw on public key mismatch', () => {
@@ -599,7 +592,6 @@ describe('Beacon Trust', () => {
     const trust = getBeaconTrust('b1');
     expect(trust).toBeDefined();
     expect(trust!.beaconId).toBe('b1');
-    expect(trust!.verificationCode).toBeTruthy();
   });
 
   it('should return undefined for non-existent trust', () => {
@@ -1043,6 +1035,12 @@ describe('Swarm Session & Events', () => {
     updateSwarmSessionStatus('ss2', 'archived');
     expect(countSwarmSessions({ exclude: 'archived' })).toBe(1);
     expect(countSwarmSessions({ status: 'archived' })).toBe(1);
+  });
+
+  it('listSwarmSessions with limit 0 returns no rows', () => {
+    createSwarmSession('ss1', null, 'b1');
+    createSwarmSession('ss2', null, 'b1');
+    expect(listSwarmSessions({ limit: 0 })).toHaveLength(0);
   });
 
   it('archiveSwarmSession transitions processed to archived', () => {
@@ -1527,11 +1525,10 @@ describe('makeBeaconPortOptional migration', () => {
         approved_at INTEGER,
         tls_fingerprint TEXT,
         fingerprint_confirmed_at INTEGER,
-        verification_code TEXT,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
       );
-      INSERT INTO beacon_trust VALUES ('b1', 'B1', 'k', 'localhost', 3457, 'approved', 3, NULL, 4, 'code', 1, 2);
+      INSERT INTO beacon_trust VALUES ('b1', 'B1', 'k', 'localhost', 3457, 'approved', 3, NULL, 4, 1, 2);
     `);
 
     makeBeaconPortOptional(legacy);

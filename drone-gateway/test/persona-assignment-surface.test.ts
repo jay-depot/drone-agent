@@ -1,6 +1,9 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import Database from 'better-sqlite3';
 import { createPersonaAssignmentSurface } from '../src/surfaces/persona-assignment.js';
 import { DEFAULT_IDLE_TIMEOUT_MS } from '../src/surfaces/lifecycle.js';
+import { initGatewaySchema } from '../src/store/db.js';
+import { createScheduledWakeupStore } from '../src/store/gateway-state-store.js';
 import {
   CANCEL_SENTINEL,
   MENTION_INSTRUCTION,
@@ -42,6 +45,7 @@ function makeSurface(
 ) {
   const ctx: SurfaceContext = {
     spawnBackend: backend,
+    adapterId: 'test-adapter',
     swarm: undefined,
     postMessage: vi.fn(async () => undefined),
     ...ctxOverrides,
@@ -101,6 +105,7 @@ describe('createPersonaAssignmentSurface', () => {
     expect(() =>
       createPersonaAssignmentSurface({ type: 'persona-assignment' }, 'conv-1', {
         spawnBackend: {} as never,
+        adapterId: 'test-adapter',
         swarm: undefined,
         postMessage: vi.fn(async () => undefined),
         mode: 'active',
@@ -112,7 +117,7 @@ describe('createPersonaAssignmentSurface', () => {
 
   it('has a per-conversation id and type', () => {
     const surface = makeSurface(makeBackend());
-    expect(surface.id).toBe('persona-assignment-conv-1');
+    expect(surface.id).toBe('persona-assignment-test-adapter-conv-1');
     expect(surface.type).toBe('persona-assignment');
   });
 
@@ -238,9 +243,10 @@ describe('createPersonaAssignmentSurface', () => {
     await surface.handleMessage(msg('hi'));
 
     expect(backend.spawnSession).toHaveBeenCalledWith('conv-1', 'coder', {
+      adapterId: 'test-adapter',
       targetBeaconId: 'beacon-9',
       workingDir: '/srv/bots/coder',
-      extensionHint: 'drone-gateway:conv-1',
+      extensionHint: 'drone-gateway:test-adapter:conv-1',
     });
   });
 
@@ -322,6 +328,44 @@ describe('createPersonaAssignmentSurface', () => {
           '[- from: Alice]\nhi'
       );
       expect(ledger.remove).toHaveBeenCalledWith([1, 2]);
+    });
+
+    it('BUG-011: leads the turn with the conversation name when present', async () => {
+      const backend = makeBackend();
+      const surface = makeSurface(backend);
+
+      await surface.handleMessage(msg('hi', { conversationName: 'Council' }));
+
+      expect(sentText(backend)).toBe(
+        '[conversation: Council]\n[- from: Alice]\nhi'
+      );
+    });
+
+    it('BUG-011: omits the conversation header when no name is supplied', async () => {
+      const backend = makeBackend();
+      const surface = makeSurface(backend);
+
+      await surface.handleMessage(msg('hi'));
+
+      expect(sentText(backend)).toBe('[- from: Alice]\nhi');
+    });
+
+    it('BUG-011: the name comes from the first message of a batch', async () => {
+      const backend = makeBackend();
+      const surface = makeSurface(backend);
+
+      await surface.handleBatch?.([
+        msg('first', { conversationName: 'Council', conversationKind: 'room' }),
+        msg('second', {
+          conversationName: 'Council',
+          conversationKind: 'room',
+        }),
+      ]);
+
+      expect(sentText(backend)).toBe(
+        '[conversation: Council]\n[- from: Alice]\nfirst\n' +
+          '[- from: Alice]\nsecond'
+      );
     });
 
     it('does not delete rows when the turn throws', async () => {
@@ -444,7 +488,7 @@ describe('createPersonaAssignmentSurface', () => {
 
       expect(backend.spawnSession).not.toHaveBeenCalled();
       expect(backend.sendMessage).not.toHaveBeenCalled();
-      expect(surface.id).toBe('persona-assignment-conv-1');
+      expect(surface.id).toBe('persona-assignment-test-adapter-conv-1');
     });
 
     it('logs (and posts nothing for) an Error: reply from a catch-up turn', async () => {
@@ -667,6 +711,8 @@ describe('createPersonaAssignmentSurface', () => {
             attempts: 0,
           }))
         ),
+        claim: vi.fn(() => true),
+        release: vi.fn(),
         remove: vi.fn(),
         bumpAttempts: vi.fn(() => 1),
       };
@@ -788,6 +834,47 @@ describe('createPersonaAssignmentSurface', () => {
       await vi.advanceTimersByTimeAsync(TICK * 3);
 
       expect(backend.sendMessage).not.toHaveBeenCalled();
+    });
+
+    it('fires one wake once when a tick lands inside a slow turn (DRONE-GW-BUG-014)', async () => {
+      const db = new Database(':memory:');
+      initGatewaySchema(db);
+      const store = createScheduledWakeupStore(db, 'test-adapter');
+      store.insert({
+        id: 'w1',
+        conversationId: 'conv-1',
+        note: 'soup',
+        dueAt: 0,
+      });
+
+      let release!: (reply: string) => void;
+      const pending = new Promise<string>(res => {
+        release = res;
+      });
+      const backend = makeBackend({ sendMessage: vi.fn(() => pending) });
+      const postMessage = vi.fn(async () => undefined);
+      const surface = makeSurface(backend, {
+        mode: 'observer',
+        catchUpIntervalMs: 900_000,
+        wakeupStore: store,
+        scheduleReadiness: readiness(),
+        postMessage,
+      });
+
+      await vi.advanceTimersByTimeAsync(TICK);
+      expect(backend.sendMessage).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(TICK);
+      expect(backend.sendMessage).toHaveBeenCalledTimes(1);
+
+      release('hello back');
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(backend.sendMessage).toHaveBeenCalledTimes(1);
+      expect(postMessage).toHaveBeenCalledTimes(1);
+      expect(store.get('w1')).toBeNull();
+      await surface.dispose?.();
+      db.close();
     });
   });
 });

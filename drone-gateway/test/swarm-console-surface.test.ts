@@ -39,6 +39,7 @@ function mockApi(overrides: Partial<SwarmApi> = {}): SwarmApi {
 function makeSurface(ctx: Partial<SurfaceContext>) {
   const context: SurfaceContext = {
     spawnBackend: {} as never,
+    adapterId: 'test-adapter',
     swarm: undefined,
     postMessage: vi.fn(async () => undefined),
     ...ctx,
@@ -66,7 +67,7 @@ function msg(text: string) {
 describe('createSwarmConsoleSurface', () => {
   it('has a per-conversation id and type', () => {
     const surface = makeSurface({ swarm: mockApi() });
-    expect(surface.id).toBe('swarm-console-conv-1');
+    expect(surface.id).toBe('swarm-console-test-adapter-conv-1');
     expect(surface.type).toBe('swarm-console');
   });
 
@@ -143,5 +144,33 @@ describe('createSwarmConsoleSurface', () => {
     const result = await surface.handleMessage(msg('   swarm.help   '));
     expect(result.handled).toBe(true);
     expect(result.response).toContain('swarm.beacon.list');
+  });
+
+  it('refuses a reply over the character budget', async () => {
+    const api = mockApi({
+      listPersonas: vi.fn(async () => [{ id: 'p1', name: 'x'.repeat(20_001) }]),
+    });
+    const surface = makeSurface({ swarm: api });
+    const result = await surface.handleMessage(msg('swarm.persona.list'));
+    expect(result.handled).toBe(true);
+    expect(result.response).toContain('Reply too large');
+  });
+
+  it('refuses an oversize --json reply', async () => {
+    const api = mockApi({
+      listPersonas: vi.fn(async () =>
+        Array.from({ length: 2000 }, (_, i) => ({
+          id: `p${i}`,
+          name: `Persona ${i}`,
+        }))
+      ),
+    });
+    const surface = makeSurface({ swarm: api });
+    const result = await surface.handleMessage(
+      msg('swarm.persona.list --json')
+    );
+    expect(result.handled).toBe(true);
+    expect(result.response).toContain('Reply too large');
+    expect(result.response).not.toContain('```json');
   });
 });

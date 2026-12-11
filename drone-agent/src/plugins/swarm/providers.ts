@@ -6,6 +6,9 @@
  */
 
 import type {
+  DroneMacroDefinition,
+  DroneMacroProvider,
+  DroneMacrosCapability,
   DronePersonaCapability,
   DronePersonaProvider,
   DronePersonaWriter,
@@ -18,11 +21,13 @@ import type {
 import {
   PRECEDENCE_COORDINATOR,
   PRECEDENCE_SWARM,
+  parseMacroFile,
   skillStorageKey,
 } from 'drone-core';
 import { parsePersonaMd } from '../persona/loader.js';
 import { findSkillByPublicId } from '../skills/keying.js';
 import type { SwarmContext } from './context.js';
+import { parsePersonaFrontmatter } from 'drone-common';
 
 // The beacon /skills endpoint returns the persisted Skill shape (which
 // carries a `scope` field) rather than a DroneSkillDefinition. Keep the
@@ -32,13 +37,37 @@ interface BeaconSkill extends Omit<DroneSkillDefinition, 'personaId'> {
   personaId?: string | null;
 }
 
+interface BeaconMacro {
+  id: string;
+  description: string;
+  body: string;
+  scope: 'local' | 'coordinator';
+}
+
+/**
+ * Read a server error body and format it as a suffix for a thrown error, so a
+ * frontmatter diagnostic from the beacon or coordinator reaches the caller.
+ * Returns an empty string when the body is absent or not JSON.
+ */
+async function serverErrorDetail(res: Response): Promise<string> {
+  try {
+    const body = (await res.json()) as { error?: unknown };
+    if (typeof body?.error === 'string' && body.error.length > 0) {
+      return `: ${body.error}`;
+    }
+  } catch {
+    // Not JSON — fall through.
+  }
+  return '';
+}
+
 /**
  * Reload personas and skills from the beacon, splitting by scope.
  */
 export async function reloadFromBeacon(ctx: SwarmContext): Promise<void> {
   const { baseUrl, registration } = ctx;
   try {
-    const personasResp = await fetch(`${baseUrl}/personas`);
+    const personasResp = await ctx.fetch(`${baseUrl}/personas`);
     if (!personasResp.ok) {
       throw new Error(`Failed to fetch personas: ${personasResp.status}`);
     }
@@ -53,6 +82,13 @@ export async function reloadFromBeacon(ctx: SwarmContext): Promise<void> {
     ctx.coordinatorPersonas = new Map();
 
     for (const p of rawPersonas) {
+      const parsed = parsePersonaFrontmatter(p.systemPrompt);
+      if (!parsed.valid) {
+        registration.logger.warn(
+          `Skipping persona "${p.id}" from beacon: ${parsed.diagnostics[0]?.message ?? 'invalid frontmatter'}`
+        );
+        continue;
+      }
       // Parse the .md content to extract all rich fields
       const definition = parsePersonaMd(p.id, p.systemPrompt);
       // Preserve the scope from the DB, not from the .md frontmatter
@@ -65,7 +101,7 @@ export async function reloadFromBeacon(ctx: SwarmContext): Promise<void> {
       }
     }
 
-    const skillsResp = await fetch(`${baseUrl}/skills`);
+    const skillsResp = await ctx.fetch(`${baseUrl}/skills`);
     if (!skillsResp.ok) {
       throw new Error(`Failed to fetch skills: ${skillsResp.status}`);
     }
@@ -130,14 +166,14 @@ export function registerPersonaProviders(
     label: 'Beacon (swarm-wide, local hub)',
     exists: async (id: string) => {
       try {
-        const res = await fetch(`${ctx.baseUrl}/personas/${id}`);
+        const res = await ctx.fetch(`${ctx.baseUrl}/personas/${id}`);
         return res.ok;
       } catch {
         return false;
       }
     },
     writePersona: async (id: string, content: string) => {
-      const res = await fetch(`${ctx.baseUrl}/personas`, {
+      const res = await ctx.fetch(`${ctx.baseUrl}/personas`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -146,7 +182,9 @@ export function registerPersonaProviders(
         }),
       });
       if (!res.ok) {
-        throw new Error(`Failed to write persona to beacon: ${res.status}`);
+        throw new Error(
+          `Failed to write persona to beacon: ${res.status}${await serverErrorDetail(res)}`
+        );
       }
       return { filePath: `${ctx.baseUrl}/personas/${id}` };
     },
@@ -159,14 +197,14 @@ export function registerPersonaProviders(
     label: 'Coordinator (global swarm hub)',
     exists: async (id: string) => {
       try {
-        const res = await fetch(`${ctx.baseUrl}/personas/${id}`);
+        const res = await ctx.fetch(`${ctx.baseUrl}/personas/${id}`);
         return res.ok;
       } catch {
         return false;
       }
     },
     writePersona: async (id: string, content: string) => {
-      const res = await fetch(`${ctx.baseUrl}/personas`, {
+      const res = await ctx.fetch(`${ctx.baseUrl}/personas`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -177,7 +215,7 @@ export function registerPersonaProviders(
       });
       if (!res.ok) {
         throw new Error(
-          `Failed to write persona to coordinator: ${res.status}`
+          `Failed to write persona to coordinator: ${res.status}${await serverErrorDetail(res)}`
         );
       }
       return { filePath: `${ctx.baseUrl}/personas/${id}` };
@@ -219,14 +257,14 @@ export function registerSkillProviders(
     label: 'Beacon (swarm-wide, local hub)',
     exists: async (id: string) => {
       try {
-        const res = await fetch(`${ctx.baseUrl}/skills/${id}`);
+        const res = await ctx.fetch(`${ctx.baseUrl}/skills/${id}`);
         return res.ok;
       } catch {
         return false;
       }
     },
     writeSkill: async (id: string, content: string) => {
-      const res = await fetch(`${ctx.baseUrl}/skills`, {
+      const res = await ctx.fetch(`${ctx.baseUrl}/skills`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -252,7 +290,7 @@ export function registerSkillProviders(
       `Owned by persona "${personaId}" (beacon-local, swarm hub)`,
     exists: async (personaId: string, id: string) => {
       try {
-        const res = await fetch(
+        const res = await ctx.fetch(
           `${ctx.baseUrl}/personas/${encodeURIComponent(personaId)}/skills`
         );
         if (!res.ok) return false;
@@ -263,7 +301,7 @@ export function registerSkillProviders(
       }
     },
     writeSkill: async (personaId: string, id: string, content: string) => {
-      const res = await fetch(
+      const res = await ctx.fetch(
         `${ctx.baseUrl}/personas/${encodeURIComponent(personaId)}/skills`,
         {
           method: 'POST',
@@ -293,14 +331,14 @@ export function registerSkillProviders(
     label: 'Coordinator (global swarm hub)',
     exists: async (id: string) => {
       try {
-        const res = await fetch(`${ctx.baseUrl}/skills/${id}`);
+        const res = await ctx.fetch(`${ctx.baseUrl}/skills/${id}`);
         return res.ok;
       } catch {
         return false;
       }
     },
     writeSkill: async (id: string, content: string) => {
-      const res = await fetch(`${ctx.baseUrl}/skills`, {
+      const res = await ctx.fetch(`${ctx.baseUrl}/skills`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -327,7 +365,7 @@ export function registerSkillProviders(
       `Owned by persona "${personaId}" (coordinator, global swarm hub)`,
     exists: async (personaId: string, id: string) => {
       try {
-        const res = await fetch(
+        const res = await ctx.fetch(
           `${ctx.baseUrl}/coordinator/personas/${encodeURIComponent(personaId)}/skills`
         );
         if (!res.ok) return false;
@@ -338,7 +376,7 @@ export function registerSkillProviders(
       }
     },
     writeSkill: async (personaId: string, id: string, content: string) => {
-      const res = await fetch(
+      const res = await ctx.fetch(
         `${ctx.baseUrl}/coordinator/personas/${encodeURIComponent(personaId)}/skills`,
         {
           method: 'POST',
@@ -363,4 +401,74 @@ export function registerSkillProviders(
     },
   };
   skillsCap.registerOwnedWriter(coordinatorOwnedSkillWriter);
+}
+
+/**
+ * Reload macros from the beacon, splitting rows by scope into the
+ * beacon-local and coordinator maps. An invalid body is skipped with a
+ * warning; the other rows still load.
+ */
+async function reloadMacrosFromBeacon(ctx: SwarmContext): Promise<void> {
+  try {
+    const res = await ctx.fetch(`${ctx.baseUrl}/macros`);
+    if (!res.ok) {
+      ctx.registration.logger.error(
+        `Failed to load macros from beacon: ${res.status}`
+      );
+      return;
+    }
+    const rows = (await res.json()) as BeaconMacro[];
+    const beacon = new Map<string, DroneMacroDefinition>();
+    const coordinator = new Map<string, DroneMacroDefinition>();
+    for (const row of rows) {
+      let definition: DroneMacroDefinition;
+      try {
+        definition = parseMacroFile(row.body, `beacon:${row.id}`);
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        ctx.registration.logger.warn(
+          `Skipping invalid macro "${row.id}" from beacon: ${message}`
+        );
+        continue;
+      }
+      if (row.scope === 'coordinator') {
+        definition.source = 'coordinator';
+        coordinator.set(definition.command, definition);
+      } else {
+        definition.source = 'beacon';
+        beacon.set(definition.command, definition);
+      }
+    }
+    ctx.beaconMacros = beacon;
+    ctx.coordinatorMacros = coordinator;
+  } catch (err) {
+    ctx.registration.logger.error(`Failed to load macros from beacon: ${err}`);
+  }
+}
+
+/**
+ * Create and register macro providers with the macros broker.
+ * Both providers pull from the same beacon fetch; the broker's precedence
+ * ladder resolves conflicts.
+ */
+export function registerMacroProviders(
+  ctx: SwarmContext,
+  macrosCap: DroneMacrosCapability
+): void {
+  const beaconMacroProvider: DroneMacroProvider = {
+    id: 'swarm-macro-beacon',
+    precedence: PRECEDENCE_SWARM,
+    getMacros: () => [...ctx.beaconMacros.values()],
+    getMacro: command => ctx.beaconMacros.get(command),
+    reloadMacros: () => reloadMacrosFromBeacon(ctx),
+  };
+  const coordinatorMacroProvider: DroneMacroProvider = {
+    id: 'swarm-macro-coordinator',
+    precedence: PRECEDENCE_COORDINATOR,
+    getMacros: () => [...ctx.coordinatorMacros.values()],
+    getMacro: command => ctx.coordinatorMacros.get(command),
+    reloadMacros: () => reloadMacrosFromBeacon(ctx),
+  };
+  macrosCap.registerProvider(beaconMacroProvider);
+  macrosCap.registerProvider(coordinatorMacroProvider);
 }

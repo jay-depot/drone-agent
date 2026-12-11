@@ -7,6 +7,7 @@ import {
   fromOpenAiResponse,
   toOpenAiMessage,
   toOpenAiTools,
+  accumulateOpenAiStream,
   type OpenAiChatRequest,
   type OpenAiChatResponse,
 } from '../../shared/openai-compatible.js';
@@ -184,14 +185,23 @@ export function createOpenAiProvider(
       body.usage = { include: true };
     }
 
+    if (request.onDelta) {
+      body.stream = true;
+      body.stream_options = { include_usage: true };
+    }
+
     return body as OpenAiChatRequest;
   };
 
-  const doFetch = async (body: OpenAiChatRequest): Promise<Response> => {
+  const doFetch = async (
+    body: OpenAiChatRequest,
+    signal?: AbortSignal
+  ): Promise<Response> => {
     return fetch(baseUrl + '/chat/completions', {
       method: 'POST',
       headers: buildHeaders(config),
       body: JSON.stringify(body),
+      signal,
     });
   };
 
@@ -214,8 +224,11 @@ export function createOpenAiProvider(
 
       let response: Response;
       try {
-        response = await doFetch(body);
+        response = await doFetch(body, request.signal);
       } catch (error) {
+        if (request.signal?.aborted) {
+          throw error;
+        }
         const message = error instanceof Error ? error.message : String(error);
         throw new DroneLlmError(
           `${label} request failed for model ${model}: ${message}`,
@@ -274,6 +287,13 @@ export function createOpenAiProvider(
 
       let data: OpenAiChatResponse;
       try {
+        if (request.onDelta && response.body) {
+          const accumulated = await accumulateOpenAiStream(
+            response.body,
+            request.onDelta
+          );
+          return fromOpenAiResponse(accumulated);
+        }
         const responseText = await response.text();
         if (debug) {
           console.error(
@@ -356,7 +376,7 @@ async function maybeToolRoutingRetry(
     request: import('drone-core').DroneChatRequest,
     providerHints?: { require_parameters: boolean }
   ) => OpenAiChatRequest,
-  doFetch: (body: OpenAiChatRequest) => Promise<Response>,
+  doFetch: (body: OpenAiChatRequest, signal?: AbortSignal) => Promise<Response>,
   debug?: boolean
 ): Promise<
   | { response: Response; body: OpenAiChatRequest }
@@ -380,6 +400,6 @@ async function maybeToolRoutingRetry(
   if (debug) {
     console.error('[llm:request] retrying with provider.require_parameters');
   }
-  const response = await doFetch(retryBody);
+  const response = await doFetch(retryBody, request.signal);
   return { response, body: retryBody };
 }

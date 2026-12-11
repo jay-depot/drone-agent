@@ -58,7 +58,7 @@ export async function handleRequest(
       return reply({
         protocolVersion: opts.protocolVersion ?? DEFAULT_PROTOCOL_VERSION,
         capabilities: { tools: {} },
-        serverInfo: { name: 'mcp-swarm', version: '0.1.0' },
+        serverInfo: { name: 'mcp-swarm', version: '0.1.1' },
       });
     case 'notifications/initialized':
     case 'notifications/cancelled':

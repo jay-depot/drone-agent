@@ -2,13 +2,45 @@ import { Text } from 'ink';
 import type { ReactNode } from 'react';
 import type { DroneColorScheme } from '../theme.js';
 import type { ToolRenderState } from 'drone-core';
-import { tryParseJson } from '../shared/format.js';
+import { summarizeText, tryParseJson } from '../shared/format.js';
 import {
   lowlight,
   SYNTAX_COLORS,
   renderHighlightedTree,
   extToLang,
 } from '../shared/syntax-highlight.js';
+
+const MAX_PREVIEW_LINES = 21;
+const ELIDE_HEAD = 10;
+const ELIDE_TAIL = 10;
+const MAX_FALLBACK_LINES = 15;
+
+function previewLines(content: string): { lines: string[]; elided: boolean } {
+  const lines = content.split('\n');
+  if (lines.length <= MAX_PREVIEW_LINES) {
+    return { lines, elided: false };
+  }
+  return {
+    lines: [...lines.slice(0, ELIDE_HEAD), '...', ...lines.slice(-ELIDE_TAIL)],
+    elided: true,
+  };
+}
+
+function highlightCode(
+  code: string,
+  lang: string,
+  codeBackground: string,
+  syntaxColors: Record<string, string>,
+  columns: number | undefined
+): ReactNode {
+  if (code.length === 0) return null;
+  try {
+    const tree = lowlight.highlight(lang, code);
+    return renderHighlightedTree(tree, codeBackground, syntaxColors, columns);
+  } catch {
+    return <Text color="white">{code}</Text>;
+  }
+}
 
 export function FileReadBlock({
   state,
@@ -33,7 +65,7 @@ export function FileReadBlock({
   if (state.status === 'error') {
     return (
       <Text color={scheme.error} wrap="wrap">
-        {`✗ ${state.name}: ${state.result ?? ''}`}
+        {`✗ ${state.name}: ${summarizeText(state.result ?? '', MAX_FALLBACK_LINES)}`}
       </Text>
     );
   }
@@ -43,7 +75,7 @@ export function FileReadBlock({
   if (!parsed) {
     return (
       <Text color={scheme.toolResult} wrap="wrap">
-        {`✓ ${result}`}
+        {`✓ ${summarizeText(result, MAX_FALLBACK_LINES)}`}
       </Text>
     );
   }
@@ -57,44 +89,40 @@ export function FileReadBlock({
 
   const header = `✓ file__read ${path} (${startLine}–${endLine} of ${totalLines} lines)`;
 
-  // Syntax-highlight the first 10 lines
-  const contentLines = content.split('\n');
-  const previewLines = contentLines.slice(0, 10);
-  const previewCode = previewLines.join('\n');
+  const preview = previewLines(content);
+  const head = preview.elided
+    ? preview.lines.slice(0, ELIDE_HEAD)
+    : preview.lines;
+  const tail = preview.elided ? preview.lines.slice(ELIDE_HEAD + 1) : [];
 
-  // Infer language from file extension
   const ext = path.split('.').pop() ?? '';
   const lang = extToLang(ext);
-
-  // Use user's syntax colors if available, fall back to defaults
   const syntaxColors = (state.syntaxColors ?? SYNTAX_COLORS) as Record<
     string,
     string
   >;
   const codeBg = state.codeBackground ?? 'gray';
 
-  let highlighted: ReactNode = null;
-  if (previewCode.length > 0) {
-    try {
-      const tree = lowlight.highlight(lang, previewCode);
-      highlighted = renderHighlightedTree(
-        tree,
-        codeBg,
-        syntaxColors,
-        state.columns
-      );
-    } catch {
-      highlighted = <Text color="white">{previewCode}</Text>;
-    }
-  }
-
   return (
     <>
       <Text color={scheme.toolResult} wrap="wrap">
         {header}
       </Text>
-      {highlighted && <>{highlighted}</>}
-      <Text color="gray">{'==='}</Text>
+      {highlightCode(
+        head.join('\n'),
+        lang,
+        codeBg,
+        syntaxColors,
+        state.columns
+      )}
+      {preview.elided && <Text color="gray">{'...'}</Text>}
+      {highlightCode(
+        tail.join('\n'),
+        lang,
+        codeBg,
+        syntaxColors,
+        state.columns
+      )}
       <Text>{'\n'}</Text>
     </>
   );

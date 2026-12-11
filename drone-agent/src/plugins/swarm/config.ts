@@ -11,15 +11,23 @@ export type UnderlayResolution =
 /**
  * Configuration for the swarm plugin.
  */
+import os from 'node:os';
+import path from 'node:path';
 export interface SwarmConfig {
   beaconHost?: string;
   beaconPort?: number;
   beaconUseHttps?: boolean;
+  beaconCertPath?: string;
   sessionId?: string;
 }
 
 export const DEFAULT_BEACON_HOST = 'localhost';
 export const DEFAULT_BEACON_PORT = 3457;
+export const DEFAULT_BEACON_CERT_PATH = path.join(
+  os.homedir(),
+  '.drone-beacon',
+  'beacon-cert.pem'
+);
 
 export type FlatUnderlayMap = Record<string, unknown>;
 
@@ -108,15 +116,24 @@ export class BeaconConfigInjector {
   private warnedUnresolvedKeys = new Set<string>();
   private readonly warn: (message: string) => void;
   private lastFetchedRows: Array<{ key: string; updatedAt: number }> = [];
+  private readonly fetchImpl: typeof fetch;
 
-  constructor(baseUrl: string, warn: (message: string) => void = () => {}) {
+  constructor(
+    baseUrl: string,
+    warn: (message: string) => void = () => {},
+    // Default defers to the global fetch at call time (not construction), so a
+    // test that spies on `global.fetch` after building the injector still sees
+    // its calls. Production passes the pinned `ctx.fetch` explicitly.
+    fetchImpl: typeof fetch = (...args) => fetch(...args)
+  ) {
     this.baseUrl = baseUrl;
     this.warn = warn;
+    this.fetchImpl = fetchImpl;
   }
 
   async inject(): Promise<Record<string, unknown>> {
     try {
-      const response = await fetch(`${this.baseUrl}/config`);
+      const response = await this.fetchImpl(`${this.baseUrl}/config`);
       if (!response.ok) {
         throw new Error(`Failed to fetch config: ${response.status}`);
       }

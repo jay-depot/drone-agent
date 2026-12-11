@@ -27,7 +27,10 @@ export function createSwarmStatusFragment(
       }
       if (info?.coordinatorHost) {
         const port = info.coordinatorPort ? `:${info.coordinatorPort}` : '';
-        lines.push(`- Coordinator: ${info.coordinatorHost}${port}`);
+        const link = info.coordinatorLink.connected
+          ? ''
+          : ' (UNREACHABLE — coordinator-scoped data may be stale)';
+        lines.push(`- Coordinator: ${info.coordinatorHost}${port}${link}`);
       }
       if (roster.length > 0) {
         lines.push(`- Registered beacons (${roster.length}):`);

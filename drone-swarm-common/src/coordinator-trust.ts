@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 export interface CoordinatorTrust {
   coordinatorUrl: string;
-  tlsFingerprint: string;
+  tlsCertPem: string;
 }
 
 const TRUST_FILENAME = 'coordinator-trust.json';

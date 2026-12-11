@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { mkdtemp, rm, readFile, writeFile, stat } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -63,6 +63,36 @@ describe('Swarm node Identity', () => {
     expect(key.asymmetricKeyType).toBe('ed25519');
   });
 
+  it('writes the identity file with mode 0600', async () => {
+    const { loadOrCreateIdentity } = await import('../src/identity.js');
+    await loadOrCreateIdentity('perm-test', configDir);
+    const filePath = path.join(configDir, 'beacon-identity.json');
+    expect((await stat(filePath)).mode & 0o777).toBe(0o600);
+  });
+
+  it('self-heals a world-readable identity file on load', async () => {
+    const { generateIdentity } = await import('../src/identity.js');
+    const identity = generateIdentity('heal-test');
+    const filePath = path.join(configDir, 'beacon-identity.json');
+    await writeFile(
+      filePath,
+      JSON.stringify(
+        {
+          id: 'heal-test',
+          publicKey: identity.publicKey,
+          privateKeyPem: identity.privateKeyPem,
+        },
+        null,
+        2
+      ),
+      { mode: 0o644 }
+    );
+
+    const { loadOrCreateIdentity } = await import('../src/identity.js');
+    await loadOrCreateIdentity('heal-test', configDir);
+    expect((await stat(filePath)).mode & 0o777).toBe(0o600);
+  });
+
   it('should persist identity to disk as JSON (default filename)', async () => {
     const { loadOrCreateIdentity } = await import('../src/identity.js');
     const identity = await loadOrCreateIdentity('persist-test', configDir);
@@ -86,5 +116,43 @@ describe('Swarm node Identity', () => {
     const parsed = JSON.parse(content);
     expect(parsed.id).toBe('ext-test');
     expect(parsed.publicKey).toBe(identity.publicKey);
+  });
+
+  it('should return undefined when no identity file exists', async () => {
+    const { readStoredIdentityId } = await import('../src/identity.js');
+    expect(await readStoredIdentityId(configDir)).toBeUndefined();
+  });
+
+  it('should return the stored id from an existing identity file', async () => {
+    const { loadOrCreateIdentity, readStoredIdentityId } =
+      await import('../src/identity.js');
+    await loadOrCreateIdentity('stable-node', configDir);
+    expect(await readStoredIdentityId(configDir)).toBe('stable-node');
+  });
+
+  it('should keep a stable id and keypair across two runs', async () => {
+    const { loadOrCreateIdentity, resolveBeaconId } =
+      await import('../src/identity.js');
+
+    // First run: empty config dir, no explicit id.
+    const firstId = await resolveBeaconId(undefined, configDir);
+    expect(firstId).toMatch(/^beacon-/);
+    const first = await loadOrCreateIdentity(firstId, configDir);
+
+    // Second run: no explicit id, but the identity file now holds one.
+    const secondId = await resolveBeaconId(undefined, configDir);
+    expect(secondId).toBe(firstId);
+    const second = await loadOrCreateIdentity(secondId, configDir);
+    expect(second.publicKey).toBe(first.publicKey);
+    expect(second.privateKeyPem).toBe(first.privateKeyPem);
+  });
+
+  it('should let an explicit id win over the stored id', async () => {
+    const { loadOrCreateIdentity, resolveBeaconId } =
+      await import('../src/identity.js');
+    await loadOrCreateIdentity('stored-node', configDir);
+    expect(await resolveBeaconId('explicit-node', configDir)).toBe(
+      'explicit-node'
+    );
   });
 });

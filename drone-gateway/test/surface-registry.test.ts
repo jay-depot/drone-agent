@@ -56,6 +56,7 @@ describe('registerBuiltInSurfaces', () => {
     const factory = registry.get('discard')!;
     const surface = factory({ type: 'discard' }, 'conv-1', {
       spawnBackend: {} as never,
+      adapterId: 'test-adapter',
       swarm: undefined,
       postMessage: vi.fn(async () => undefined),
       mode: 'active',
@@ -70,7 +71,7 @@ describe('registerBuiltInSurfaces', () => {
         conversationKind: 'dm',
       })
     ).resolves.toEqual({ response: null, handled: true });
-    expect(surface.id).toBe('discard-conv-1');
+    expect(surface.id).toBe('discard-test-adapter-conv-1');
   });
 
   it('throws when persona-assignment has no personaId', () => {
@@ -80,6 +81,7 @@ describe('registerBuiltInSurfaces', () => {
     expect(() =>
       factory({ type: 'persona-assignment' }, 'conv-1', {
         spawnBackend: {} as never,
+        adapterId: 'test-adapter',
         swarm: undefined,
         postMessage: vi.fn(async () => undefined),
         mode: 'active',
@@ -110,6 +112,7 @@ describe('registerBuiltInSurfaces', () => {
       'conv-1',
       {
         spawnBackend,
+        adapterId: 'test-adapter',
         swarm: undefined,
         postMessage: vi.fn(async () => undefined),
         mode: 'active',
@@ -125,9 +128,10 @@ describe('registerBuiltInSurfaces', () => {
     });
     expect(result).toEqual({ response: 'hello back', handled: true });
     expect(spawnBackend.spawnSession).toHaveBeenCalledWith('conv-1', 'coder', {
+      adapterId: 'test-adapter',
       targetBeaconId: undefined,
       workingDir: undefined,
-      extensionHint: 'drone-gateway:conv-1',
+      extensionHint: 'drone-gateway:test-adapter:conv-1',
     });
   });
 
@@ -152,6 +156,7 @@ describe('registerBuiltInSurfaces', () => {
       'conv-1',
       {
         spawnBackend,
+        adapterId: 'test-adapter',
         swarm: undefined,
         postMessage: vi.fn(async () => undefined),
         targetBeaconId: 'beacon-9',
@@ -167,9 +172,10 @@ describe('registerBuiltInSurfaces', () => {
       conversationKind: 'dm',
     });
     expect(spawnBackend.spawnSession).toHaveBeenCalledWith('conv-1', 'coder', {
+      adapterId: 'test-adapter',
       targetBeaconId: 'beacon-9',
       workingDir: undefined,
-      extensionHint: 'drone-gateway:conv-1',
+      extensionHint: 'drone-gateway:test-adapter:conv-1',
     });
   });
 
@@ -191,6 +197,7 @@ describe('registerBuiltInSurfaces', () => {
       'conv-1',
       {
         spawnBackend,
+        adapterId: 'test-adapter',
         swarm: undefined,
         postMessage: vi.fn(async () => undefined),
         mode: 'active',

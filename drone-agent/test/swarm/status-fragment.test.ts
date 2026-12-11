@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { createSwarmInfoStore } from '../../src/plugins/swarm/swarm-info.js';
 import { createSwarmStatusFragment } from '../../src/plugins/swarm/status-fragment.js';
 
+const NO_COORDINATOR = {
+  coordinatorHost: null,
+  coordinatorPort: null,
+  coordinatorLink: { configured: false, connected: false },
+};
+
 describe('swarm status fragment', () => {
   it('hides itself when neither info nor roster is known', async () => {
     const store = createSwarmInfoStore('localhost:3457');
@@ -16,6 +22,7 @@ describe('swarm status fragment', () => {
       name: 'home-office',
       coordinatorHost: 'coord.example',
       coordinatorPort: 3456,
+      coordinatorLink: { configured: true, connected: true },
     });
     store.replaceRoster([
       {
@@ -44,6 +51,7 @@ describe('swarm status fragment', () => {
     expect(rendered).toContain('- Registered beacons (2):');
     expect(rendered).toContain('  - home-office (localhost:3457)');
     expect(rendered).toContain('  - workshop (10.0.0.2:3457)');
+    expect(rendered).not.toContain('UNREACHABLE');
   });
 
   it('omits the coordinator line when unconfigured', async () => {
@@ -51,8 +59,7 @@ describe('swarm status fragment', () => {
     store.applyBeaconInfo({
       id: 'b1',
       name: 'home-office',
-      coordinatorHost: null,
-      coordinatorPort: null,
+      ...NO_COORDINATOR,
     });
     const rendered = (await createSwarmStatusFragment(
       store
@@ -60,13 +67,29 @@ describe('swarm status fragment', () => {
     expect(rendered).not.toContain('- Coordinator:');
   });
 
+  it('flags an unreachable coordinator', async () => {
+    const store = createSwarmInfoStore('localhost:3457');
+    store.applyBeaconInfo({
+      id: 'b1',
+      name: 'home-office',
+      coordinatorHost: 'coord.example',
+      coordinatorPort: 3456,
+      coordinatorLink: { configured: true, connected: false },
+    });
+    const rendered = (await createSwarmStatusFragment(
+      store
+    ).render()) as string;
+    expect(rendered).toContain(
+      '- Coordinator: coord.example:3456 (UNREACHABLE'
+    );
+  });
+
   it('marks offline and non-approved beacons', async () => {
     const store = createSwarmInfoStore('localhost:3457');
     store.applyBeaconInfo({
       id: 'b1',
       name: 'home-office',
-      coordinatorHost: null,
-      coordinatorPort: null,
+      ...NO_COORDINATOR,
     });
     store.replaceRoster([
       {

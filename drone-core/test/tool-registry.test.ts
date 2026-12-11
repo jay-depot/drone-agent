@@ -220,6 +220,57 @@ describe('ToolRegistry', () => {
     );
   });
 
+  it('listAll, listMounted, and listUnmountedWithSchemas carry defaultMounted and preventUnmount', () => {
+    const reg = new ToolRegistry();
+    reg.add('subagent__return', {
+      ...makeTool('subagent__return'),
+      defaultMounted: true,
+      preventUnmount: true,
+    });
+    reg.add('file__read', makeTool('file__read'));
+
+    const all = reg.listAll();
+    expect(all.find(t => t.name === 'subagent__return')?.defaultMounted).toBe(
+      true
+    );
+    expect(all.find(t => t.name === 'subagent__return')?.preventUnmount).toBe(
+      true
+    );
+    expect(all.find(t => t.name === 'file__read')?.defaultMounted).toBe(
+      undefined
+    );
+    expect(all.find(t => t.name === 'file__read')?.preventUnmount).toBe(
+      undefined
+    );
+
+    reg.mount('subagent__return');
+    const mounted = reg.listMounted();
+    expect(
+      mounted.find(t => t.name === 'subagent__return')?.defaultMounted
+    ).toBe(true);
+    expect(
+      mounted.find(t => t.name === 'subagent__return')?.preventUnmount
+    ).toBe(true);
+
+    const unmounted = reg.listUnmountedWithSchemas();
+    expect(unmounted.find(t => t.name === 'file__read')?.defaultMounted).toBe(
+      undefined
+    );
+  });
+
+  it('listUnmountedWithSchemas propagates defaultMounted for an unmounted tool', () => {
+    const reg = new ToolRegistry();
+    reg.add('extra__return', {
+      ...makeTool('extra__return'),
+      defaultMounted: true,
+      preventUnmount: true,
+    });
+    const unmounted = reg.listUnmountedWithSchemas();
+    const desc = unmounted.find(t => t.name === 'extra__return');
+    expect(desc?.defaultMounted).toBe(true);
+    expect(desc?.preventUnmount).toBe(true);
+  });
+
   it('listUnmountedWithSchemas propagates alwaysVisible from the definition', () => {
     const reg = new ToolRegistry();
     reg.add('runtime__list_tools', {

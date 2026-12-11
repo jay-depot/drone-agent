@@ -22,7 +22,7 @@ import { createDronePluginEngine } from './runtime/plugin-engine.js';
 import { createSessionManager } from './runtime/session-manager.js';
 import { armShutdownWatchdog } from './runtime/shutdown-watchdog.js';
 
-import { parseCliArgs } from './cli.js';
+import { parseCliArgs, renderHelp } from './cli.js';
 import { makePlainOutputEventHandler } from './output-handlers.js';
 import { createReadlineElicitation } from './elicitation.js';
 import { runFirstRunSetup } from './first-run.js';
@@ -38,6 +38,10 @@ import { applyWorkingDir } from './working-dir.js';
 
 async function main(): Promise<void> {
   const invocation = parseCliArgs(process.argv.slice(2));
+  if (invocation.kind === 'help') {
+    process.stdout.write(renderHelp(invocation.topic));
+    return;
+  }
   await applyWorkingDir(invocation.options.workingDir);
   const logger = createConsoleLogger('drone-agent', {
     toStderr: invocation.options.outputJson,
@@ -122,11 +126,15 @@ async function main(): Promise<void> {
       modelOverride: invocation.options.modelOverride,
       beaconHost: invocation.options.beaconHost,
       beaconPort: invocation.options.beaconPort,
+      beaconUseHttps: invocation.options.beaconUseHttps,
+      beaconCertPath: invocation.options.beaconCertPath,
     },
     swarmConfig: {
       sessionId: invocation.options.sessionId,
       beaconHost: invocation.options.beaconHost,
       beaconPort: invocation.options.beaconPort,
+      beaconUseHttps: invocation.options.beaconUseHttps,
+      beaconCertPath: invocation.options.beaconCertPath,
     },
     buildFragmentMessages: async () => {
       const engine = getEngine();

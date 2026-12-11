@@ -2,6 +2,7 @@ import { filePlugin, __testing } from '../../src/plugins/file.js';
 import {
   createDefaultAgentConfig,
   toToolResultContent,
+  type DroneAgentConfig,
   type DronePluginRegistration,
   type DroneToolResult,
 } from 'drone-core';
@@ -29,7 +30,11 @@ export function makeHunk(
  * capture its tools (string-wrapped and raw), help text, and prompt
  * fragments for assertions.
  */
-export function captureRegistration(): {
+export function captureRegistration(
+  options: {
+    config?: DroneAgentConfig;
+  } = {}
+): {
   registration: DronePluginRegistration;
   tools: Map<string, (input: Record<string, unknown>) => Promise<string>>;
   rawTools: Map<
@@ -58,7 +63,7 @@ export function captureRegistration(): {
 
   const registration: DronePluginRegistration = {
     logger: silentLogger(),
-    getConfig: () => createDefaultAgentConfig(),
+    getConfig: () => options.config ?? createDefaultAgentConfig(),
     registerTool: tool => {
       rawTools.set(tool.name, tool.execute);
       tools.set(tool.name, async (input: Record<string, unknown>) =>

@@ -1,20 +1,16 @@
-import {
-  buildCheckServerIdentity,
-  createCoordinatorFetch,
-  generateVerificationCode,
-  signBeaconPayload,
-} from 'drone-swarm-common';
+import { createCoordinatorFetch, signBeaconPayload } from 'drone-swarm-common';
 
-export { buildCheckServerIdentity, createCoordinatorFetch };
+export { createCoordinatorFetch };
 
 import { logger } from './logger.js';
-import {
-  isSwarmReady,
-  isCoordinatorTrusted,
-  getObservedCoordinatorFingerprint,
-  setBeaconVerificationCode,
-} from './coordinator-trust.js';
-import type { Persona, Skill, CoordinatorConfig, Knowledge } from './types.js';
+import { isSwarmReady, isCoordinatorTrusted } from './coordinator-trust.js';
+import type {
+  Persona,
+  Skill,
+  Macro,
+  CoordinatorConfig,
+  Knowledge,
+} from './types.js';
 import type {
   DroneSessionSnapshot,
   DroneSwarmFragment,
@@ -79,15 +75,21 @@ export interface CoordinatorClient {
   registerBeacon(
     identity: BeaconIdentity,
     tlsFingerprint: string
-  ): Promise<{
-    status: 'pending' | 'approved' | 'rejected';
-    verificationCode?: string;
-  }>;
+  ): Promise<{ status: 'pending' | 'approved' | 'rejected' }>;
   confirmFingerprint(): Promise<void>;
   pollForApproval(): Promise<BeaconStatusResponse>;
+  /**
+   * Ask the coordinator's CA to sign a CSR for this node's identity key
+   * (ADR 317). Returns undefined when the node is not (yet) approved or the
+   * coordinator is unreachable — the enrollment timer retries.
+   */
+  issueClientCert(
+    csrPem: string
+  ): Promise<{ certPem: string; notAfter: number } | undefined>;
   heartbeat(): Promise<void>;
   fetchPersonas(): Promise<Persona[]>;
   fetchSkills(): Promise<Skill[]>;
+  fetchMacros(): Promise<Macro[]>;
   getOwnedSkills(personaId: string): Promise<Skill[]>;
   createOwnedSkill(
     personaId: string,
@@ -113,8 +115,10 @@ export interface CoordinatorClient {
   // Knowledge sync (push)
   pushPersona(persona: Persona): Promise<void>;
   pushSkill(skill: Skill): Promise<void>;
+  pushMacro(macro: Macro): Promise<void>;
   deletePersona(id: string): Promise<void>;
   deleteSkill(id: string): Promise<void>;
+  deleteMacro(id: string): Promise<void>;
 
   // Knowledge sync (global memory)
   pushKnowledge(knowledge: Knowledge): Promise<void>;
@@ -220,12 +224,19 @@ export interface SessionInfo {
 
 export interface CoordinatorClientOptions {
   identity: BeaconIdentity;
-  tlsIdentity: TlsIdentity;
+  tlsIdentity?: TlsIdentity;
+  /**
+   * Mutable client-certificate holder (ADR 317). When set it is presented as
+   * the mTLS client certificate instead of `tlsIdentity`; the object is read
+   * per request, so renewal can swap its contents without recreating the
+   * client.
+   */
+  clientCert?: { certPem: string; keyPem: string };
   useHttps?: boolean;
-  /** Known SHA-256 fingerprint of the coordinator's TLS certificate (TOFU pinning). */
-  coordinatorTlsFingerprint?: string;
-  /** Called on first HTTPS connection with the observed fingerprint so callers can persist it. */
-  onFirstCoordinatorFingerprint?: (fp: string) => void;
+  /** Coordinator TLS certificate PEM to pin as the `ca` value. */
+  expectedCoordinatorCertPem?: string;
+  /** Request timeout for outbound coordinator HTTP calls, in milliseconds. */
+  timeoutMs?: number;
 }
 
 export function createCoordinatorClient(
@@ -236,9 +247,9 @@ export function createCoordinatorClient(
   const baseUrl = `${protocol}://${config.host}:${config.port}`;
   const cfetch = createCoordinatorFetch(
     baseUrl,
-    options.coordinatorTlsFingerprint,
-    options.onFirstCoordinatorFingerprint,
-    options.tlsIdentity
+    options.expectedCoordinatorCertPem,
+    options.clientCert ?? options.tlsIdentity,
+    options.timeoutMs
   );
 
   return {
@@ -253,10 +264,7 @@ export function createCoordinatorClient(
     async registerBeacon(
       identity: BeaconIdentity,
       tlsFingerprint: string
-    ): Promise<{
-      status: 'pending' | 'approved' | 'rejected';
-      verificationCode?: string;
-    }> {
+    ): Promise<{ status: 'pending' | 'approved' | 'rejected' }> {
       logger.info(`Registering beacon with coordinator at ${baseUrl}`);
 
       const res = await cfetch(`${baseUrl}/api/beacons`, {
@@ -284,22 +292,7 @@ export function createCoordinatorClient(
       const data = (await res.json()) as BeaconStatusResponse;
       logger.info(`Beacon registered with status: ${data.status}`);
 
-      // Compute the verification code locally from the same inputs the
-      // coordinator uses. Both sides should produce the same code.
-      const verificationCode = generateVerificationCode(
-        identity.publicKey,
-        tlsFingerprint,
-        getObservedCoordinatorFingerprint() ?? ''
-      );
-      // Hold the code in memory so the compare-only /coordinator/trust
-      // endpoint can validate a code the user transcribes from the
-      // coordinator's web UI.
-      setBeaconVerificationCode(verificationCode);
-
-      return {
-        status: data.status,
-        verificationCode,
-      };
+      return { status: data.status };
     },
 
     async confirmFingerprint(): Promise<void> {
@@ -329,6 +322,38 @@ export function createCoordinatorClient(
         }
       } catch (err) {
         logger.warn(`Failed to announce fingerprint confirmation: ${err}`);
+      }
+    },
+
+    async issueClientCert(
+      csrPem: string
+    ): Promise<{ certPem: string; notAfter: number } | undefined> {
+      const timestamp = Date.now();
+      const signature = signBeaconPayload(
+        options.identity.privateKeyPem,
+        `${config.beaconId}:${timestamp}:${csrPem}`
+      );
+      try {
+        const res = await cfetch(`${baseUrl}/api/beacons/trust/issue`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            nodeId: config.beaconId,
+            timestamp,
+            csrPem,
+            sig: signature,
+          }),
+        });
+        if (!res.ok) {
+          logger.warn(
+            `Client-cert issuance unavailable: ${res.status} (node may be pending approval)`
+          );
+          return undefined;
+        }
+        return (await res.json()) as { certPem: string; notAfter: number };
+      } catch (err) {
+        logger.warn(`Client-cert issuance failed: ${err}`);
+        return undefined;
       }
     },
 
@@ -392,6 +417,20 @@ export function createCoordinatorClient(
       const skills = data as Skill[];
       // Mark them as coordinator scope
       return skills.map(s => ({ ...s, scope: 'coordinator' as const }));
+    },
+
+    async fetchMacros(): Promise<Macro[]> {
+      if (!coordinatorTrusted()) {
+        return [];
+      }
+      const res = await cfetch(`${baseUrl}/api/macros`);
+      if (!res.ok) {
+        throw new Error(`Failed to fetch macros: ${res.status}`);
+      }
+      const data = (await res.json()) as unknown;
+      const macros = data as Macro[];
+      // Mark them as coordinator scope
+      return macros.map(m => ({ ...m, scope: 'coordinator' as const }));
     },
 
     async getOwnedSkills(personaId: string): Promise<Skill[]> {
@@ -755,6 +794,60 @@ export function createCoordinatorClient(
             }
           } catch (err) {
             logger.warn(`Failed to delete skill: ${err}`);
+          }
+        }
+      );
+    },
+
+    async pushMacro(macro: Macro): Promise<void> {
+      await sendFireAndForget(
+        'pushMacro',
+        '/api/macros',
+        'POST',
+        macro,
+        async () => {
+          if (!coordinatorTrusted()) {
+            return;
+          }
+          try {
+            const res = await cfetch(`${baseUrl}/api/macros`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(macro),
+            });
+            if (!res.ok) {
+              logger.warn(`Failed to push macro: ${res.status}`);
+            } else {
+              logger.info(`Pushed macro ${macro.id} to coordinator`);
+            }
+          } catch (err) {
+            logger.warn(`Failed to push macro: ${err}`);
+          }
+        }
+      );
+    },
+
+    async deleteMacro(id: string): Promise<void> {
+      await sendFireAndForget(
+        'deleteMacro',
+        `/api/macros/${id}`,
+        'DELETE',
+        undefined,
+        async () => {
+          if (!coordinatorTrusted()) {
+            return;
+          }
+          try {
+            const res = await cfetch(`${baseUrl}/api/macros/${id}`, {
+              method: 'DELETE',
+            });
+            if (!res.ok) {
+              logger.warn(`Failed to delete macro: ${res.status}`);
+            } else {
+              logger.info(`Deleted macro ${id} from coordinator`);
+            }
+          } catch (err) {
+            logger.warn(`Failed to delete macro: ${err}`);
           }
         }
       );

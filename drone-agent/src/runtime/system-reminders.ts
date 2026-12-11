@@ -4,8 +4,8 @@ export const MAX_SYSTEM_REMINDERS = 8;
  * Bounded FIFO queue of one-shot, non-persisted system reminders. Plugins
  * queue advisory text (e.g. "context is approaching compaction") via the
  * `_runtime` capability; the conversation service drains the queue into the
- * next LLM call as non-persisted `role: 'system'` messages, so reminders
- * never enter session history.
+ * next LLM call inside one non-persisted `role: 'user'` `<system-reminder>`
+ * message, so reminders never enter session history.
  */
 export class SystemReminderQueue {
   private items: string[] = [];

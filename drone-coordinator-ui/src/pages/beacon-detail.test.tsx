@@ -217,3 +217,30 @@ describe('BeaconDetailPage live trust events', () => {
     expect(countBeaconFetches(mockFetch)).toBe(before);
   });
 });
+
+describe('BeaconDetailPage pending trust', () => {
+  beforeEach(() => {
+    wsInstances.length = 0;
+    vi.restoreAllMocks();
+  });
+
+  it('shows the trust warning when pending', async () => {
+    mockApi(
+      makeBeacon({
+        trustStatus: 'pending',
+        fingerprintConfirmed: false,
+      })
+    );
+
+    renderDetail();
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          /Do not approve beacons you did not start or do not expect/
+        )
+      ).toBeInTheDocument();
+    });
+    expect(screen.getByText('awaiting confirmation')).toBeInTheDocument();
+  });
+});

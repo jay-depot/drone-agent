@@ -1,24 +1,20 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import https from 'node:https';
 import { EventEmitter } from 'node:events';
 import { Readable } from 'node:stream';
-import type { PeerCertificate } from 'node:tls';
 import type { TlsIdentity } from 'drone-swarm-common/tls';
 import {
   initCoordinatorTrust,
-  setPendingCoordinatorFingerprint,
-  confirmCoordinatorFingerprint,
   setBeaconApproved,
-  getBeaconVerificationCode,
   resetCoordinatorTrust,
 } from '../src/coordinator-trust.js';
 
-const TEST_FP =
-  'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899';
+const TEST_PEM =
+  '-----BEGIN CERTIFICATE-----\ncoordinator\n-----END CERTIFICATE-----';
 
 // The mocked HTTP response is a Readable augmented with the response fields
 // http.request callbacks observe.
@@ -50,9 +46,17 @@ describe('Coordinator Client', () => {
     configDir = await mkdtemp(
       path.join(os.tmpdir(), 'drone-beacon-coordinator-client-')
     );
-    initCoordinatorTrust(configDir);
-    setPendingCoordinatorFingerprint(TEST_FP);
-    confirmCoordinatorFingerprint(TEST_FP);
+    await writeFile(
+      path.join(configDir, 'coordinator-trust.json'),
+      JSON.stringify({
+        coordinatorUrl: 'http://localhost:3456',
+        tlsCertPem: TEST_PEM,
+      })
+    );
+    await initCoordinatorTrust({
+      configDir,
+      coordinatorUrl: 'http://localhost:3456',
+    });
     setBeaconApproved(true);
     // Mock http.request
     mockRequest = vi.fn();
@@ -204,38 +208,14 @@ describe('Coordinator Client', () => {
     );
   }
 
-  // Build a fake socket that can emit `secureConnect` with a fake peer cert,
-  // used to exercise the TOFU fingerprint observation in createCoordinatorFetch.
-  function makeHttpsRequestMock(cert: { fingerprint256?: string }) {
+  // Capture the options https.request receives so tests can assert the TLS pin.
+  function makeHttpsRequestMock() {
     const httpsRequest = vi.fn();
     httpsRequest.mockImplementation(
       (_opts: unknown, callback: (res: MockResponse) => void) => {
         const req = new EventEmitter() as unknown as MockClientRequest;
-        const socket = new EventEmitter() as unknown as MockSocket;
-        socket.getPeerCertificate = () => cert;
-        req.on = (
-          event: string,
-          listener: (...args: unknown[]) => void
-        ): MockClientRequest => {
-          if (event === 'socket') {
-            listener(socket);
-            return req;
-          }
-          return EventEmitter.prototype.on.call(
-            req,
-            event,
-            listener
-          ) as MockClientRequest;
-        };
         req.write = vi.fn();
         req.end = vi.fn();
-        req.destroy = vi.fn((err?: Error) => {
-          req.emit('error', err ?? new Error('destroyed'));
-        });
-        // Expose the socket so tests can emit `secureConnect` on it.
-        req.__socket = socket;
-        // Expose the response callback so tests can deliver the HTTP response
-        // after exercising the TOFU/pinning path deterministically.
         req.__callback = callback;
         return req;
       }
@@ -243,15 +223,7 @@ describe('Coordinator Client', () => {
     vi.spyOn(https, 'request').mockImplementation(
       httpsRequest as unknown as typeof https.request
     );
-    return {
-      httpsRequest,
-      getSocket: () =>
-        (httpsRequest.mock.results[0]?.value as unknown as MockClientRequest)
-          ?.__socket,
-      getCallback: () =>
-        (httpsRequest.mock.results[0]?.value as unknown as MockClientRequest)
-          ?.__callback,
-    };
+    return { httpsRequest };
   }
 
   describe('createCoordinatorFetch', () => {
@@ -262,70 +234,39 @@ describe('Coordinator Client', () => {
       expect(cfetch).toBeInstanceOf(Function);
     });
 
-    it('observes the coordinator fingerprint via the socket secureConnect (TOFU)', async () => {
+    it('pins the coordinator certificate PEM as ca and skips the hostname check', async () => {
       const { createCoordinatorFetch } =
         await import('../src/coordinator-client.js');
-      const observed: string[] = [];
-      const { getSocket, getCallback } = makeHttpsRequestMock({
-        fingerprint256:
-          'AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99',
-      });
+      const { httpsRequest } = makeHttpsRequestMock();
 
-      const cfetch = createCoordinatorFetch(
-        'https://localhost:3456',
-        undefined,
-        fp => observed.push(fp)
-      );
-      const promise = cfetch('https://localhost:3456/health');
+      const cfetch = createCoordinatorFetch('https://localhost:3456', TEST_PEM);
+      void cfetch('https://localhost:3456/health');
 
-      const socket = getSocket();
-      if (!socket) {
-        throw new Error('mock https.request was not invoked');
-      }
-      const deliver = getCallback();
-      if (!deliver) {
-        throw new Error('mock https.request was not invoked');
-      }
-      socket.emit('secureConnect');
-      deliver(makeMockResponse(200, { ok: true }));
-
-      expect(observed).toEqual([TEST_FP]);
-      await expect(promise).resolves.toBeInstanceOf(Response);
+      const opts = httpsRequest.mock.calls[0][0] as https.RequestOptions;
+      expect(opts.ca).toBe(TEST_PEM);
+      expect(opts.checkServerIdentity).toBeInstanceOf(Function);
+      const check = opts.checkServerIdentity as (
+        host: string,
+        cert: unknown
+      ) => unknown;
+      expect(check('localhost', {})).toBeUndefined();
     });
 
-    it('destroys the request when the observed fingerprint mismatches the pinned value', async () => {
+    it('rejects an HTTPS request with no pinned certificate', async () => {
       const { createCoordinatorFetch } =
         await import('../src/coordinator-client.js');
-      const pinned =
-        'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899';
-      const { getSocket } = makeHttpsRequestMock({
-        fingerprint256:
-          'FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE',
-      });
-
-      const cfetch = createCoordinatorFetch('https://localhost:3456', pinned);
-      const promise = cfetch('https://localhost:3456/health');
-
-      const socket = getSocket();
-      if (!socket) {
-        throw new Error('mock https.request was not invoked');
-      }
-      socket.emit('secureConnect');
-
-      await expect(promise).rejects.toThrow(/fingerprint mismatch/);
+      await expect(
+        createCoordinatorFetch('https://localhost:3456')('/health')
+      ).rejects.toThrow(/requires a pinned certificate/);
     });
-
     it('passes the beacon client cert/key to https.request for mTLS', async () => {
       const { createCoordinatorFetch } =
         await import('../src/coordinator-client.js');
-      const { httpsRequest } = makeHttpsRequestMock({
-        fingerprint256: TEST_FP,
-      });
+      const { httpsRequest } = makeHttpsRequestMock();
 
       const cfetch = createCoordinatorFetch(
         'https://localhost:3456',
-        undefined,
-        undefined,
+        TEST_PEM,
         {
           certPem: 'CERT_PEM',
           keyPem: 'KEY_PEM',
@@ -339,60 +280,6 @@ describe('Coordinator Client', () => {
     });
   });
 
-  describe('buildCheckServerIdentity', () => {
-    it('accepts any cert and calls onFirstFingerprint when no expected fingerprint', async () => {
-      const { buildCheckServerIdentity } =
-        await import('../src/coordinator-client.js');
-      const seen: string[] = [];
-      const check = buildCheckServerIdentity(undefined, fp => seen.push(fp));
-      const fakeCert = {
-        fingerprint256:
-          'AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99',
-      } as PeerCertificate;
-      const result = check('localhost', fakeCert);
-      expect(result).toBeUndefined();
-      expect(seen).toEqual([
-        'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899',
-      ]);
-    });
-
-    it('accepts cert matching expected fingerprint', async () => {
-      const { buildCheckServerIdentity } =
-        await import('../src/coordinator-client.js');
-      const expected =
-        'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899';
-      const check = buildCheckServerIdentity(expected);
-      const fakeCert = {
-        fingerprint256:
-          'AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99',
-      } as PeerCertificate;
-      expect(check('localhost', fakeCert)).toBeUndefined();
-    });
-
-    it('rejects cert not matching expected fingerprint', async () => {
-      const { buildCheckServerIdentity } =
-        await import('../src/coordinator-client.js');
-      const expected =
-        'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899';
-      const check = buildCheckServerIdentity(expected);
-      const fakeCert = {
-        fingerprint256:
-          'FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE',
-      } as PeerCertificate;
-      const err = check('localhost', fakeCert);
-      expect(err).toBeInstanceOf(Error);
-      expect(err?.message).toMatch(/fingerprint mismatch/);
-    });
-
-    it('returns error when cert has no fingerprint256', async () => {
-      const { buildCheckServerIdentity } =
-        await import('../src/coordinator-client.js');
-      const check = buildCheckServerIdentity(undefined);
-      const err = check('localhost', {} as PeerCertificate);
-      expect(err).toBeInstanceOf(Error);
-      expect(err?.message).toMatch(/no fingerprint/);
-    });
-  });
   describe('createCoordinatorClient', () => {
     it('should return a client with all required methods', async () => {
       const { createCoordinatorClient } =
@@ -485,43 +372,6 @@ describe('Coordinator Client', () => {
       // carries it so the coordinator can unlock the approve gate on restart.
       const body = JSON.parse(writtenBody ?? '{}');
       expect(body.fingerprintConfirmed).toBe(isCoordinatorTrusted());
-    });
-
-    it('computes the verification code with the observed coordinator fingerprint', async () => {
-      const { createCoordinatorClient } =
-        await import('../src/coordinator-client.js');
-      const { loadOrCreateIdentity } = await import('drone-swarm-common');
-      const { loadOrCreateTlsIdentity } =
-        await import('../../drone-swarm-common/src/tls.js');
-      const { generateVerificationCode } = await import('drone-swarm-common');
-
-      const identity = await loadOrCreateIdentity('test-beacon', configDir);
-      const tlsIdentity = await loadOrCreateTlsIdentity(configDir);
-
-      setupMockHttpResponse(201, { status: 'approved' });
-
-      const client = createCoordinatorClient(
-        {
-          host: 'localhost',
-          port: 3456,
-          beaconId: 'test-beacon',
-          beaconName: 'Test Beacon',
-        },
-        { identity, tlsIdentity, useHttps: false }
-      );
-
-      const result = await client.registerBeacon(
-        identity,
-        tlsIdentity.fingerprint
-      );
-      const expected = generateVerificationCode(
-        identity.publicKey,
-        tlsIdentity.fingerprint,
-        TEST_FP
-      );
-      expect(result.verificationCode).toBe(expected);
-      // The code is stored in memory for the compare-only trust endpoint.
-      expect(getBeaconVerificationCode()).toBe(expected);
     });
 
     it('should throw on non-ok response', async () => {
@@ -1272,6 +1122,62 @@ describe('Coordinator Client', () => {
         expect.objectContaining({ path: '/api/beacons' }),
         expect.any(Function)
       );
+    });
+
+    it('applies the configured timeoutMs to outbound requests', async () => {
+      const setTimeoutMock = vi.fn();
+      mockRequest.mockImplementation(
+        (_opts: unknown, callback: (res: MockResponse) => void) => {
+          callback(makeMockResponse(200, {}));
+          const req = new EventEmitter() as unknown as MockClientRequest & {
+            setTimeout: ReturnType<typeof vi.fn>;
+          };
+          req.write = vi.fn();
+          req.end = vi.fn();
+          req.setTimeout = setTimeoutMock;
+          return req;
+        }
+      );
+
+      const { createCoordinatorClient } =
+        await import('../src/coordinator-client.js');
+      const { loadOrCreateIdentity } = await import('drone-swarm-common');
+      const { loadOrCreateTlsIdentity } =
+        await import('../../drone-swarm-common/src/tls.js');
+      const identity = await loadOrCreateIdentity('test-beacon', configDir);
+      const tlsIdentity = await loadOrCreateTlsIdentity(configDir);
+      const client = createCoordinatorClient(
+        {
+          host: 'localhost',
+          port: 3456,
+          beaconId: 'test-beacon',
+          beaconName: 'Test Beacon',
+        },
+        { identity, tlsIdentity, useHttps: false, timeoutMs: 1234 }
+      );
+
+      await client.listBeacons();
+      expect(setTimeoutMock).toHaveBeenCalledWith(1234, expect.any(Function));
+    });
+
+    it('omits the timeout when timeoutMs is unset', async () => {
+      const setTimeoutMock = vi.fn();
+      mockRequest.mockImplementation(
+        (_opts: unknown, callback: (res: MockResponse) => void) => {
+          callback(makeMockResponse(200, {}));
+          const req = new EventEmitter() as unknown as MockClientRequest & {
+            setTimeout: ReturnType<typeof vi.fn>;
+          };
+          req.write = vi.fn();
+          req.end = vi.fn();
+          req.setTimeout = setTimeoutMock;
+          return req;
+        }
+      );
+
+      const client = await makeClient();
+      await client.listBeacons();
+      expect(setTimeoutMock).not.toHaveBeenCalled();
     });
 
     it('listAgentLocations passes beaconId query', async () => {

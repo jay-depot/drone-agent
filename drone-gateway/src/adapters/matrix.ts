@@ -5,9 +5,10 @@ import {
   DEFAULT_MAX_TOTAL_CHARS,
   splitMessage,
 } from '../split-message.js';
+import { MessageTooLargeError } from '../errors.js';
 import type { ICreateClientOpts } from 'matrix-js-sdk/lib/client.js';
 import { RoomEvent } from 'matrix-js-sdk';
-import { openGatewayDb } from '../store/db.js';
+import { openGatewayDb, migrateGatewayStateToAdapterKey } from '../store/db.js';
 import { SqliteCryptoStore } from '../store/sqlite-crypto-store.js';
 import { SqliteSyncStore } from '../store/sqlite-sync-store.js';
 import {
@@ -30,6 +31,28 @@ import type {
 type MatrixClient = import('matrix-js-sdk').MatrixClient;
 type MatrixEvent = import('matrix-js-sdk').MatrixEvent;
 type Room = import('matrix-js-sdk').Room;
+
+function isOversizeMatrixError(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) return false;
+  const candidate = err as { httpStatus?: unknown; errcode?: unknown };
+  return candidate.httpStatus === 413 || candidate.errcode === 'M_TOO_LARGE';
+}
+
+function oversizeDetails(err: unknown): {
+  code?: string;
+  message?: string;
+} {
+  const candidate = err as {
+    errcode?: unknown;
+    data?: { error?: unknown };
+    message?: unknown;
+  };
+  const code =
+    typeof candidate.errcode === 'string' ? candidate.errcode : undefined;
+  const upstream = candidate.data?.error ?? candidate.message;
+  const message = typeof upstream === 'string' ? upstream : undefined;
+  return { code, message };
+}
 
 /**
  * Configuration for the Matrix service adapter.
@@ -168,11 +191,12 @@ export class MatrixServiceAdapter implements DroneServiceAdapter {
         'Opening SQLite database for persistent sync store'
       );
       this.db = openGatewayDb(dataPath);
+      migrateGatewayStateToAdapterKey(this.db, this.id);
       clientOpts.store = new SqliteSyncStore(this.db);
       clientOpts.cryptoStore = new SqliteCryptoStore(this.db);
-      this.snapshotStore = createContextSnapshotStore(this.db);
-      this.outboundLedger = createOutboundLedger(this.db);
-      this.wakeupStore = createScheduledWakeupStore(this.db);
+      this.snapshotStore = createContextSnapshotStore(this.db, this.id);
+      this.outboundLedger = createOutboundLedger(this.db, this.id);
+      this.wakeupStore = createScheduledWakeupStore(this.db, this.id);
     }
 
     // Create the Matrix client
@@ -306,6 +330,7 @@ export class MatrixServiceAdapter implements DroneServiceAdapter {
     this.msgHandler?.({
       adapterId: this.id,
       conversationId,
+      conversationName: room.name || undefined,
       text: body,
       senderId: sender,
       senderName,
@@ -382,6 +407,12 @@ export class MatrixServiceAdapter implements DroneServiceAdapter {
           eventId = res?.event_id;
         }
       }
+    } catch (err) {
+      if (isOversizeMatrixError(err)) {
+        const { code, message } = oversizeDetails(err);
+        throw new MessageTooLargeError(this.id, conversationId, code, message);
+      }
+      throw err;
     } finally {
       // Stop typing notification
       try {

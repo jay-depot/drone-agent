@@ -1,6 +1,6 @@
 import WebSocket from 'ws';
-import type { TlsIdentity } from 'drone-swarm-common/tls';
 import { logger } from './logger.js';
+import { setCoordinatorLink } from './beacon-info.js';
 import { announceFingerprint } from './fingerprint-announce.js';
 import { triggerCoordinatorSync } from './routes/context.js';
 import {
@@ -37,10 +37,23 @@ interface CommandMessage {
 
 let ws: WebSocket | null = null;
 let coordinatorUrl = '';
-let tlsIdentity: TlsIdentity | undefined;
+let tlsIdentity: { certPem: string; keyPem: string } | undefined;
 let reconnectTimer: NodeJS.Timeout | null = null;
 let stopped = false;
 let attempts = 0;
+let coordinatorCertPem: string | undefined;
+
+/**
+ * Publish the reverse-channel state to the beacon's self-description, which
+ * `GET /info` and the agent WS handshake both read. `readyState` is read
+ * live so a socket that died without firing `close` cannot report OPEN.
+ */
+function publishLinkState(): void {
+  setCoordinatorLink({
+    configured: coordinatorUrl !== '',
+    connected: ws !== null && ws.readyState === WebSocket.OPEN,
+  });
+}
 
 /**
  * Start the reverse-channel client. Connects to the coordinator's `/ws/beacon`
@@ -48,11 +61,14 @@ let attempts = 0;
  */
 export function startCoordinatorWsClient(
   url: string,
-  identity?: TlsIdentity
+  identity?: { certPem: string; keyPem: string },
+  pinnedCertPem?: string
 ): void {
   coordinatorUrl = url;
   tlsIdentity = identity;
+  coordinatorCertPem = pinnedCertPem;
   stopped = false;
+  publishLinkState();
   connect();
 }
 
@@ -71,6 +87,7 @@ export function stopCoordinatorWsClient(): void {
     }
     ws = null;
   }
+  publishLinkState();
 }
 
 function connect(): void {
@@ -85,9 +102,11 @@ function connect(): void {
   const wsUrl = protocol + coordinatorUrl.slice(coordinatorUrl.indexOf('//'));
 
   const options: WebSocket.ClientOptions = {
-    // Certificate is verified externally against pinned fingerprint
-    // codeql[js/disabling-certificate-verification]
-    rejectUnauthorized: false, // self-signed coordinator cert; verified via fingerprint pinning elsewhere
+    // The coordinator cert is self-signed, so it is its own root: pinning the
+    // exact PEM as `ca` makes Node validate the peer against it, and no other
+    // certificate chains to it.
+    ca: coordinatorCertPem,
+    checkServerIdentity: () => undefined as unknown as boolean,
   };
   if (tlsIdentity) {
     options.cert = tlsIdentity.certPem;
@@ -99,6 +118,7 @@ function connect(): void {
   } catch (err) {
     logger.warn(`Reverse-channel connection failed: ${err}`);
     scheduleReconnect();
+    publishLinkState();
     return;
   }
 
@@ -106,6 +126,7 @@ function connect(): void {
     logger.info('Connected to coordinator reverse channel');
     // Successful open: reset reconnect backoff to its floor.
     attempts = 0;
+    publishLinkState();
     // Post-reconnect (e.g. wake from sleep): re-announce the fingerprint
     // confirmation if the coordinator has not yet approved the beacon.
     announceFingerprint();
@@ -127,6 +148,7 @@ function connect(): void {
   ws.on('close', () => {
     logger.info('Coordinator reverse channel closed');
     ws = null;
+    publishLinkState();
     scheduleReconnect();
   });
 

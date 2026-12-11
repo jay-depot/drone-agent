@@ -3,10 +3,7 @@ import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import os from 'node:os';
-import {
-  parseMacroFile,
-  substituteMacroArgs,
-} from '../src/plugins/macros/parser.js';
+import { parseMacroFile, substituteMacroArgs } from 'drone-core';
 import { loadMacros } from '../src/plugins/macros/loader.js';
 import { macrosPlugin } from '../src/plugins/macros/index.js';
 import { createTestEngine, silentLogger } from './helpers.js';
@@ -57,6 +54,34 @@ describe('parseMacroFile', () => {
       kind: 'chatPrompt',
       text: 'Design a new feature using the plan persona.',
     });
+  });
+
+  it('trims the declaration description and keeps interior spacing', () => {
+    const content = ['#! /cmd   desc with  spaces', '/do it'].join('\n');
+
+    const result = parseMacroFile(content, '/fake/path/spaces.macro');
+    expect(result.command).toBe('/cmd');
+    expect(result.description).toBe('desc with  spaces');
+  });
+
+  it('reads an empty description when the declaration has only a command', () => {
+    const content = ['#! /cmd', '/do it'].join('\n');
+
+    const result = parseMacroFile(content, '/fake/path/nodesc.macro');
+    expect(result.command).toBe('/cmd');
+    expect(result.description).toBe('');
+  });
+
+  it('keeps the full command name and description on a long declaration', () => {
+    // The description comes from slicing past the matched prefix, not from a
+    // trailing capture group. This locks that contract for a long command
+    // name, where the old (\S+)(.*) grouping could split the run.
+    const longName = 'x'.repeat(5000);
+    const content = ['#! /' + longName + ' description', '/do it'].join('\n');
+
+    const result = parseMacroFile(content, '/fake/path/long.macro');
+    expect(result.command).toBe('/' + longName);
+    expect(result.description).toBe('description');
   });
 
   it('uses first comment as fallback description when #! has no description', () => {
@@ -754,6 +779,7 @@ describe('macrosPlugin', () => {
             });
             await engine.runConversationEventHooks({
               kind: 'toolResult',
+              callId: 'call-1',
               name: 'file__read',
               content: 'file contents',
               arguments: { path: '/test.txt' },

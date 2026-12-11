@@ -476,6 +476,147 @@ describe('GatewayEngine', () => {
   });
 
   describe('spawn mode inference and beacon resolution', () => {
+    describe('bot-loop breaker', () => {
+      function botLoopConfig(
+        overrides: Partial<GatewayConfig> = {}
+      ): GatewayConfig {
+        return makeMinimalConfig({
+          serviceAdapters: [
+            makeAdapter({
+              id: 'matrix-1',
+              config: { userId: '@botA:server' },
+              conversations: new Map([
+                [
+                  'dm:@me:server',
+                  conv([
+                    makeConvSpec('swarm-console'),
+                    makeConvSpec('persona-assignment', { personaId: 'me' }),
+                  ]),
+                ],
+              ]),
+            }),
+          ],
+          ...overrides,
+        });
+      }
+
+      async function startEngine(config: GatewayConfig): Promise<{
+        send: (m: {
+          conversationId: string;
+          text: string;
+          senderId?: string;
+        }) => void;
+        sent: SentMessage[];
+        engine: InstanceType<typeof GatewayEngine>;
+      }> {
+        const sent: SentMessage[] = [];
+        const engine = makeEngine(config, makeRespondingSpawnBackend());
+        await engine.start();
+        const matrix = (await import('../src/adapters/matrix.js'))
+          .MatrixServiceAdapter as unknown as ReturnType<typeof vi.fn>;
+        const adapter = matrix.mock.results.at(-1)?.value as {
+          onMessage: ReturnType<typeof vi.fn>;
+          sendMessage: ReturnType<typeof vi.fn>;
+        };
+        adapter.sendMessage.mockImplementation(
+          async (conversationId: string, text: string) => {
+            sent.push({ conversationId, text });
+          }
+        );
+        const handler = adapter.onMessage.mock.calls[0][0] as (m: {
+          adapterId: string;
+          conversationId: string;
+          text: string;
+          senderId?: string;
+          conversationKind: 'dm' | 'room';
+        }) => void;
+        const send = (m: {
+          conversationId: string;
+          text: string;
+          senderId?: string;
+        }): void => {
+          handler({ adapterId: 'matrix-1', conversationKind: 'dm', ...m });
+        };
+        return { send, sent, engine };
+      }
+
+      const settle = (): Promise<void> =>
+        new Promise(resolve => setTimeout(resolve, 50));
+
+      it('passes K bot turns, drops the (K+1)th, and recovers on a human', async () => {
+        const { send, sent, engine } = await startEngine(botLoopConfig());
+        for (let i = 0; i < 5; i++) {
+          send({
+            conversationId: 'dm:@me:server',
+            text: `bot${i}`,
+            senderId: '@botA:server',
+          });
+        }
+        await vi.waitFor(() => expect(sent).toHaveLength(4));
+        await settle();
+        expect(sent).toHaveLength(4);
+
+        send({
+          conversationId: 'dm:@me:server',
+          text: 'human',
+          senderId: '@human:server',
+        });
+        await vi.waitFor(() => expect(sent).toHaveLength(5));
+        await settle();
+        expect(sent).toHaveLength(5);
+        await engine.stop();
+      });
+
+      it('never drops a human message', async () => {
+        const { send, sent, engine } = await startEngine(botLoopConfig());
+        for (let i = 0; i < 10; i++) {
+          send({
+            conversationId: 'dm:@me:server',
+            text: `human${i}`,
+            senderId: '@human:server',
+          });
+        }
+        await vi.waitFor(() => expect(sent).toHaveLength(10));
+        await settle();
+        expect(sent).toHaveLength(10);
+        await engine.stop();
+      });
+
+      it('treats an extraBotIds peer as a bot', async () => {
+        const { send, sent, engine } = await startEngine(
+          botLoopConfig({ loopGuard: { extraBotIds: ['@peer:other'] } })
+        );
+        for (let i = 0; i < 5; i++) {
+          send({
+            conversationId: 'dm:@me:server',
+            text: `peer${i}`,
+            senderId: '@peer:other',
+          });
+        }
+        await vi.waitFor(() => expect(sent).toHaveLength(4));
+        await settle();
+        expect(sent).toHaveLength(4);
+        await engine.stop();
+      });
+
+      it('is inert when disabled', async () => {
+        const { send, sent, engine } = await startEngine(
+          botLoopConfig({ loopGuard: { enabled: false } })
+        );
+        for (let i = 0; i < 6; i++) {
+          send({
+            conversationId: 'dm:@me:server',
+            text: `bot${i}`,
+            senderId: '@botA:server',
+          });
+        }
+        await vi.waitFor(() => expect(sent).toHaveLength(6));
+        await settle();
+        expect(sent).toHaveLength(6);
+        await engine.stop();
+      });
+    });
+
     function personaConfig(
       surfaceConfig: Record<string, unknown> | undefined
     ): GatewayConfig {
@@ -515,9 +656,10 @@ describe('GatewayEngine', () => {
         }
       );
       expect(spawnedOptions(backend)).toEqual({
+        adapterId: 'matrix-1',
         targetBeaconId: 'beacon-override',
         workingDir: undefined,
-        extensionHint: 'drone-gateway:dm:@me:server',
+        extensionHint: 'drone-gateway:matrix-1:dm:@me:server',
       });
     });
 
@@ -528,9 +670,10 @@ describe('GatewayEngine', () => {
         text: 'hello',
       });
       expect(spawnedOptions(backend)).toEqual({
+        adapterId: 'matrix-1',
         targetBeaconId: undefined,
         workingDir: undefined,
-        extensionHint: 'drone-gateway:dm:@me:server',
+        extensionHint: 'drone-gateway:matrix-1:dm:@me:server',
       });
     });
 
@@ -545,9 +688,10 @@ describe('GatewayEngine', () => {
         }
       );
       expect(spawnedOptions(backend)).toEqual({
+        adapterId: 'matrix-1',
         targetBeaconId: undefined,
         workingDir: '/srv/bots/me',
-        extensionHint: 'drone-gateway:dm:@me:server',
+        extensionHint: 'drone-gateway:matrix-1:dm:@me:server',
       });
     });
 
@@ -903,6 +1047,193 @@ describe('GatewayEngine', () => {
     });
   });
 
+  describe('dispatch error containment', () => {
+    function containmentConfig(
+      surfaceConfig?: Record<string, unknown>
+    ): GatewayConfig {
+      return makeMinimalConfig({
+        serviceAdapters: [
+          makeAdapter({
+            id: 'matrix-1',
+            conversations: new Map([
+              [
+                'dm:@me:server',
+                conv([
+                  makeConvSpec('persona-assignment', {
+                    personaId: 'me',
+                    ...(surfaceConfig ? { config: surfaceConfig } : {}),
+                  }),
+                ]),
+              ],
+            ]),
+          }),
+        ],
+      });
+    }
+
+    type MatrixAdapterMock = {
+      onMessage: ReturnType<typeof vi.fn>;
+      sendMessage: ReturnType<typeof vi.fn>;
+    };
+
+    /**
+     * A two-surface conversation. A lone `persona-assignment` surface is
+     * batch-eligible (it defines `handleBatch`), so it routes through the
+     * debounced batcher; adding a second surface forces the immediate
+     * per-message dispatch path these tests exercise.
+     */
+    function immediateConfig(): GatewayConfig {
+      return makeMinimalConfig({
+        serviceAdapters: [
+          makeAdapter({
+            id: 'matrix-1',
+            conversations: new Map([
+              [
+                'dm:@me:server',
+                conv([
+                  makeConvSpec('swarm-console'),
+                  makeConvSpec('persona-assignment', { personaId: 'me' }),
+                ]),
+              ],
+            ]),
+          }),
+        ],
+      });
+    }
+
+    async function startContainmentEngine(
+      config: GatewayConfig,
+      backend: SpawnBackend
+    ): Promise<{
+      engine: InstanceType<typeof GatewayEngine>;
+      adapter: MatrixAdapterMock;
+      handler: (m: {
+        adapterId: string;
+        conversationId: string;
+        text: string;
+      }) => void;
+    }> {
+      const engine = makeEngine(config, backend);
+      await engine.start();
+      const matrix = (await import('../src/adapters/matrix.js'))
+        .MatrixServiceAdapter as unknown as ReturnType<typeof vi.fn>;
+      const adapter = matrix.mock.results.at(-1)?.value as MatrixAdapterMock;
+      const handler = adapter.onMessage.mock.calls[0][0] as (m: {
+        adapterId: string;
+        conversationId: string;
+        text: string;
+      }) => void;
+      return { engine, adapter, handler };
+    }
+
+    it('contains a rejected send, logs it, and keeps dispatching later messages', async () => {
+      const errorSpy = vi
+        .spyOn(logger, 'error')
+        .mockImplementation(() => logger);
+      try {
+        const backend = makeRespondingSpawnBackend('local');
+        const { engine, adapter, handler } = await startContainmentEngine(
+          immediateConfig(),
+          backend
+        );
+        adapter.sendMessage.mockRejectedValueOnce(new Error('send failed'));
+
+        handler({
+          adapterId: 'matrix-1',
+          conversationId: 'dm:@me:server',
+          text: 'one',
+        });
+        handler({
+          adapterId: 'matrix-1',
+          conversationId: 'dm:@me:server',
+          text: 'two',
+        });
+
+        await vi.waitFor(() =>
+          expect(adapter.sendMessage).toHaveBeenCalledTimes(2)
+        );
+        const contained = errorSpy.mock.calls.find(call =>
+          String(call[1]).includes('Dispatch failed; contained')
+        );
+        expect(contained).toBeDefined();
+        expect(contained?.[0]).toMatchObject({
+          adapterId: 'matrix-1',
+          conversationId: 'dm:@me:server',
+        });
+
+        await engine.stop();
+      } finally {
+        errorSpy.mockRestore();
+      }
+    });
+
+    it('keeps the conversation tail usable after a rejected send', async () => {
+      const backend = makeRespondingSpawnBackend('local');
+      const { engine, adapter, handler } = await startContainmentEngine(
+        immediateConfig(),
+        backend
+      );
+      adapter.sendMessage.mockRejectedValueOnce(new Error('send failed'));
+
+      handler({
+        adapterId: 'matrix-1',
+        conversationId: 'dm:@me:server',
+        text: 'one',
+      });
+      handler({
+        adapterId: 'matrix-1',
+        conversationId: 'dm:@me:server',
+        text: 'two',
+      });
+
+      await vi.waitFor(() =>
+        expect(backend.sendMessage).toHaveBeenCalledTimes(2)
+      );
+      expect(adapter.sendMessage).toHaveBeenCalledTimes(2);
+
+      await engine.stop();
+    });
+
+    it('does not poison the batcher when a batch flush send fails', async () => {
+      const backend = makeRespondingSpawnBackend('local');
+      const { engine, adapter, handler } = await startContainmentEngine(
+        containmentConfig({ batch: { debounceMs: 20 } }),
+        backend
+      );
+      adapter.sendMessage.mockRejectedValueOnce(new Error('send failed'));
+
+      handler({
+        adapterId: 'matrix-1',
+        conversationId: 'dm:@me:server',
+        text: 'a',
+      });
+      handler({
+        adapterId: 'matrix-1',
+        conversationId: 'dm:@me:server',
+        text: 'b',
+      });
+      await vi.waitFor(() =>
+        expect(adapter.sendMessage).toHaveBeenCalledTimes(1)
+      );
+
+      handler({
+        adapterId: 'matrix-1',
+        conversationId: 'dm:@me:server',
+        text: 'c',
+      });
+      handler({
+        adapterId: 'matrix-1',
+        conversationId: 'dm:@me:server',
+        text: 'd',
+      });
+      await vi.waitFor(() =>
+        expect(adapter.sendMessage).toHaveBeenCalledTimes(2)
+      );
+
+      await engine.stop();
+    });
+  });
+
   describe('shutdown disposal', () => {
     it('disposes instantiated surfaces on stop (terminating live agents)', async () => {
       const backend = makeRespondingSpawnBackend('local');
@@ -1180,6 +1511,8 @@ describe('GatewayEngine', () => {
             .filter(r => r.conversationId === conversationId)
             .map(r => ({ ...r, createdAt: 0, attempts: 0 }))
         ),
+        claim: vi.fn(() => true),
+        release: vi.fn(),
         remove: vi.fn(),
         bumpAttempts: vi.fn(() => 1),
       };

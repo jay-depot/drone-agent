@@ -45,7 +45,7 @@ Key source directories within `drone-agent/`:
 | ------------------------ | ----------------------------------- |
 | `pnpm build`             | Compile all packages                |
 | `pnpm typecheck`         | Type-check all packages             |
-| `pnpm test`              | Run all tests (vitest)              |
+| `pnpm test`              | Run all tests (vitest), repo root   |
 | `pnpm test:watch`        | Watch mode                          |
 | `pnpm test:coverage`     | Run tests with coverage             |
 | `pnpm test:integration`  | Run integration tests               |
@@ -53,6 +53,8 @@ Key source directories within `drone-agent/`:
 | `pnpm clean`             | Remove all dist/ directories        |
 | `pnpm docker:build`      | Build Docker images for smoke test  |
 | `pnpm docker:smoke-test` | Run full smoke test suite in Docker |
+
+`pnpm test` runs the whole suite from the repository root. To run one package, use `pnpm --filter <package> test`. Every package with tests has a `vitest.config.ts` that imports the shared alias map, so a package-local run resolves modules the same way the root run does. See `docs/agents/testing.md`.
 
 ## Architecture Overview
 
@@ -62,7 +64,7 @@ Everything is a plugin. Each plugin implements `DronePlugin` with a `register(re
 
 - **Register tools** via `registration.registerTool(...)` — these become callable by the LLM
 - **Register prompt fragments** via `registration.registerPromptFragment(...)` — injected into the system prompt as header or footer
-- **Register workflows** via `registration.registerWorkflow(...)` — multi-step interactive flows (e.g., `skills__create`, `persona__create`, `bootstrap__project`, `bootstrap__user`)
+- **Register workflows** via `registration.registerWorkflow(...)` — multi-step interactive flows (e.g., `skills__create`, `persona__create`)
 - **Register slash commands** via `registration.registerSlashCommand(...)` — interactive `/command` handlers
 - **Offer capabilities** via `registration.offer(...)` — expose an API to other plugins
 - **Request capabilities** via `registration.request<T>(pluginId)` — consume another plugin's API
@@ -98,7 +100,7 @@ Config files live in `.drone-agent/config.json` at each scope; the loader (`runt
 
 ### TUI Architecture
 
-The TUI is built with Ink 5.x (React for CLIs). It renders a five-region layout: chat log (scrollable via `<Static>`), tail region (live-updating in-flight content), mid panel (widgets), input line (custom multiline), optional elicitation prompt, and status bar. The TUI deliberately avoids the alternate screen buffer.
+The TUI is built with Ink 5.x (React for CLIs). It renders a five-region layout: chat log (scrollable via `<Static>`), tail region (live-updating in-flight content), mid panel (widgets), input line (custom multiline), optional elicitation prompt, and status bar. The TUI deliberately avoids the alternate screen buffer. A plugin-contributed alert bar (`AlertBar`) renders between the input line and the completion menu; a plugin exposes one via the structurally-discovered `StatusAlertProvider` capability, and it stays visible until the plugin stops reporting the alert.
 
 **→ When working on TUI components, recall the `ui-architecture` skill via `skills.recall({"id": "ui-architecture"})` for detailed component tree, theme system, and patterns.**
 
@@ -116,7 +118,7 @@ Use `self-improvement__insight` to log observations during development.
 
 Workflows are multi-step interactive flows registered by plugins. They receive a `DroneWorkflowContext` with `elicit` (for asking the user questions), `projectDir`, `config`, `requestCapability`, and `enablePlugin` (for dynamically enabling plugins mid-session). Workflows can return a `toolResult` (JSON for the caller) and/or a `kickMessage` (synthetic user message to re-enter the chat loop).
 
-Existing workflows: `skills__create`, `persona__create`, `bootstrap__project`, `bootstrap__user`.
+Existing workflows: `skills__create`, `persona__create`.
 
 ### Macros
 
@@ -141,12 +143,13 @@ The following subsystems have dedicated documentation in `docs/agents/`:
 - **MCP Plugin** (`docs/agents/mcp-plugin.md`) — Deferred list/mount via the runtime `ToolRegistry` + `runtime__*` meta-tools, per-server resource/prompt helpers, LLM-generated descriptions, persona filtering
 - **Herdr Plugin** (`docs/agents/herdr-plugin.md`) — Agent `idle`/`working` state + session resume command for the Herdr multiplexer (ADR 239)
 - **Portable Context** (`docs/agents/portable-context.md`) — Versioned JSON context serialization + brand-new-session continuation; the `checkpoint` plugin and `--output-json` commands (ADR 246/247)
-- **Memory Pipeline** (`docs/agents/memory-pipeline.md`) — The session-collection → memory-retrieval pipeline and the opinionated `bootstrap__swarm-memory` default
+- **Memory Pipeline** (`docs/agents/memory-pipeline.md`) — The session-collection → memory-retrieval pipeline and the opinionated `memory-ingest` playbook default
 - **Keyword Wiki Index** (`docs/adr/260-keyword-wiki-index-and-beacon-fusion.md`) — the beacon's FTS5 keyword index (porter for coverage, trigram for exact lookup) and beacon-side retrieval fusion; supersedes ADR 245 D1/D2
 - **Provider / Model Config** (`docs/agents/provider-model-config.md`) — Protocols (code) vs providers (data) vs models, and the `config.providers` schema
 - **Embedding Providers** (`docs/agents/embedding-providers.md`) — The beacon's ONNX (default) and Ollama embedding backends, the `embedding` config block, the model registry, and the index fingerprint (ADR 259)
 - **Session Import** (`docs/agents/session-import.md`) — The `/swarm-session` import command
 - **Import Conventions** (`docs/agents/import-conventions.md`) — Monorepo build/type gotchas (e.g. `.js` imports for `.tsx` siblings)
+- **Testing** (`docs/agents/testing.md`) — How to run the suite, the per-package `vitest.config.ts` rule, the shared alias map and its ordering rule, and the module-identity invariant (ADR 285)
 
 ## Working on the Project
 

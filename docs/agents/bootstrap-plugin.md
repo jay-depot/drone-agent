@@ -1,18 +1,36 @@
 # Bootstrap Plugin
 
-The `bootstrap` plugin provides setup workflows for new projects and users. It is not enabled by default — use `--plugin bootstrap` to enable it.
+The `bootstrap` plugin is a knowledge base about the drone software plus a set of setup playbooks. The agent reads both through two tools. It is not enabled by default — use `--plugin bootstrap` to enable it.
 
 ## Tools
 
-- **`bootstrap__analyze`** — Detects project language, framework, build system, and suggests plugins
+- **`bootstrap__list`** — Lists the content items. Optional `kind` filter (`reference`, `playbook`, or `template`). Returns each item's `id`, `kind`, `title`, and `description`.
+- **`bootstrap__read`** — Reads one item by `id`. Returns the item's metadata plus its markdown body. A bad id throws and names the available ids.
 
-## Workflows
+There is no install tool and no setup workflow. The playbooks drive general tools (`exec__run`, `file__write`, `cron__ensure`, `config__merge`) step by step.
 
-- **`bootstrap__project`** — Interactive project setup: detects project type, suggests plugins, writes config, enables them immediately via `enablePlugin()`
-- **`bootstrap__user`** — Interactive user setup: probes for LLM providers (Ollama, OpenRouter), configures defaults, writes user config
-- **`bootstrap__swarm-memory`** — Interactive swarm memory pipeline setup for the coordinator host: generates the session-end ingest hook and cron catch-up scripts, wires the `sessionEnd` config-file trigger (coordinator + optional beacon), merges config via the `drone-swarm-common` loader, offers ask-first server restarts, and smoke tests the pipeline on real ended conversations (confirm-first)
+## Prompt fragment
 
-## Future Workflows (not yet implemented)
+A `# Bootstrap` header fragment lists every non-template item and tells the agent to call `bootstrap__read` with an id. When the content is missing the fragment renders nothing, so the section disappears.
 
-- `bootstrap__standalone-agent`
-- `bootstrap__swarm`
+## Content
+
+Items live under `plugins/bootstrap/content/`:
+
+- `manifest.json` — the single source of the item list. Shape: `{"items": [{"id", "kind", "title", "description", "file"}, ...]}`.
+- `knowledge/` — 9 reference items.
+- `playbooks/` — 7 playbook items.
+- `templates/` — 2 template script items (hidden from the fragment, listed by `bootstrap__list`).
+
+## Resolution ladder
+
+`loadBootstrapContent` resolves the content directory in exactly two steps:
+
+1. `BOOTSTRAP_CONTENT_PATH`, when set and non-empty.
+2. Otherwise `__dirname/content`.
+
+There is no `docs/` fallback. When the manifest is missing the loader warns once, serves an empty list, and `bootstrap__read` throws a clear "content was not found" error.
+
+## Packaging
+
+`tsc` never copies `.md` files, so `drone-agent`'s build script runs `node scripts/copy-content.mjs` after `tsc -b`. That script reads the manifest, checks that every referenced file exists, and copies the whole content directory to `dist/plugins/bootstrap/content`.

@@ -308,6 +308,177 @@ describe('GET /api/sessions/:id/chat', () => {
     });
     expect(huge.statusCode).toBe(200);
   });
+
+  it('excludes stream deltas and does not let them consume page slots', async () => {
+    await registerSession({ id: 'ss-chat', beaconId: 'b1' });
+    await pushEvents([
+      evt({
+        id: 'rd1',
+        type: 'reasoningDelta',
+        payload: JSON.stringify({ kind: 'reasoningDelta', content: 'a' }),
+        createdAt: 1000,
+      }),
+      evt({
+        id: 'rd2',
+        type: 'reasoningDelta',
+        payload: JSON.stringify({ kind: 'reasoningDelta', content: 'b' }),
+        createdAt: 1001,
+      }),
+      evt({
+        id: 'rd3',
+        type: 'reasoningDelta',
+        payload: JSON.stringify({ kind: 'reasoningDelta', content: 'c' }),
+        createdAt: 1002,
+      }),
+      evt({
+        id: 'am1',
+        type: 'assistantMessage',
+        payload: JSON.stringify({
+          kind: 'assistantMessage',
+          content: 'answer',
+        }),
+        createdAt: 1003,
+      }),
+      evt({
+        id: 'rd4',
+        type: 'reasoningDelta',
+        payload: JSON.stringify({ kind: 'reasoningDelta', content: 'd' }),
+        createdAt: 1004,
+      }),
+      evt({
+        id: 'rd5',
+        type: 'reasoningDelta',
+        payload: JSON.stringify({ kind: 'reasoningDelta', content: 'e' }),
+        createdAt: 1005,
+      }),
+      evt({
+        id: 'rd6',
+        type: 'reasoningDelta',
+        payload: JSON.stringify({ kind: 'reasoningDelta', content: 'f' }),
+        createdAt: 1006,
+      }),
+      evt({
+        id: 'um1',
+        type: 'userMessage',
+        payload: JSON.stringify({ kind: 'userMessage', content: 'hi' }),
+        createdAt: 1007,
+      }),
+    ]);
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/sessions/ss-chat/chat?limit=2',
+    });
+    const body = res.json() as {
+      items: Array<{ id: string }>;
+      hasMore: boolean;
+      oldestCursor: string | null;
+    };
+    expect(body.items.map(i => i.id)).toEqual(['am1', 'um1']);
+    expect(body.hasMore).toBe(false);
+    expect(body.oldestCursor).toBe('1003:am1');
+  });
+
+  it('keeps pagination correct with many deltas between display rows', async () => {
+    await registerSession({ id: 'ss-chat', beaconId: 'b1' });
+    const deltas: PushEvent[] = [];
+    for (let i = 0; i < 50; i += 1) {
+      deltas.push(
+        evt({
+          id: `d${i}`,
+          type: 'assistantMessageDelta',
+          payload: JSON.stringify({
+            kind: 'assistantMessageDelta',
+            content: 'x',
+          }),
+          createdAt: 1000 + i,
+        })
+      );
+    }
+    await pushEvents([
+      ...deltas,
+      evt({
+        id: 'm0',
+        type: 'assistantMessage',
+        payload: JSON.stringify({ kind: 'assistantMessage', content: 'zero' }),
+        createdAt: 1050,
+      }),
+      evt({
+        id: 'm1',
+        type: 'assistantMessage',
+        payload: JSON.stringify({ kind: 'assistantMessage', content: 'one' }),
+        createdAt: 1051,
+      }),
+      evt({
+        id: 'm2',
+        type: 'assistantMessage',
+        payload: JSON.stringify({ kind: 'assistantMessage', content: 'two' }),
+        createdAt: 1052,
+      }),
+    ]);
+
+    const first = await app.inject({
+      method: 'GET',
+      url: '/api/sessions/ss-chat/chat?limit=2',
+    });
+    const firstBody = first.json() as {
+      items: Array<{ id: string }>;
+      hasMore: boolean;
+      oldestCursor: string | null;
+    };
+    expect(firstBody.items.map(i => i.id)).toEqual(['m1', 'm2']);
+    expect(firstBody.hasMore).toBe(true);
+    expect(firstBody.oldestCursor).toBe('1051:m1');
+
+    const second = await app.inject({
+      method: 'GET',
+      url: `/api/sessions/ss-chat/chat?limit=2&before=${encodeURIComponent(
+        firstBody.oldestCursor!
+      )}`,
+    });
+    const secondBody = second.json() as {
+      items: Array<{ id: string }>;
+      hasMore: boolean;
+      oldestCursor: string | null;
+    };
+    expect(secondBody.items.map(i => i.id)).toEqual(['m0']);
+    expect(secondBody.hasMore).toBe(false);
+    expect(secondBody.oldestCursor).toBe('1050:m0');
+  });
+
+  it('excludes streamReset and reasoningDelta kinds too', async () => {
+    await registerSession({ id: 'ss-chat', beaconId: 'b1' });
+    await pushEvents([
+      evt({
+        id: 'sr1',
+        type: 'streamReset',
+        payload: JSON.stringify({ kind: 'streamReset' }),
+        createdAt: 1000,
+      }),
+      evt({
+        id: 'rd1',
+        type: 'reasoningDelta',
+        payload: JSON.stringify({ kind: 'reasoningDelta', content: 'think' }),
+        createdAt: 1001,
+      }),
+      evt({
+        id: 'am1',
+        type: 'assistantMessage',
+        payload: JSON.stringify({
+          kind: 'assistantMessage',
+          content: 'answer',
+        }),
+        createdAt: 1002,
+      }),
+    ]);
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/sessions/ss-chat/chat',
+    });
+    const body = res.json() as { items: Array<{ id: string }> };
+    expect(body.items.map(i => i.id)).toEqual(['am1']);
+  });
 });
 
 describe('GET /api/sessions/:id/events/:eventId/content', () => {

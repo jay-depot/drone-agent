@@ -1,0 +1,6 @@
+[
+  {
+    "timestamp": "2026-12-09T21:23:56.534Z",
+    "insight": "Reading the thrower's own SDK source (matrix-js-sdk's errors.ts) before writing the guard turned an open design question (duck-type vs instanceof) into a settled one: the SDK populates `httpStatus`, `errcode`, and `data.error` on one object, so a duck-typed guard is sufficient and avoids a hard import. Explore the actual error-construction site before proposing a matcher."
+  }
+]

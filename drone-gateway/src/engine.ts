@@ -10,10 +10,7 @@ import type {
 import type { SpawnBackend } from './spawn-backend.js';
 import { SpawnBackendRegistry } from './spawn-backend-registry.js';
 import type { ScheduledWakeupStore } from './store/gateway-state-store.js';
-import {
-  ScheduleService,
-  findConversationAdapter,
-} from './schedule/service.js';
+import { ScheduleService } from './schedule/service.js';
 import type { ExtensionNodeHandle } from './extension-node.js';
 import {
   SCHEDULE_READY_POLL_MS,
@@ -40,6 +37,7 @@ import {
   UnknownConversationError,
   InjectionNotEnabledError,
 } from './errors.js';
+import { LoopGuard, DEFAULT_MAX_CONSECUTIVE_BOT_TURNS } from './loop-guard.js';
 
 /** Default batch debounce (ms) when neither the surface nor the gateway sets one. */
 export const DEFAULT_DEBOUNCE_MS = 500;
@@ -121,6 +119,7 @@ export class GatewayEngine {
   private surfaceRegistry = new SurfaceRegistry();
   private node: ExtensionNodeHandle | undefined;
   private scheduleService: ScheduleService;
+  private loopGuard: LoopGuard;
 
   constructor(
     config: GatewayConfig,
@@ -133,11 +132,10 @@ export class GatewayEngine {
     this.swarm = swarm;
     this.node = node;
     registerBuiltInSurfaces(this.surfaceRegistry);
+    this.loopGuard = this.createLoopGuard();
     this.scheduleService = new ScheduleService({
       getNode: () => this.node,
       getWakeupStore: adapterId => this.getWakeupStore(adapterId),
-      resolveAdapter: conversationId =>
-        findConversationAdapter(this.config.serviceAdapters, conversationId),
       logger,
       extensionId: this.config.swarmExtension?.id,
     });
@@ -152,13 +150,38 @@ export class GatewayEngine {
     }
   }
 
+  private createLoopGuard(): LoopGuard {
+    const cfg = this.config.loopGuard;
+    const botIds = new Set<string>();
+    for (const adapter of this.config.serviceAdapters) {
+      const userId = adapter.config.userId;
+      if (typeof userId === 'string' && userId.trim() !== '')
+        botIds.add(userId);
+    }
+    for (const id of cfg?.extraBotIds ?? []) botIds.add(id);
+    return new LoopGuard({
+      enabled: cfg?.enabled ?? true,
+      maxConsecutiveBotTurns:
+        cfg?.maxConsecutiveBotTurns ?? DEFAULT_MAX_CONSECUTIVE_BOT_TURNS,
+      botIds,
+    });
+  }
+
   async start(): Promise<void> {
     logger.info(
       `Starting gateway with ${this.config.serviceAdapters.length} adapter(s) ` +
         `(spawn backends: ${this.backends.types().join(', ') || 'none'})`
     );
+    logger.info(
+      {
+        enabled: this.loopGuard.enabled,
+        maxConsecutiveBotTurns: this.loopGuard.maxConsecutiveBotTurns,
+        botIds: [...this.loopGuard.botIds],
+      },
+      'Loop guard configured'
+    );
 
-    const scheduleEnabled = new Set<string>();
+    const scheduleEnabled = new Map<string, Set<string>>();
 
     for (const adapterConfig of this.config.serviceAdapters) {
       const adapter = await this.createAdapter(adapterConfig);
@@ -243,11 +266,13 @@ export class GatewayEngine {
         );
       }
       if (hasDataPath) {
+        const convs = new Set<string>();
         for (const [convId, conv] of adapterConfig.conversations) {
           if (convId !== '*' && conv.surfaces.some(isScheduleEnabled)) {
-            scheduleEnabled.add(convId);
+            convs.add(convId);
           }
         }
+        if (convs.size > 0) scheduleEnabled.set(adapterConfig.id, convs);
       }
 
       logger.info(
@@ -257,12 +282,43 @@ export class GatewayEngine {
     }
 
     this.scheduleService.setEnabledConversations(scheduleEnabled);
-    for (const conversationId of scheduleEnabled) {
-      logger.info({ conversationId }, 'scheduling enabled for conversation');
+    for (const [adapterId, convs] of scheduleEnabled) {
+      for (const conversationId of convs) {
+        logger.info(
+          { adapterId, conversationId },
+          'scheduling enabled for conversation'
+        );
+      }
+    }
+  }
+
+  /**
+   * Run one dispatch step and contain any failure. A rejected send, or a
+   * throwing surface, must not become an unhandled rejection. Log the failure
+   * and let the conversation continue.
+   */
+  private async runDispatch(
+    adapterId: string,
+    conversationId: string,
+    fn: () => Promise<void>
+  ): Promise<void> {
+    try {
+      await fn();
+    } catch (err) {
+      logger.error(
+        { adapterId, conversationId, err },
+        'Dispatch failed; contained (conversation continues)'
+      );
     }
   }
 
   private async handleMessage(msg: AdapterMessage): Promise<void> {
+    if (
+      this.loopGuard.shouldDrop(msg.adapterId, msg.conversationId, msg.senderId)
+    ) {
+      return;
+    }
+
     logger.debug(
       { adapterId: msg.adapterId, conversationId: msg.conversationId },
       'Handling message'
@@ -301,25 +357,27 @@ export class GatewayEngine {
     const queue = exactApplies ? exact : wildcard;
     if (!queue) return;
 
-    await runOnTail(queue, async () => {
-      for (const surface of candidates) {
-        const result = await surface.handleMessage(msg);
-        if (result.handled) {
-          if (result.response) {
-            const adapter = this.adapters.get(msg.adapterId);
-            if (adapter) {
-              await adapter.sendMessage(msg.conversationId, result.response);
+    await this.runDispatch(msg.adapterId, msg.conversationId, () =>
+      runOnTail(queue, async () => {
+        for (const surface of candidates) {
+          const result = await surface.handleMessage(msg);
+          if (result.handled) {
+            if (result.response) {
+              const adapter = this.adapters.get(msg.adapterId);
+              if (adapter) {
+                await adapter.sendMessage(msg.conversationId, result.response);
+              }
             }
+            return;
           }
-          return;
         }
-      }
 
-      logger.debug(
-        { adapterId: msg.adapterId, conversationId: msg.conversationId },
-        'Message unhandled by any control surface'
-      );
-    });
+        logger.debug(
+          { adapterId: msg.adapterId, conversationId: msg.conversationId },
+          'Message unhandled by any control surface'
+        );
+      })
+    );
   }
 
   /**
@@ -333,24 +391,26 @@ export class GatewayEngine {
     conv: InstantiatedConversation,
     batch: AdapterMessage[]
   ): Promise<void> {
-    await runOnTail(conv, async () => {
-      const surface = conv.surfaces[0];
-      if (!surface?.handleBatch) return;
-      const result = await surface.handleBatch(batch);
-      if (result.handled) {
-        if (result.response) {
-          const adapter = this.adapters.get(adapterId);
-          if (adapter) {
-            await adapter.sendMessage(conversationId, result.response);
+    await this.runDispatch(adapterId, conversationId, () =>
+      runOnTail(conv, async () => {
+        const surface = conv.surfaces[0];
+        if (!surface?.handleBatch) return;
+        const result = await surface.handleBatch(batch);
+        if (result.handled) {
+          if (result.response) {
+            const adapter = this.adapters.get(adapterId);
+            if (adapter) {
+              await adapter.sendMessage(conversationId, result.response);
+            }
           }
+          return;
         }
-        return;
-      }
-      logger.debug(
-        { adapterId, conversationId },
-        'Batch unhandled by any control surface'
-      );
-    });
+        logger.debug(
+          { adapterId, conversationId },
+          'Batch unhandled by any control surface'
+        );
+      })
+    );
   }
 
   async stop(): Promise<void> {
@@ -542,6 +602,7 @@ export class GatewayEngine {
       isScheduleEnabled(spec) && adapter?.wakeupStore !== undefined;
     return {
       spawnBackend: this.resolveSpawnBackend(spec),
+      adapterId,
       swarm: this.swarm,
       targetBeaconId: this.resolveTargetBeaconId(spec),
       workingDir: cfg.workingDir as string | undefined,
@@ -559,7 +620,7 @@ export class GatewayEngine {
       scheduleReadiness: scheduleOn
         ? {
             isReady: (conversationId: string) =>
-              this.scheduleService.isReady(conversationId),
+              this.scheduleService.isReady(adapterId, conversationId),
             timeoutMs: SCHEDULE_READY_TIMEOUT_MS,
             pollMs: SCHEDULE_READY_POLL_MS,
           }

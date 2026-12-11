@@ -34,6 +34,14 @@ export interface DroneServiceAdapter {
 export interface AdapterMessage {
   adapterId: string;
   conversationId: string;
+  /**
+   * Human-readable name of the conversation (the Matrix room name), stamped
+   * by the adapter when the platform supplies one. Surfaces may surface it
+   * to the agent so turns say "Council" rather than a raw room ID. Absent
+   * when the platform has no name (or it is a DM the adapter chooses not to
+   * name).
+   */
+  conversationName?: string;
   text: string;
   senderId?: string;
   senderName?: string;
@@ -137,6 +145,20 @@ export interface ControlApiConfig {
 }
 
 /**
+ * Per-surface bot-loop circuit breaker. Counts consecutive inbound bot
+ * messages per (adapter, conversation); the message that would exceed
+ * `maxConsecutiveBotTurns` is dropped, and any human message resets the count.
+ */
+export interface LoopGuardConfig {
+  /** Whether the breaker is armed. Default true. */
+  enabled?: boolean;
+  /** The consecutive-bot-turn budget (K). Default 4. */
+  maxConsecutiveBotTurns?: number;
+  /** Extra bot sender ids to treat as bots (cross-host peers). Default []. */
+  extraBotIds?: string[];
+}
+
+/**
  * Settings for the gateway's swarm extension node. Resolved only when
  * `coordinatorUrl` is set; `coordinatorUrl` presence is what enables the
  * extension, so this block carries tuning and identity only.
@@ -176,6 +198,7 @@ export interface GatewayConfig {
   batch?: { debounceMs?: number };
   agentPath?: string; // path to drone-agent binary (local mode)
   controlApi?: ControlApiConfig;
+  loopGuard?: LoopGuardConfig;
   serviceAdapters: ResolvedServiceAdapter[];
 }
 
@@ -198,6 +221,14 @@ export interface MarkdownRenderer {
  */
 export interface SpawnSession {
   conversationId: string;
+  /**
+   * The adapter that owns this session (BUG-010). Two adapters can serve the
+   * same conversation ID (e.g. two bot surfaces on one shared Matrix room);
+   * spawn backends must key their state by adapter + conversation. Absent on
+   * sessions created by callers that do not know their adapter — backends
+   * then fall back to conversation-only keying.
+   */
+  adapterId?: string;
   personaId: string;
   processId: string; // opaque identifier for the backend
   startedAt: number;
@@ -214,6 +245,11 @@ export interface SpawnSession {
 }
 
 export interface SpawnSessionOptions {
+  /**
+   * The adapter requesting the spawn (BUG-010). Stamped onto the resulting
+   * `SpawnSession` so backend state can be keyed per adapter + conversation.
+   */
+  adapterId?: string;
   /** Beacon to spawn on. Required in coordinator mode. */
   targetBeaconId?: string;
   /**

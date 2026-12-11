@@ -102,7 +102,9 @@ import type {
   DroneOwnedSkillWriter,
   DroneLlmProvider,
   DroneLlmProviderRegistration,
+  DroneMacroProvider,
 } from './provider-types.js';
+import type { DroneMacroDefinition } from './macro-types.js';
 import type { LlmProtocolDriver } from './provider-config-types.js';
 import type { DroneImageContent, DroneLlmUsage } from './session-types.js';
 
@@ -407,4 +409,39 @@ export type DroneSelfImprovementCapability = {
     targetType: string,
     targetId: string
   ) => Promise<DronePrincipleEntry[]>;
+};
+
+// ── Macros capability ───────────────────────────────────────────────
+
+/**
+ * Capability offered by the macros broker plugin. Lets other plugins
+ * register macro providers (e.g. the swarm plugin) and reload them.
+ */
+export type DroneMacrosCapability = {
+  getMacros: () => DroneMacroDefinition[];
+  getMacro: (command: string) => DroneMacroDefinition | undefined;
+  /** Reload every provider, then re-register the slash commands. */
+  reloadMacros: () => Promise<void>;
+  registerProvider: (provider: DroneMacroProvider) => void;
+  unregisterProvider: (providerId: string) => void;
+};
+
+// ── Cron capability ─────────────────────────────────────────────────
+
+/**
+ * One crontab entry, keyed by a marker comment line. The marker makes the
+ * entry idempotent: a repeated ensure replaces the line under the marker
+ * instead of appending a duplicate.
+ */
+export type DroneCronEntry = { marker: string; line: string };
+
+/**
+ * Capability offered by the cron plugin. Lets other plugins read and edit
+ * the current user's crontab without a shell.
+ */
+export type DroneCronCapability = {
+  readCrontab: () => Promise<string[]>;
+  hasEntry: (marker: string) => Promise<boolean>;
+  ensureEntry: (entry: DroneCronEntry) => Promise<void>;
+  removeEntry: (marker: string) => Promise<void>;
 };
