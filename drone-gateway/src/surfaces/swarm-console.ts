@@ -11,7 +11,7 @@ export const createSwarmConsoleSurface: SurfaceFactory = (
   const registry = createConsoleRegistry();
 
   return {
-    id: `swarm-console-${conversationId}`,
+    id: `swarm-console-${ctx.adapterId}-${conversationId}`,
     type: 'swarm-console',
     handleMessage: async msg => {
       const line = msg.text.trim();

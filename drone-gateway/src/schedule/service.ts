@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import type { DroneSessionSnapshot, DroneSessionEndedEvent } from 'drone-core';
 import type { InvokeResult } from 'drone-swarm-common';
 import type { ScheduledWakeupStore } from '../store/gateway-state-store.js';
-import type { ResolvedServiceAdapter } from '../types.js';
 import { DEFAULT_GATEWAY_EXTENSION_ID } from '../extension-defaults.js';
+import { parseExtensionHint } from '../extension-hint.js';
 import { SCHEDULE_CAPABILITIES, scheduleGuidanceFragment } from './catalog.js';
 import { SCHEDULE_GUIDANCE_INJECTION_ID } from './constants.js';
 import { formatHuman, resolveDueAt, type InvokeCtxLike } from './invoke.js';
@@ -17,9 +17,6 @@ export interface ScheduleNodeHandle {
 export interface ScheduleServiceDeps {
   getNode: () => ScheduleNodeHandle | undefined;
   getWakeupStore: (adapterId: string) => ScheduledWakeupStore | undefined;
-  resolveAdapter: (
-    conversationId: string
-  ) => { adapterId: string; ambiguous: boolean } | undefined;
   logger: {
     info: (o: unknown, m?: string) => void;
     warn: (m: string, o?: unknown) => void;
@@ -41,36 +38,35 @@ interface SessionRef {
  */
 export class ScheduleService {
   private sessions = new Map<string, SessionRef>();
-  private enabled = new Set<string>();
+  private enabled = new Map<string, Set<string>>();
 
   constructor(private readonly deps: ScheduleServiceDeps) {}
 
-  /** Replace the set of schedule-enabled conversation ids. */
-  setEnabledConversations(ids: Set<string>): void {
-    this.enabled = ids;
+  /** Replace the schedule-enabled conversations, keyed by adapter id. */
+  setEnabledConversations(entries: Map<string, Set<string>>): void {
+    this.enabled = entries;
+  }
+
+  private isEnabled(adapterId: string, conversationId: string): boolean {
+    return this.enabled.get(adapterId)?.has(conversationId) ?? false;
   }
 
   registerSession(snapshot: DroneSessionSnapshot): void {
     const hint = snapshot.extensionHint;
     if (!hint) return;
     const extId = this.deps.extensionId ?? DEFAULT_GATEWAY_EXTENSION_ID;
-    const prefix = `${extId}:`;
-    if (!hint.startsWith(prefix)) return;
-    const conversationId = hint.slice(prefix.length);
-    if (!this.enabled.has(conversationId)) return;
-    const resolved = this.deps.resolveAdapter(conversationId);
-    if (!resolved || resolved.ambiguous) {
-      this.deps.logger.warn(
-        `scheduling: cannot resolve adapter for conversation ${conversationId}`
-      );
+    const parsed = parseExtensionHint(extId, hint);
+    if (!parsed.ok) {
+      if (parsed.reason === 'malformed') {
+        this.deps.logger.warn(`scheduling: malformed extension hint "${hint}"`);
+      }
       return;
     }
+    const { adapterId, conversationId } = parsed;
+    if (!this.isEnabled(adapterId, conversationId)) return;
     const node = this.deps.getNode();
     if (!node) return;
-    this.sessions.set(snapshot.sessionId, {
-      adapterId: resolved.adapterId,
-      conversationId,
-    });
+    this.sessions.set(snapshot.sessionId, { adapterId, conversationId });
     node.injectTools({
       target: snapshot.sessionId,
       capabilities: SCHEDULE_CAPABILITIES.map(c => c.name),
@@ -86,10 +82,15 @@ export class ScheduleService {
     this.sessions.delete(event.sessionId);
   }
 
-  /** True once a schedule-enabled session for the conversation is registered. */
-  isReady(conversationId: string): boolean {
+  /** True once a schedule-enabled session for the (adapter, conversation) is registered. */
+  isReady(adapterId: string, conversationId: string): boolean {
     for (const ref of this.sessions.values()) {
-      if (ref.conversationId === conversationId) return true;
+      if (
+        ref.adapterId === adapterId &&
+        ref.conversationId === conversationId
+      ) {
+        return true;
+      }
     }
     return false;
   }
@@ -175,19 +176,4 @@ export class ScheduleService {
       body: { error: 'scheduling disabled (no dataPath)' },
     };
   }
-}
-
-/**
- * Find the single adapter that declares `conversationId`. Reports ambiguity
- * when more than one adapter declares it, so the caller can warn and refuse.
- */
-export function findConversationAdapter(
-  adapters: ResolvedServiceAdapter[],
-  conversationId: string
-): { adapterId: string; ambiguous: boolean } | undefined {
-  const matches = adapters.filter(adapter =>
-    adapter.conversations.has(conversationId)
-  );
-  if (matches.length === 0) return undefined;
-  return { adapterId: matches[0].id, ambiguous: matches.length > 1 };
 }

@@ -331,7 +331,7 @@ describe('LocalSpawnBackend', () => {
 
       await backend.spawnSession('conv-1', 'coder', {
         workingDir: '/srv/bots',
-        extensionHint: 'drone-gateway:conv-1',
+        extensionHint: 'drone-gateway:matrix-1:conv-1',
       });
 
       const args = mockSpawn.mock.calls[0][1] as string[];
@@ -342,7 +342,7 @@ describe('LocalSpawnBackend', () => {
         '--working-dir',
         '/srv/bots',
         '--extension-hint',
-        'drone-gateway:conv-1',
+        'drone-gateway:matrix-1:conv-1',
       ]);
     });
 

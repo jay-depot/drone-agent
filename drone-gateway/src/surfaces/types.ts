@@ -66,9 +66,11 @@ export interface SurfaceContext {
   catchUpIntervalMs: number;
   /**
    * Prefix for the extension hint stamped onto spawned agents. The lifecycle
-   * composes `${extensionHintPrefix}:${conversationId}`. Engine-resolved from
-   * `config.swarmExtension.id`, defaulting to the gateway extension id so local
-   * (coordinator-less) mode still stamps a stable hint.
+   * composes `${extensionHintPrefix}:${adapterId}:${conversationId}`. The
+   * adapter id is included so a conversation configured on more than one
+   * adapter resolves to the correct one (DRONE-GW-BUG-012). Engine-resolved
+   * from `config.swarmExtension.id`, defaulting to the gateway extension id so
+   * local (coordinator-less) mode still stamps a stable hint.
    */
   extensionHintPrefix: string;
   /** Post text into this conversation from a surface. Internal, no opt-in gate. */

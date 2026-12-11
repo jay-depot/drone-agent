@@ -8,7 +8,7 @@ import {
 import { MessageTooLargeError } from '../errors.js';
 import type { ICreateClientOpts } from 'matrix-js-sdk/lib/client.js';
 import { RoomEvent } from 'matrix-js-sdk';
-import { openGatewayDb } from '../store/db.js';
+import { openGatewayDb, migrateGatewayStateToAdapterKey } from '../store/db.js';
 import { SqliteCryptoStore } from '../store/sqlite-crypto-store.js';
 import { SqliteSyncStore } from '../store/sqlite-sync-store.js';
 import {
@@ -191,11 +191,12 @@ export class MatrixServiceAdapter implements DroneServiceAdapter {
         'Opening SQLite database for persistent sync store'
       );
       this.db = openGatewayDb(dataPath);
+      migrateGatewayStateToAdapterKey(this.db, this.id);
       clientOpts.store = new SqliteSyncStore(this.db);
       clientOpts.cryptoStore = new SqliteCryptoStore(this.db);
-      this.snapshotStore = createContextSnapshotStore(this.db);
-      this.outboundLedger = createOutboundLedger(this.db);
-      this.wakeupStore = createScheduledWakeupStore(this.db);
+      this.snapshotStore = createContextSnapshotStore(this.db, this.id);
+      this.outboundLedger = createOutboundLedger(this.db, this.id);
+      this.wakeupStore = createScheduledWakeupStore(this.db, this.id);
     }
 
     // Create the Matrix client

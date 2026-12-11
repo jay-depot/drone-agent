@@ -659,7 +659,7 @@ describe('GatewayEngine', () => {
         adapterId: 'matrix-1',
         targetBeaconId: 'beacon-override',
         workingDir: undefined,
-        extensionHint: 'drone-gateway:dm:@me:server',
+        extensionHint: 'drone-gateway:matrix-1:dm:@me:server',
       });
     });
 
@@ -673,7 +673,7 @@ describe('GatewayEngine', () => {
         adapterId: 'matrix-1',
         targetBeaconId: undefined,
         workingDir: undefined,
-        extensionHint: 'drone-gateway:dm:@me:server',
+        extensionHint: 'drone-gateway:matrix-1:dm:@me:server',
       });
     });
 
@@ -691,7 +691,7 @@ describe('GatewayEngine', () => {
         adapterId: 'matrix-1',
         targetBeaconId: undefined,
         workingDir: '/srv/bots/me',
-        extensionHint: 'drone-gateway:dm:@me:server',
+        extensionHint: 'drone-gateway:matrix-1:dm:@me:server',
       });
     });
 

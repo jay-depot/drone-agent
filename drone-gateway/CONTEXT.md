@@ -113,7 +113,7 @@ The `[<message-id> from: Alice]` header line applied to each inbound turn by a s
 _Avoid_: Speaker prefix, username label, attribution
 
 **Snapshot Store**:
-A per-adapter SQLite store (`gateway-state-store.ts` over the adapter's `dataPath` DB) holding one **Portable Context** snapshot per conversation, latest-wins. A spawning surface exports the agent's context after every completed round and saves it here; on the next spawn (idle/death re-spawn or gateway restart) it restores the snapshot into the fresh agent **before** the first round. This is the continuity path that lets one rolling context run indefinitely (compaction is the counterweight to payload growth). **Absent when the adapter has no `dataPath`** — continuity is then disabled (one startup warning). The stored snapshot is already disclosure-free (the capability strips the continuation reminder on export).
+A per-adapter SQLite store (`gateway-state-store.ts` over the adapter's `dataPath` DB) holding one **Portable Context** snapshot per `(adapter_id, conversation_id)`, latest-wins (ADR [319](../docs/adr/319-gateway-adapter-scoped-scheduling.md)). A spawning surface exports the agent's context after every completed round and saves it here; on the next spawn (idle/death re-spawn or gateway restart) it restores the snapshot into the fresh agent **before** the first round. This is the continuity path that lets one rolling context run indefinitely (compaction is the counterweight to payload growth). **Absent when the adapter has no `dataPath`** — continuity is then disabled (one startup warning). The stored snapshot is already disclosure-free (the capability strips the continuation reminder on export).
 _Avoid_: checkpoint store, context cache, session DB
 
 **Outbound Ledger**:
@@ -125,7 +125,7 @@ The engine's per-conversation coalescer (`batcher.ts`). When a message resolves 
 _Avoid_: Coalescer, debouncer, aggregator
 
 **Scheduled Wake-up**:
-A one-time reminder a `persona-assignment` agent sets for itself (ADR [270](../docs/adr/270-gateway-agent-self-scheduling.md)). An enabled agent gets three `extensions__drone-gateway__schedule_*` tools (left unmounted) and a `# Scheduled Wake-ups` guidance fragment, injected on `sessionStarted`. A valid `schedule_wakeup` call (a required `note`, plus `dueAt` ISO-8601 or a relative `delayMs`) inserts a durable row (`scheduled_wakeups`, keyed by `conversation_id`) into the adapter's `dataPath` database. **Absent when the adapter has no `dataPath`** (one warning), and the feature is off unless `controlSurfaces[].config.schedule.enabled` is `true`.
+A one-time reminder a `persona-assignment` agent sets for itself (ADR [270](../docs/adr/270-gateway-agent-self-scheduling.md)). An enabled agent gets three `extensions__drone-gateway__schedule_*` tools (left unmounted) and a `# Scheduled Wake-ups` guidance fragment, injected on `sessionStarted`. A valid `schedule_wakeup` call (a required `note`, plus `dueAt` ISO-8601 or a relative `delayMs`) inserts a durable row (`scheduled_wakeups`, keyed by `(adapter_id, conversation_id)`) into the adapter's `dataPath` database. Injection and readiness are scoped to the `(adapterId, conversationId)` the session reports in its **Extension Hint** (ADR [319](../docs/adr/319-gateway-adapter-scoped-scheduling.md)). **Absent when the adapter has no `dataPath`** (one warning), and the feature is off unless `controlSurfaces[].config.schedule.enabled` is `true`.
 _Avoid_: timer, alarm, cron job
 
 **Wake Tick**:
@@ -157,7 +157,7 @@ The gateway's role when `coordinatorUrl` is set. The gateway registers with the 
 _Avoid_: swarm connector, extension server, beacon mode
 
 **Extension Hint**:
-The value `drone-gateway:<conversationId>` stamped onto every agent the gateway spawns, so the gateway can identify the sessions it caused. It goes to both spawn backends: coordinator mode forwards it as `config.extensionHint`, local mode appends `--extension-hint`. The prefix is the **Swarm Extension** id. Stamp-only in v0 — nothing filters on it yet.
+The value `<extensionId>:<adapterId>:<conversationId>` stamped onto every agent the gateway spawns, so the gateway can identify the sessions it caused and the adapter that owns each one. It goes to both spawn backends: coordinator mode forwards it as `config.extensionHint`, local mode appends `--extension-hint`. The prefix is the **Swarm Extension** id. Compose and parse live in `extension-hint.ts`; the parse splits the remainder on the first colon only (a conversation id contains colons). A hint with no adapter id is not schedulable. It is read by `ScheduleService.registerSession` (ADR [319](../docs/adr/319-gateway-adapter-scoped-scheduling.md)).
 _Avoid_: agent tag, spawn label
 
 **Pre-approval token**:
