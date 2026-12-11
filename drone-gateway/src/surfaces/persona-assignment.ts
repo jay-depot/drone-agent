@@ -252,7 +252,7 @@ export const createPersonaAssignmentSurface: SurfaceFactory = (
   }
 
   return {
-    id: `persona-assignment-${conversationId}`,
+    id: `persona-assignment-${ctx.adapterId}-${conversationId}`,
     type: 'persona-assignment',
     handleMessage: (msg: AdapterMessage) => ingest([msg]),
     handleBatch: (messages: AdapterMessage[]) => ingest(messages),

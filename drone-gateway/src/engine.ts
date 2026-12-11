@@ -10,10 +10,7 @@ import type {
 import type { SpawnBackend } from './spawn-backend.js';
 import { SpawnBackendRegistry } from './spawn-backend-registry.js';
 import type { ScheduledWakeupStore } from './store/gateway-state-store.js';
-import {
-  ScheduleService,
-  findConversationAdapter,
-} from './schedule/service.js';
+import { ScheduleService } from './schedule/service.js';
 import type { ExtensionNodeHandle } from './extension-node.js';
 import {
   SCHEDULE_READY_POLL_MS,
@@ -139,8 +136,6 @@ export class GatewayEngine {
     this.scheduleService = new ScheduleService({
       getNode: () => this.node,
       getWakeupStore: adapterId => this.getWakeupStore(adapterId),
-      resolveAdapter: conversationId =>
-        findConversationAdapter(this.config.serviceAdapters, conversationId),
       logger,
       extensionId: this.config.swarmExtension?.id,
     });
@@ -186,7 +181,7 @@ export class GatewayEngine {
       'Loop guard configured'
     );
 
-    const scheduleEnabled = new Set<string>();
+    const scheduleEnabled = new Map<string, Set<string>>();
 
     for (const adapterConfig of this.config.serviceAdapters) {
       const adapter = await this.createAdapter(adapterConfig);
@@ -271,11 +266,13 @@ export class GatewayEngine {
         );
       }
       if (hasDataPath) {
+        const convs = new Set<string>();
         for (const [convId, conv] of adapterConfig.conversations) {
           if (convId !== '*' && conv.surfaces.some(isScheduleEnabled)) {
-            scheduleEnabled.add(convId);
+            convs.add(convId);
           }
         }
+        if (convs.size > 0) scheduleEnabled.set(adapterConfig.id, convs);
       }
 
       logger.info(
@@ -285,8 +282,13 @@ export class GatewayEngine {
     }
 
     this.scheduleService.setEnabledConversations(scheduleEnabled);
-    for (const conversationId of scheduleEnabled) {
-      logger.info({ conversationId }, 'scheduling enabled for conversation');
+    for (const [adapterId, convs] of scheduleEnabled) {
+      for (const conversationId of convs) {
+        logger.info(
+          { adapterId, conversationId },
+          'scheduling enabled for conversation'
+        );
+      }
     }
   }
 
@@ -618,7 +620,7 @@ export class GatewayEngine {
       scheduleReadiness: scheduleOn
         ? {
             isReady: (conversationId: string) =>
-              this.scheduleService.isReady(conversationId),
+              this.scheduleService.isReady(adapterId, conversationId),
             timeoutMs: SCHEDULE_READY_TIMEOUT_MS,
             pollMs: SCHEDULE_READY_POLL_MS,
           }

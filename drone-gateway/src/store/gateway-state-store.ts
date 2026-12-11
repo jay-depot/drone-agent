@@ -37,30 +37,36 @@ export interface OutboundLedgerHandle {
  * continuation-disclosure reminder (see D5) — the gateway never rewrites it.
  */
 export function createContextSnapshotStore(
-  db: GatewayDatabase
+  db: GatewayDatabase,
+  adapterId: string
 ): ContextSnapshotStore {
   const upsert = db.prepare(
-    `INSERT OR REPLACE INTO context_snapshots (conversation_id, context, updated_at)
-     VALUES (?, ?, ?)`
+    `INSERT OR REPLACE INTO context_snapshots
+       (adapter_id, conversation_id, context, updated_at)
+     VALUES (?, ?, ?, ?)`
   );
   const select = db.prepare(
-    `SELECT context FROM context_snapshots WHERE conversation_id = ?`
+    `SELECT context FROM context_snapshots
+     WHERE adapter_id = ? AND conversation_id = ?`
   );
   const del = db.prepare(
-    `DELETE FROM context_snapshots WHERE conversation_id = ?`
+    `DELETE FROM context_snapshots
+     WHERE adapter_id = ? AND conversation_id = ?`
   );
 
   return {
     saveSnapshot(conversationId, context) {
-      upsert.run(conversationId, JSON.stringify(context), Date.now());
+      upsert.run(adapterId, conversationId, JSON.stringify(context), Date.now());
     },
     getSnapshot(conversationId) {
-      const row = select.get(conversationId) as { context: string } | undefined;
+      const row = select.get(adapterId, conversationId) as
+        | { context: string }
+        | undefined;
       if (!row) return null;
       return JSON.parse(row.context) as DronePortableContextExport;
     },
     deleteSnapshot(conversationId) {
-      del.run(conversationId);
+      del.run(adapterId, conversationId);
     },
   };
 }
@@ -71,22 +77,25 @@ export function createContextSnapshotStore(
  * after a turn drains them successfully.
  */
 export function createOutboundLedger(
-  db: GatewayDatabase
+  db: GatewayDatabase,
+  adapterId: string
 ): OutboundLedgerHandle {
   const insert = db.prepare(
-    `INSERT INTO pending_outbound (conversation_id, platform_ref, text, created_at)
-     VALUES (?, ?, ?, ?)`
+    `INSERT INTO pending_outbound
+       (adapter_id, conversation_id, platform_ref, text, created_at)
+     VALUES (?, ?, ?, ?, ?)`
   );
   const select = db.prepare(
     `SELECT id, platform_ref, text, created_at
      FROM pending_outbound
-     WHERE conversation_id = ?
+     WHERE adapter_id = ? AND conversation_id = ?
      ORDER BY id`
   );
 
   return {
     append(conversationId, entry) {
       insert.run(
+        adapterId,
         conversationId,
         entry.platformRef ?? null,
         entry.text,
@@ -94,7 +103,7 @@ export function createOutboundLedger(
       );
     },
     list(conversationId) {
-      const rows = select.all(conversationId) as Array<{
+      const rows = select.all(adapterId, conversationId) as Array<{
         id: number;
         platform_ref: string | null;
         text: string;
@@ -169,12 +178,13 @@ function mapWakeupRow(row: ScheduledWakeupRow): ScheduledWakeup {
 }
 
 export function createScheduledWakeupStore(
-  db: GatewayDatabase
+  db: GatewayDatabase,
+  adapterId: string
 ): ScheduledWakeupStore {
   const insert = db.prepare(
     `INSERT INTO scheduled_wakeups
-       (id, conversation_id, note, due_at, created_at, attempts)
-     VALUES (?, ?, ?, ?, ?, 0)`
+       (id, adapter_id, conversation_id, note, due_at, created_at, attempts)
+     VALUES (?, ?, ?, ?, ?, ?, 0)`
   );
   const selectOne = db.prepare(
     `SELECT id, conversation_id, note, due_at, created_at, attempts
@@ -183,13 +193,13 @@ export function createScheduledWakeupStore(
   const selectByConversation = db.prepare(
     `SELECT id, conversation_id, note, due_at, created_at, attempts
      FROM scheduled_wakeups
-     WHERE conversation_id = ?
+     WHERE adapter_id = ? AND conversation_id = ?
      ORDER BY due_at ASC, created_at ASC`
   );
   const selectDue = db.prepare(
     `SELECT id, conversation_id, note, due_at, created_at, attempts
      FROM scheduled_wakeups
-     WHERE conversation_id = ? AND due_at <= ?
+     WHERE adapter_id = ? AND conversation_id = ? AND due_at <= ?
      ORDER BY due_at ASC, created_at ASC`
   );
   const del = db.prepare(`DELETE FROM scheduled_wakeups WHERE id = ?`);
@@ -204,6 +214,7 @@ export function createScheduledWakeupStore(
     insert(input) {
       insert.run(
         input.id,
+        adapterId,
         input.conversationId,
         input.note,
         input.dueAt,
@@ -212,6 +223,7 @@ export function createScheduledWakeupStore(
     },
     list(conversationId) {
       const rows = selectByConversation.all(
+        adapterId,
         conversationId
       ) as ScheduledWakeupRow[];
       return rows.map(mapWakeupRow);
@@ -221,7 +233,11 @@ export function createScheduledWakeupStore(
       return row ? mapWakeupRow(row) : null;
     },
     due(conversationId, now) {
-      const rows = selectDue.all(conversationId, now) as ScheduledWakeupRow[];
+      const rows = selectDue.all(
+        adapterId,
+        conversationId,
+        now
+      ) as ScheduledWakeupRow[];
       return rows.map(mapWakeupRow);
     },
     remove(id) {

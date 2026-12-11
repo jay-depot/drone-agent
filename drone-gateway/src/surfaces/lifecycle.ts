@@ -1,4 +1,5 @@
 import { logger } from '../logger.js';
+import { composeExtensionHint } from '../extension-hint.js';
 import type { SpawnSession } from '../types.js';
 import type { SurfaceContext } from './types.js';
 import type { SendMessageOptions } from '../spawn-backend.js';
@@ -48,7 +49,11 @@ export class SessionLifecycle {
         adapterId: this.opts.ctx.adapterId,
         targetBeaconId: this.opts.ctx.targetBeaconId,
         workingDir: this.opts.ctx.workingDir,
-        extensionHint: `${this.opts.ctx.extensionHintPrefix}:${this.opts.conversationId}`,
+              extensionHint: composeExtensionHint(
+                this.opts.ctx.extensionHintPrefix,
+                this.opts.ctx.adapterId,
+                this.opts.conversationId
+              ),
       }
     );
     this.session = session;
