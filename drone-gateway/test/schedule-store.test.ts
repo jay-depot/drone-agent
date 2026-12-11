@@ -99,6 +99,29 @@ describe('ScheduledWakeupStore', () => {
     expect(store.list('conv-1')).toHaveLength(0);
   });
 
+  it('claims a row once and refuses a second claim', () => {
+    const store = createScheduledWakeupStore(db, ADAPTER);
+    store.insert({ id: 'w1', conversationId: 'conv-1', note: 'a', dueAt: 1 });
+    expect(store.claim('w1')).toBe(true);
+    expect(store.claim('w1')).toBe(false);
+  });
+
+  it('lets a released row be claimed again', () => {
+    const store = createScheduledWakeupStore(db, ADAPTER);
+    store.insert({ id: 'w1', conversationId: 'conv-1', note: 'a', dueAt: 1 });
+    expect(store.claim('w1')).toBe(true);
+    store.release('w1');
+    expect(store.claim('w1')).toBe(true);
+  });
+
+  it('clears the claim when the row is removed', () => {
+    const store = createScheduledWakeupStore(db, ADAPTER);
+    store.insert({ id: 'w1', conversationId: 'conv-1', note: 'a', dueAt: 1 });
+    expect(store.claim('w1')).toBe(true);
+    store.remove('w1');
+    expect(store.claim('w1')).toBe(true);
+  });
+
   it('bumps attempts and returns the new count', () => {
     const store = createScheduledWakeupStore(db, ADAPTER);
     store.insert({ id: 'w1', conversationId: 'conv-1', note: 'a', dueAt: 1 });

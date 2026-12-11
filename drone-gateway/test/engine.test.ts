@@ -1511,6 +1511,8 @@ describe('GatewayEngine', () => {
             .filter(r => r.conversationId === conversationId)
             .map(r => ({ ...r, createdAt: 0, attempts: 0 }))
         ),
+        claim: vi.fn(() => true),
+        release: vi.fn(),
         remove: vi.fn(),
         bumpAttempts: vi.fn(() => 1),
       };

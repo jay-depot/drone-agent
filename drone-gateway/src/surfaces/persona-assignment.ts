@@ -207,13 +207,26 @@ export const createPersonaAssignmentSurface: SurfaceFactory = (
       await ctx.postMessage(conversationId, reply!.trim());
   }
 
-  /** Fire every due wake-up, oldest first. Serialized by the lifecycle tail. */
+  /**
+   * Fire every due wake-up, oldest first. Each row is claimed before its turn
+   * runs, so an overlapping tick skips a row a previous tick already holds.
+   */
   async function fireDue(): Promise<void> {
     const store = ctx.wakeupStore;
     if (!store || disposed) return;
     const due = store.due(conversationId, Date.now());
     for (const w of due) {
-      await runWake(w);
+      if (!store.claim(w.id)) continue;
+      try {
+        await runWake(w);
+      } catch (err) {
+        logger.error(
+          { err, conversationId, wakeupId: w.id },
+          'wake-up run failed unexpectedly'
+        );
+      } finally {
+        store.release(w.id);
+      }
     }
   }
 

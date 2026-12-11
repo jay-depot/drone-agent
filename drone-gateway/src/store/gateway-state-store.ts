@@ -157,6 +157,14 @@ export interface ScheduledWakeupStore {
   list(conversationId: string): ScheduledWakeup[];
   get(id: string): ScheduledWakeup | null;
   due(conversationId: string, now: number): ScheduledWakeup[];
+  /**
+   * Take the in-flight claim on a row. Return true when this caller takes the
+   * claim, and false when another caller already holds it. Use this to stop two
+   * wake ticks from firing the same row.
+   */
+  claim(id: string): boolean;
+  /** Release a claim taken by claim(). Safe when no claim is held. */
+  release(id: string): void;
   remove(id: string): void;
   bumpAttempts(id: string): number;
 }
@@ -214,6 +222,8 @@ export function createScheduledWakeupStore(
     `SELECT attempts FROM scheduled_wakeups WHERE id = ?`
   );
 
+  const claimed = new Set<string>();
+
   return {
     insert(input) {
       insert.run(
@@ -246,6 +256,15 @@ export function createScheduledWakeupStore(
     },
     remove(id) {
       del.run(id);
+      claimed.delete(id);
+    },
+    claim(id) {
+      if (claimed.has(id)) return false;
+      claimed.add(id);
+      return true;
+    },
+    release(id) {
+      claimed.delete(id);
     },
     bumpAttempts(id) {
       bump.run(id);

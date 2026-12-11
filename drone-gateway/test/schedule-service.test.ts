@@ -35,6 +35,7 @@ function makeStore(): ScheduledWakeupStore & {
       attempts: number;
     }
   >();
+  const claimed = new Set<string>();
   return {
     rows,
     insert(input) {
@@ -56,6 +57,14 @@ function makeStore(): ScheduledWakeupStore & {
       return [...rows.values()].filter(
         r => r.conversationId === conversationId && r.dueAt <= now
       );
+    },
+    claim(id) {
+      if (claimed.has(id)) return false;
+      claimed.add(id);
+      return true;
+    },
+    release(id) {
+      claimed.delete(id);
     },
     remove(id) {
       rows.delete(id);

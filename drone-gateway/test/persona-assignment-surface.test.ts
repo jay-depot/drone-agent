@@ -1,6 +1,9 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import Database from 'better-sqlite3';
 import { createPersonaAssignmentSurface } from '../src/surfaces/persona-assignment.js';
 import { DEFAULT_IDLE_TIMEOUT_MS } from '../src/surfaces/lifecycle.js';
+import { initGatewaySchema } from '../src/store/db.js';
+import { createScheduledWakeupStore } from '../src/store/gateway-state-store.js';
 import {
   CANCEL_SENTINEL,
   MENTION_INSTRUCTION,
@@ -708,6 +711,8 @@ describe('createPersonaAssignmentSurface', () => {
             attempts: 0,
           }))
         ),
+        claim: vi.fn(() => true),
+        release: vi.fn(),
         remove: vi.fn(),
         bumpAttempts: vi.fn(() => 1),
       };
@@ -829,6 +834,47 @@ describe('createPersonaAssignmentSurface', () => {
       await vi.advanceTimersByTimeAsync(TICK * 3);
 
       expect(backend.sendMessage).not.toHaveBeenCalled();
+    });
+
+    it('fires one wake once when a tick lands inside a slow turn (DRONE-GW-BUG-014)', async () => {
+      const db = new Database(':memory:');
+      initGatewaySchema(db);
+      const store = createScheduledWakeupStore(db, 'test-adapter');
+      store.insert({
+        id: 'w1',
+        conversationId: 'conv-1',
+        note: 'soup',
+        dueAt: 0,
+      });
+
+      let release!: (reply: string) => void;
+      const pending = new Promise<string>(res => {
+        release = res;
+      });
+      const backend = makeBackend({ sendMessage: vi.fn(() => pending) });
+      const postMessage = vi.fn(async () => undefined);
+      const surface = makeSurface(backend, {
+        mode: 'observer',
+        catchUpIntervalMs: 900_000,
+        wakeupStore: store,
+        scheduleReadiness: readiness(),
+        postMessage,
+      });
+
+      await vi.advanceTimersByTimeAsync(TICK);
+      expect(backend.sendMessage).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(TICK);
+      expect(backend.sendMessage).toHaveBeenCalledTimes(1);
+
+      release('hello back');
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(backend.sendMessage).toHaveBeenCalledTimes(1);
+      expect(postMessage).toHaveBeenCalledTimes(1);
+      expect(store.get('w1')).toBeNull();
+      await surface.dispose?.();
+      db.close();
     });
   });
 });
