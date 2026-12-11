@@ -1,6 +1,9 @@
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 import Database from 'better-sqlite3';
-import { initGatewaySchema, migrateGatewayStateToAdapterKey } from '../src/store/db.js';
+import {
+  initGatewaySchema,
+  migrateGatewayStateToAdapterKey,
+} from '../src/store/db.js';
 import {
   createContextSnapshotStore,
   createOutboundLedger,
@@ -210,7 +213,9 @@ describe('migrateGatewayStateToAdapterKey', () => {
     migrateGatewayStateToAdapterKey(db, 'matrix-1');
 
     const snapshot = db
-      .prepare('SELECT adapter_id, conversation_id, context FROM context_snapshots')
+      .prepare(
+        'SELECT adapter_id, conversation_id, context FROM context_snapshots'
+      )
       .get() as { adapter_id: string; conversation_id: string };
     expect(snapshot.adapter_id).toBe('matrix-1');
     expect(snapshot.conversation_id).toBe('conv-1');
@@ -258,13 +263,17 @@ describe('migrateGatewayStateToAdapterKey', () => {
   it('is a no-op on a fresh database that already has the new shape', () => {
     const fresh = new Database(':memory:');
     initGatewaySchema(fresh);
-    const before = (fresh.pragma('table_info(context_snapshots)') as Array<{
-      name: string;
-    }>).length;
+    const before = (
+      fresh.pragma('table_info(context_snapshots)') as Array<{
+        name: string;
+      }>
+    ).length;
     migrateGatewayStateToAdapterKey(fresh, 'matrix-1');
-    const after = (fresh.pragma('table_info(context_snapshots)') as Array<{
-      name: string;
-    }>).length;
+    const after = (
+      fresh.pragma('table_info(context_snapshots)') as Array<{
+        name: string;
+      }>
+    ).length;
     expect(after).toBe(before);
     fresh.close();
   });

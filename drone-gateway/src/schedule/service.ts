@@ -85,7 +85,10 @@ export class ScheduleService {
   /** True once a schedule-enabled session for the (adapter, conversation) is registered. */
   isReady(adapterId: string, conversationId: string): boolean {
     for (const ref of this.sessions.values()) {
-      if (ref.adapterId === adapterId && ref.conversationId === conversationId) {
+      if (
+        ref.adapterId === adapterId &&
+        ref.conversationId === conversationId
+      ) {
         return true;
       }
     }

@@ -1,5 +1,6 @@
 ---
-tags: [adr, drone-gateway, scheduling, extension-hint, sqlite, migration, bug-012]
+tags:
+  [adr, drone-gateway, scheduling, extension-hint, sqlite, migration, bug-012]
 related:
   [
     270-gateway-agent-self-scheduling.md,

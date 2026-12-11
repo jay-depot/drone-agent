@@ -56,12 +56,16 @@ export function createContextSnapshotStore(
 
   return {
     saveSnapshot(conversationId, context) {
-      upsert.run(adapterId, conversationId, JSON.stringify(context), Date.now());
+      upsert.run(
+        adapterId,
+        conversationId,
+        JSON.stringify(context),
+        Date.now()
+      );
     },
     getSnapshot(conversationId) {
       const row = select.get(adapterId, conversationId) as
-        | { context: string }
-        | undefined;
+        { context: string } | undefined;
       if (!row) return null;
       return JSON.parse(row.context) as DronePortableContextExport;
     },

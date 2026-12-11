@@ -49,11 +49,11 @@ export class SessionLifecycle {
         adapterId: this.opts.ctx.adapterId,
         targetBeaconId: this.opts.ctx.targetBeaconId,
         workingDir: this.opts.ctx.workingDir,
-              extensionHint: composeExtensionHint(
-                this.opts.ctx.extensionHintPrefix,
-                this.opts.ctx.adapterId,
-                this.opts.conversationId
-              ),
+        extensionHint: composeExtensionHint(
+          this.opts.ctx.extensionHintPrefix,
+          this.opts.ctx.adapterId,
+          this.opts.conversationId
+        ),
       }
     );
     this.session = session;

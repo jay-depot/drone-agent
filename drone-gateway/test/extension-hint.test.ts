@@ -37,9 +37,11 @@ describe('extension-hint', () => {
   });
 
   it('reports a malformed hint with no adapter id', () => {
-    expect(parseExtensionHint('drone-gateway', 'drone-gateway:conv-1')).toEqual({
-      ok: false,
-      reason: 'malformed',
-    });
+    expect(parseExtensionHint('drone-gateway', 'drone-gateway:conv-1')).toEqual(
+      {
+        ok: false,
+        reason: 'malformed',
+      }
+    );
   });
 });

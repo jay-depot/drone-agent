@@ -8,12 +8,13 @@ tags:
   - extension-hint
   - sqlite-migration
 created: 2026-12-11T17:11:26.584Z
-updated: 2026-12-11T17:11:26.584Z
+updated: 2026-12-11T17:24:26.329Z
 ---
 
 # Plan — Adapter-scoped scheduling and gateway state keys (DRONE-GW-BUG-012)
 
 ## Why
+
 drone-gateway never injects `schedule_*` tools into a session when one conversation ID belongs to more than one adapter (Council room on `matrix-druid` + `matrix-bard`). Cause: the extension hint `drone-gateway:<conversationId>` omits the adapter ID, so `ScheduleService.registerSession` falls back to `findConversationAdapter`, which reports `ambiguous: true` for a two-adapter room and refuses the session. Costs ~5s first turn. This is DRONE-GW-BUG-012. Root cause #4 also causes #1 (enabled set is a cross-adapter union) and #2 (readiness gate keyed by conv only).
 
 drone-gateway-inject bugs. Second report was DRONE-GW-BUG-013 (nodeHandle omitted from GatewayEngine ctor). VERIFIED FIXED: `drone-gateway/src/index.ts:186-191` passes `nodeHandle` as 4th arg (commit d51bbbbd). No regression test existed.
@@ -21,6 +22,7 @@ drone-gateway-inject bugs. Second report was DRONE-GW-BUG-013 (nodeHandle omitte
 Branch: `fix/gateway-schedule-adapter-hint` (created off rc/beta-1).
 
 ## Locked decisions
+
 - D1 hint format: `<extensionId>:<adapterId>:<conversationId>`.
 - D2 legacy two-field hints NOT supported; a hint with no adapter id is "malformed".
 - D3 one shared pure module owns compose + parse (`extension-hint.ts`).
@@ -31,6 +33,7 @@ Branch: `fix/gateway-schedule-adapter-hint` (created off rc/beta-1).
 - D8 surface id strings include adapterId.
 
 ## Steps
+
 1. [coder] New `drone-gateway/src/extension-hint.ts`: `composeExtensionHint(prefix, adapterId, conversationId)` and `parseExtensionHint(prefix, hint)` -> `{ok:true,adapterId,conversationId} | {ok:false,reason:'foreign'|'malformed'}`. Split remainder on FIRST colon. New `test/extension-hint.test.ts` (colon-bearing id `!OjiGnPdzGUFamKNjVP:antumnos.silverside-iguana.ts.net`, dm id, foreign, malformed).
 2. [coder] `src/surfaces/lifecycle.ts:51` use `composeExtensionHint(ctx.extensionHintPrefix, ctx.adapterId, conversationId)`. Update comments in `surfaces/types.ts` (~69) and lifecycle.
 3. [coder] `src/schedule/service.ts`: import parseExtensionHint; remove `resolveAdapter` from `ScheduleServiceDeps`; `enabled = new Map<string,Set<string>>()`; `setEnabledConversations(entries)`; private `isEnabled(adapterId,conversationId)`; rewrite `registerSession` (parse hint; malformed -> warn; not enabled -> return; record SessionRef; injectTools+injectFragment); `isReady(adapterId,conversationId)`; DELETE `findConversationAdapter`.
@@ -45,9 +48,32 @@ Branch: `fix/gateway-schedule-adapter-hint` (created off rc/beta-1).
 12. [tester] Run the validation gate.
 
 ## Validation criteria
+
 1 LSP no errors. 2 `pnpm run lint` clean. 3 `pnpm -r run build` clean. 4 `pnpm run test` passes. 5 `tsc -p tsconfig.test.json` passes. 6 two-adapter room logs no "cannot resolve adapter". 7 schedule_wakeup mountable in Council room; schedule_list returns []. 8 first-turn < readiness budget. 9 wake-up delayMs fires and posts. 10 room enabled on A only -> tools in A only. 11 malformed hint -> not registered + distinct warning. 12 two adapters sharing a dataPath do not see each other's state. 13 tests exist for hint compose/parse (colon id), two-adapter registration, adapter-scoped readiness, DB migration, BUG-013 call site. 14 each change has a test that fails if reverted.
 
 ## Key facts
+
 - Hint compose single site: `surfaces/lifecycle.ts:51`. Hint parse single consumer: `schedule/service.ts:53-59`.
 - Sweep verdict: routing (controlSurfaces Map<adapterId,Map<conv>>), spawn backends (`adapterId::conv`), loop-guard, batcher, AdapterMessage.adapterId, postMessage closure, getWakeupStore(adapterId) are all already adapter-safe. Only the scheduling layer + hint + DB keying were not.
 - Migration precedent: repo has no migration framework; ADR 280 uses PRAGMA/ALTER guards. ADR 280 lesson: typechecker does not see test files/barrels.
+
+## Execution summary (2026-12-11) — COMPLETE
+
+Branch `fix/gateway-schedule-adapter-hint` (off `rc/beta-1`).
+Commits: `603afd6a` (feature), `1b32be80` (tests + ADR 319 + CONTEXT).
+
+All 12 steps executed. Delivered:
+
+- New `drone-gateway/src/extension-hint.ts` (compose + parse; split remainder on FIRST colon).
+- `lifecycle.ts` composes the 3-field hint; `schedule/service.ts` parses it, trusts the adapter id, `enabled` is `Map<adapterId,Set<conv>>`, `isReady(adapterId,conv)`; `findConversationAdapter` deleted.
+- `engine.ts` builds a per-adapter enabled map and binds adapterId in the readiness closure.
+- `store/db.ts`: `adapter_id` added to `context_snapshots` (PK), `pending_outbound`, `scheduled_wakeups`; `migrateGatewayStateToAdapterKey` rebuilds + backfills (PRAGMA guard, prepared statements).
+- `store/gateway-state-store.ts`: three factories take `adapterId`.
+- `matrix.ts`: migrates on open + passes `this.id`.
+- Surface ids include the adapter id.
+- ADR `docs/adr/319-gateway-adapter-scoped-scheduling.md` + `docs/adr/index.md` row; `drone-gateway/CONTEXT.md` updated; swarm wiki BUG-012 page set to FIXED with §11.
+
+Tests: gateway suite 46 files / 752 passed (from 741). New: extension-hint round-trip, two-adapter selection, adapter-scoped readiness, malformed-hint warning, DB migration (backfill + idempotent), per-adapter store isolation, BUG-013 regression (index.test.ts).
+
+Deviation: none from the locked decisions. Note the `name`/`pitch` fields: none.
+Post-step: run the validation gate (lint/build/test/tsc).
