@@ -1900,5 +1900,9 @@
   {
     "timestamp": "2026-12-10T20:48:01.291Z",
     "insight": "A vi.mock partial cannot intercept intra-module calls: mocking `../src/client-cert.js` with a generateCsr override does NOT change what loadOrIssueClientCert (defined in that same module) calls, because the module already bound its own function reference. The honest seam for \"make one specific openssl invocation cheap in tests\" is the real boundary: vi.mock('node:child_process') with importOriginal delegation — stub only the discriminated invocation (e.g. the drone-csr- tmpdir marker in argv) and let every other execFile call through, so the test file's own openssl helpers (leaf forging) stay real and real CSR minting stays covered by client-cert.test.ts. Register the mock under BOTH the bare and node:-prefixed specifiers when consumers differ."
+  },
+  {
+    "timestamp": "2026-12-11T19:42:15.788Z",
+    "insight": "The bootstrap content is now the third place in this repo where the same facts are stated: `docs/agents/*.md`, `drone-*/README.md`, and `src/plugins/bootstrap/content/*.md`. They have already drifted from each other and from the code (a phantom `--confirm-coordinator-fingerprint` flag in four bootstrap items and the beacon README; a wrong coordinator port in the gateway README; a \"protocol plugins are on by default\" claim that no code supports). The content is the only copy a beta user ever reads, because the published tarball carries no `docs/`. Two consequences worth keeping: (1) a content-truth gate that lists retired flags and patterns is cheap and should be extended whenever a flag is removed; (2) the gateway's coordinator port was stated three different ways (3456 in the gateway README and playbook, 8080 in `swarm-extensions.md`, \"web port\" without a number in the bootstrap architecture item) — when one fact appears N times, the fix must touch all N in one change, never the copy that happens to be in front of you."
   }
 ]

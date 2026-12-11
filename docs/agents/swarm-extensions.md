@@ -6,7 +6,7 @@ same `/ws/beacon` endpoint and registers through the same `POST /api/beacons`
 as any beacon. "Extension" is a **role**, not a type — a node is an extension
 iff it declares a manifest.
 
-Extensions let an external service (on the same host, in v0):
+Extensions let an external service:
 
 - inject prompt fragments, one-shot system reminders, and **proxied tools** into
   agent sessions, and be **notified on agent session start**;
@@ -23,9 +23,11 @@ design (D1–D20).
 
 An extension registers exactly like a beacon (`POST /api/beacons`), advertising
 `extension: { protocolVersion: 1 }` in the registration payload. On the primary
-port the request is mTLS-authenticated with an Ed25519 identity + TLS cert. On
-the unencrypted web port there is no client certificate, so the node id is
-claimed and the coordinator trusts it because the port is bound to loopback
+port the request is mTLS-authenticated with an Ed25519 identity + TLS cert, and
+the coordinator resolves the node by the presented client certificate's leaf
+public key (ADR [317](../adr/317-swarm-ca-node-identity.md)). On the unencrypted
+web port there is no client certificate, so the node id is claimed and the
+coordinator trusts it because the port is bound to loopback
 (ADR [257](../adr/257-extension-node-web-port-transport.md)).
 
 ### Transport
@@ -35,14 +37,27 @@ claimed and the coordinator trusts it because the port is bound to loopback
 | Primary (swarm) | 3456                   | mTLS client certificate | Yes               |
 | Web             | 8080 (bound 127.0.0.1) | claimed node id         | Yes               |
 
-An extension connects to the coordinator's **web port**, which is unencrypted
-and bound to loopback. Registration from loopback is auto-approved, and the
-reverse-channel socket claims its node id (via `?beaconId=` and the `x-node-id`
-header).
+An extension connects to the coordinator's **primary (swarm) port** — the same
+port a beacon uses, `https://` and 3456 by default. The node presents an mTLS
+client certificate and holds a pinned copy of the coordinator certificate as
+its `ca` value, so there is no trust-on-first-use window.
 
-The SDK does **not** implement the mTLS approval handshake
-(`confirm-fingerprint` then operator approval). Pointing an extension at the
-primary port (`https://…:3456`) leaves it pending forever. Use the web port.
+Two things make that work end to end. The SDK **does** implement the enrollment
+loop: when `coordinatorUrl` is `https:`, `createExtensionNode` runs
+`createClientCertEnrollment`, retries every 60 s until it holds a CA-issued
+certificate, then renews it (ADR [317](../adr/317-swarm-ca-node-identity.md)).
+And **pre-approval tokens** close the approval gap for a node the coordinator
+has never seen: the node redeems a token once and the coordinator marks it
+approved (ADR [258](../adr/258-pre-approval-tokens.md)). See
+[Pre-approval tokens](#pre-approval-tokens) below.
+
+The **web port** is the older transport, kept for a node on the coordinator
+host. It is unencrypted, bound to loopback, registration is auto-approved as a
+loopback caller, and the reverse-channel socket claims its node id (via
+`?beaconId=` and the `x-node-id` header). It does not work for a remote node.
+Pointing an extension at it, or at the primary port with no way to obtain a
+pinned certificate, leaves the node unable to reach the coordinator or stuck
+pending forever.
 
 ### Manifest (over the reverse channel)
 
@@ -233,7 +248,7 @@ Use the SDK in `drone-swarm-common`:
 import { createExtensionNode } from 'drone-swarm-common';
 
 const node = await createExtensionNode({
-  coordinatorUrl: 'http://127.0.0.1:8080',
+  coordinatorUrl: 'https://127.0.0.1:3456',
   dataDir: '/var/lib/my-ext',
   id: 'my-ext',
   name: 'My Extension',
@@ -394,9 +409,10 @@ client-cert presentation, so the loop does not start.
 
 ## Constraints (v0)
 
-- **Local-only**: same host as the coordinator. Remote extensions are deferred
-  behind a future pre-approval token flow. Extensions connect to the
-  coordinator's **web port** (unencrypted, loopback-only); see
+- **Transport**: a remote extension connects to the coordinator's primary
+  (swarm) port, the same one a beacon uses, with mTLS and a pre-approval token
+  (ADR [258](../adr/258-pre-approval-tokens.md)). The unencrypted loopback web
+  port remains as the older transport for a node on the coordinator host; see
   [ADR 257](../adr/257-extension-node-web-port-transport.md) for the accepted
   risks of trusting a claimed node id on that port.
 - No sandbox for front-end bundles (same-origin, full page trust).
