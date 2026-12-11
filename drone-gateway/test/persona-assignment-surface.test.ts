@@ -114,7 +114,7 @@ describe('createPersonaAssignmentSurface', () => {
 
   it('has a per-conversation id and type', () => {
     const surface = makeSurface(makeBackend());
-    expect(surface.id).toBe('persona-assignment-conv-1');
+    expect(surface.id).toBe('persona-assignment-test-adapter-conv-1');
     expect(surface.type).toBe('persona-assignment');
   });
 
@@ -243,7 +243,7 @@ describe('createPersonaAssignmentSurface', () => {
       adapterId: 'test-adapter',
       targetBeaconId: 'beacon-9',
       workingDir: '/srv/bots/coder',
-      extensionHint: 'drone-gateway:conv-1',
+      extensionHint: 'drone-gateway:test-adapter:conv-1',
     });
   });
 
@@ -485,7 +485,7 @@ describe('createPersonaAssignmentSurface', () => {
 
       expect(backend.spawnSession).not.toHaveBeenCalled();
       expect(backend.sendMessage).not.toHaveBeenCalled();
-      expect(surface.id).toBe('persona-assignment-conv-1');
+      expect(surface.id).toBe('persona-assignment-test-adapter-conv-1');
     });
 
     it('logs (and posts nothing for) an Error: reply from a catch-up turn', async () => {

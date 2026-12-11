@@ -1,12 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   ScheduleService,
-  findConversationAdapter,
   type ScheduleNodeHandle,
 } from '../src/schedule/service.js';
 import type { DroneSessionSnapshot } from 'drone-core';
 import type { ScheduledWakeupStore } from '../src/store/gateway-state-store.js';
-import type { ResolvedServiceAdapter } from '../src/types.js';
 
 const logger = {
   info: vi.fn(),
@@ -84,34 +82,26 @@ function makeSnapshot(
     cwd: '/tmp',
     enabledPlugins: [],
     mountedTools: [],
-    extensionHint: 'drone-gateway:conv-1',
+    extensionHint: 'drone-gateway:matrix-1:conv-1',
     ...overrides,
   };
 }
 
 function makeService(opts: {
   store?: ScheduledWakeupStore;
-  adapters?: ResolvedServiceAdapter[];
   node?: ScheduleNodeHandle | undefined;
+  enabled?: Map<string, Set<string>>;
 }) {
   const store = opts.store;
-  const adapters = opts.adapters ?? [
-    {
-      id: 'matrix-1',
-      type: 'matrix',
-      config: {},
-      conversations: new Map([['conv-1', { surfaces: [] }]]),
-    },
-  ];
   const service = new ScheduleService({
     getNode: () => opts.node,
     getWakeupStore: () => store,
-    resolveAdapter: conversationId =>
-      findConversationAdapter(adapters, conversationId),
     logger,
     extensionId: 'drone-gateway',
   });
-  service.setEnabledConversations(new Set(['conv-1']));
+  service.setEnabledConversations(
+    opts.enabled ?? new Map([['matrix-1', new Set(['conv-1'])]])
+  );
   return service;
 }
 
@@ -135,20 +125,20 @@ describe('ScheduleService', () => {
     const node = { injectTools: vi.fn(), injectFragment: vi.fn() };
     const service = makeService({ store: makeStore(), node });
     service.registerSession(
-      makeSnapshot({ extensionHint: 'other-ext:conv-1' })
+      makeSnapshot({ extensionHint: 'other-ext:matrix-1:conv-1' })
     );
     expect(node.injectTools).not.toHaveBeenCalled();
-    expect(service.isReady('conv-1')).toBe(false);
+    expect(service.isReady('matrix-1', 'conv-1')).toBe(false);
   });
 
   it('ignores a session for a disabled conversation', () => {
     const node = { injectTools: vi.fn(), injectFragment: vi.fn() };
     const service = makeService({ store: makeStore(), node });
     service.registerSession(
-      makeSnapshot({ extensionHint: 'drone-gateway:conv-2' })
+      makeSnapshot({ extensionHint: 'drone-gateway:matrix-1:conv-2' })
     );
     expect(node.injectTools).not.toHaveBeenCalled();
-    expect(service.isReady('conv-2')).toBe(false);
+    expect(service.isReady('matrix-1', 'conv-2')).toBe(false);
   });
 
   it('ignores a session with no extension hint', () => {
@@ -158,32 +148,73 @@ describe('ScheduleService', () => {
     expect(node.injectTools).not.toHaveBeenCalled();
   });
 
-  it('isReady is true once the conversation has a registered session', () => {
+  it('warns and does not register on a malformed hint', () => {
+    logger.warn.mockClear();
     const node = { injectTools: vi.fn(), injectFragment: vi.fn() };
     const service = makeService({ store: makeStore(), node });
-    expect(service.isReady('conv-1')).toBe(false);
-    service.registerSession(makeSnapshot());
-    expect(service.isReady('conv-1')).toBe(true);
-    service.unregisterSession({ sessionId: 's1' });
-    expect(service.isReady('conv-1')).toBe(false);
+    service.registerSession(
+      makeSnapshot({ extensionHint: 'drone-gateway:conv-1' })
+    );
+    expect(node.injectTools).not.toHaveBeenCalled();
+    expect(service.isReady('matrix-1', 'conv-1')).toBe(false);
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringContaining('malformed extension hint')
+    );
   });
 
-  it('warns and does not register when the adapter is ambiguous', () => {
+  it('isReady is true once the (adapter, conversation) has a registered session', () => {
     const node = { injectTools: vi.fn(), injectFragment: vi.fn() };
-    const adaptersA: ResolvedServiceAdapter = {
-      id: 'a',
-      type: 'matrix',
-      config: {},
-      conversations: new Map([['conv-1', { surfaces: [] }]]),
-    };
-    const adaptersB: ResolvedServiceAdapter = { ...adaptersA, id: 'b' };
+    const service = makeService({ store: makeStore(), node });
+    expect(service.isReady('matrix-1', 'conv-1')).toBe(false);
+    service.registerSession(makeSnapshot());
+    expect(service.isReady('matrix-1', 'conv-1')).toBe(true);
+    service.unregisterSession({ sessionId: 's1' });
+    expect(service.isReady('matrix-1', 'conv-1')).toBe(false);
+  });
+
+  it('isReady is adapter-scoped and does not report another adapter ready', () => {
+    const node = { injectTools: vi.fn(), injectFragment: vi.fn() };
     const service = makeService({
       store: makeStore(),
       node,
-      adapters: [adaptersA, adaptersB],
+      enabled: new Map([
+        ['matrix-1', new Set(['conv-1'])],
+        ['matrix-2', new Set(['conv-1'])],
+      ]),
     });
     service.registerSession(makeSnapshot());
-    expect(logger.warn).toHaveBeenCalled();
+    expect(service.isReady('matrix-1', 'conv-1')).toBe(true);
+    expect(service.isReady('matrix-2', 'conv-1')).toBe(false);
+  });
+
+  it('registers the adapter named in the hint when two adapters share the conversation', () => {
+    const node = { injectTools: vi.fn(), injectFragment: vi.fn() };
+    const service = makeService({
+      store: makeStore(),
+      node,
+      enabled: new Map([
+        ['matrix-druid', new Set(['conv-1'])],
+        ['matrix-bard', new Set(['conv-1'])],
+      ]),
+    });
+    service.registerSession(
+      makeSnapshot({ extensionHint: 'drone-gateway:matrix-bard:conv-1' })
+    );
+    expect(node.injectTools).toHaveBeenCalledTimes(1);
+    expect(service.isReady('matrix-bard', 'conv-1')).toBe(true);
+    expect(service.isReady('matrix-druid', 'conv-1')).toBe(false);
+  });
+
+  it('does not inject into an adapter that did not enable the conversation', () => {
+    const node = { injectTools: vi.fn(), injectFragment: vi.fn() };
+    const service = makeService({
+      store: makeStore(),
+      node,
+      enabled: new Map([['matrix-druid', new Set(['conv-1'])]]),
+    });
+    service.registerSession(
+      makeSnapshot({ extensionHint: 'drone-gateway:matrix-bard:conv-1' })
+    );
     expect(node.injectTools).not.toHaveBeenCalled();
   });
 
@@ -319,41 +350,6 @@ describe('ScheduleService', () => {
   it('does not register when the node is absent', () => {
     const service = makeService({ store: makeStore(), node: undefined });
     service.registerSession(makeSnapshot());
-    expect(service.isReady('conv-1')).toBe(false);
-  });
-});
-
-describe('findConversationAdapter', () => {
-  function adapter(
-    id: string,
-    conversationIds: string[]
-  ): ResolvedServiceAdapter {
-    return {
-      id,
-      type: 'matrix',
-      config: {},
-      conversations: new Map(conversationIds.map(c => [c, { surfaces: [] }])),
-    };
-  }
-
-  it('finds the single adapter declaring a conversation', () => {
-    expect(
-      findConversationAdapter([adapter('a', ['conv-1'])], 'conv-1')
-    ).toEqual({ adapterId: 'a', ambiguous: false });
-  });
-
-  it('reports ambiguity when two adapters declare it', () => {
-    expect(
-      findConversationAdapter(
-        [adapter('a', ['conv-1']), adapter('b', ['conv-1'])],
-        'conv-1'
-      )
-    ).toEqual({ adapterId: 'a', ambiguous: true });
-  });
-
-  it('returns undefined when no adapter declares it', () => {
-    expect(
-      findConversationAdapter([adapter('a', ['conv-2'])], 'conv-1')
-    ).toBeUndefined();
+    expect(service.isReady('matrix-1', 'conv-1')).toBe(false);
   });
 });

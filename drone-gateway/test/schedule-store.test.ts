@@ -3,6 +3,8 @@ import Database from 'better-sqlite3';
 import { initGatewaySchema } from '../src/store/db.js';
 import { createScheduledWakeupStore } from '../src/store/gateway-state-store.js';
 
+const ADAPTER = 'matrix-1';
+
 describe('ScheduledWakeupStore', () => {
   let db: Database.Database;
 
@@ -16,7 +18,7 @@ describe('ScheduledWakeupStore', () => {
   });
 
   it('inserts and lists a wake-up', () => {
-    const store = createScheduledWakeupStore(db);
+    const store = createScheduledWakeupStore(db, ADAPTER);
     store.insert({
       id: 'w1',
       conversationId: 'conv-1',
@@ -36,14 +38,25 @@ describe('ScheduledWakeupStore', () => {
   });
 
   it('lists only the requested conversation', () => {
-    const store = createScheduledWakeupStore(db);
+    const store = createScheduledWakeupStore(db, ADAPTER);
     store.insert({ id: 'w1', conversationId: 'conv-1', note: 'a', dueAt: 1 });
     store.insert({ id: 'w2', conversationId: 'conv-2', note: 'b', dueAt: 1 });
     expect(store.list('conv-1').map(r => r.id)).toEqual(['w1']);
   });
 
+  it('scopes rows to their adapter', () => {
+    const storeA = createScheduledWakeupStore(db, 'matrix-1');
+    const storeB = createScheduledWakeupStore(db, 'matrix-2');
+    storeA.insert({ id: 'w1', conversationId: 'conv-1', note: 'a', dueAt: 1 });
+    storeB.insert({ id: 'w2', conversationId: 'conv-1', note: 'b', dueAt: 1 });
+    expect(storeA.list('conv-1').map(r => r.id)).toEqual(['w1']);
+    expect(storeB.list('conv-1').map(r => r.id)).toEqual(['w2']);
+    expect(storeA.due('conv-1', 9999).map(r => r.id)).toEqual(['w1']);
+    expect(storeB.due('conv-1', 9999).map(r => r.id)).toEqual(['w2']);
+  });
+
   it('returns only due rows, oldest first', () => {
-    const store = createScheduledWakeupStore(db);
+    const store = createScheduledWakeupStore(db, ADAPTER);
     store.insert({ id: 'w2', conversationId: 'conv-1', note: 'b', dueAt: 200 });
     store.insert({ id: 'w1', conversationId: 'conv-1', note: 'a', dueAt: 100 });
     store.insert({ id: 'w3', conversationId: 'conv-1', note: 'c', dueAt: 300 });
@@ -52,7 +65,7 @@ describe('ScheduledWakeupStore', () => {
   });
 
   it('breaks due-order ties by created_at', () => {
-    const store = createScheduledWakeupStore(db);
+    const store = createScheduledWakeupStore(db, ADAPTER);
     store.insert({
       id: 'first',
       conversationId: 'conv-1',
@@ -72,14 +85,14 @@ describe('ScheduledWakeupStore', () => {
   });
 
   it('gets a row by id and returns null when absent', () => {
-    const store = createScheduledWakeupStore(db);
+    const store = createScheduledWakeupStore(db, ADAPTER);
     store.insert({ id: 'w1', conversationId: 'conv-1', note: 'a', dueAt: 1 });
     expect(store.get('w1')?.note).toBe('a');
     expect(store.get('nope')).toBeNull();
   });
 
   it('removes a row', () => {
-    const store = createScheduledWakeupStore(db);
+    const store = createScheduledWakeupStore(db, ADAPTER);
     store.insert({ id: 'w1', conversationId: 'conv-1', note: 'a', dueAt: 1 });
     store.remove('w1');
     expect(store.get('w1')).toBeNull();
@@ -87,7 +100,7 @@ describe('ScheduledWakeupStore', () => {
   });
 
   it('bumps attempts and returns the new count', () => {
-    const store = createScheduledWakeupStore(db);
+    const store = createScheduledWakeupStore(db, ADAPTER);
     store.insert({ id: 'w1', conversationId: 'conv-1', note: 'a', dueAt: 1 });
     expect(store.bumpAttempts('w1')).toBe(1);
     expect(store.bumpAttempts('w1')).toBe(2);
@@ -96,7 +109,7 @@ describe('ScheduledWakeupStore', () => {
 
   it('is safe to call initGatewaySchema twice', () => {
     expect(() => initGatewaySchema(db)).not.toThrow();
-    const store = createScheduledWakeupStore(db);
+    const store = createScheduledWakeupStore(db, ADAPTER);
     store.insert({ id: 'w1', conversationId: 'conv-1', note: 'a', dueAt: 1 });
     expect(store.list('conv-1')).toHaveLength(1);
   });

@@ -91,6 +91,7 @@ vi.mock('../src/control-api/server.js', () => ({
 
 const { parseArgs, loadConfig, createSpawnBackends, main } =
   await import('../src/index.js');
+const { GatewayEngine } = await import('../src/engine.js');
 
 describe('parseArgs', () => {
   const originalArgv = process.argv;
@@ -248,6 +249,31 @@ describe('main', () => {
     void main();
 
     await vi.waitFor(() => expect(mockNodeStart).toHaveBeenCalled());
+  });
+
+  it('constructs GatewayEngine with the node handle as the 4th argument (BUG-013)', async () => {
+    mockEngineStart.mockResolvedValue(undefined);
+    mockLoadGatewayConfig.mockResolvedValue({
+      coordinatorUrl: 'http://127.0.0.1:3456',
+      swarmExtension: {
+        id: 'drone-gateway',
+        name: 'Drone Gateway',
+        dataDir: '/tmp/ext',
+        requestTimeoutMs: 15000,
+      },
+      serviceAdapters: [],
+    });
+
+    void main();
+    await vi.waitFor(() => expect(mockEngineStart).toHaveBeenCalled());
+
+    const constructor = GatewayEngine as unknown as ReturnType<typeof vi.fn>;
+    const args = constructor.mock.calls[0];
+    expect(args).toHaveLength(4);
+    // Slot 2 is the coordinator client, slot 3 the extension node handle. When
+    // the node handle is omitted the engine's `node` is undefined and schedule
+    // tools never inject (DRONE-GW-BUG-013).
+    expect(args?.[3]).toBeDefined();
   });
 
   it('shuts down control API, then engine, then the extension node', async () => {

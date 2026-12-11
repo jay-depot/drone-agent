@@ -132,14 +132,14 @@ describe('CoordinatorSpawnBackend', () => {
 
       await backend.spawnSession('conv-1', 'coder', {
         targetBeaconId: 'beacon-1',
-        extensionHint: 'drone-gateway:conv-1',
+        extensionHint: 'drone-gateway:matrix-1:conv-1',
       });
 
       expect(mockSpawnAgent).toHaveBeenCalledWith({
         targetBeaconId: 'beacon-1',
         personaId: 'coder',
         spawnId: expect.any(String),
-        config: { extensionHint: 'drone-gateway:conv-1' },
+        config: { extensionHint: 'drone-gateway:matrix-1:conv-1' },
       });
     });
 
@@ -153,7 +153,7 @@ describe('CoordinatorSpawnBackend', () => {
       await backend.spawnSession('conv-1', 'coder', {
         targetBeaconId: 'beacon-1',
         workingDir: '/srv/bots',
-        extensionHint: 'drone-gateway:conv-1',
+        extensionHint: 'drone-gateway:matrix-1:conv-1',
       });
 
       expect(mockSpawnAgent).toHaveBeenCalledWith({
@@ -162,7 +162,7 @@ describe('CoordinatorSpawnBackend', () => {
         spawnId: expect.any(String),
         config: {
           workingDir: '/srv/bots',
-          extensionHint: 'drone-gateway:conv-1',
+          extensionHint: 'drone-gateway:matrix-1:conv-1',
         },
       });
     });

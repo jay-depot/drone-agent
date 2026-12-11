@@ -67,7 +67,7 @@ function msg(text: string) {
 describe('createSwarmConsoleSurface', () => {
   it('has a per-conversation id and type', () => {
     const surface = makeSurface({ swarm: mockApi() });
-    expect(surface.id).toBe('swarm-console-conv-1');
+    expect(surface.id).toBe('swarm-console-test-adapter-conv-1');
     expect(surface.type).toBe('swarm-console');
   });
 

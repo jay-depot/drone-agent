@@ -71,7 +71,7 @@ describe('registerBuiltInSurfaces', () => {
         conversationKind: 'dm',
       })
     ).resolves.toEqual({ response: null, handled: true });
-    expect(surface.id).toBe('discard-conv-1');
+    expect(surface.id).toBe('discard-test-adapter-conv-1');
   });
 
   it('throws when persona-assignment has no personaId', () => {
@@ -131,7 +131,7 @@ describe('registerBuiltInSurfaces', () => {
       adapterId: 'test-adapter',
       targetBeaconId: undefined,
       workingDir: undefined,
-      extensionHint: 'drone-gateway:conv-1',
+      extensionHint: 'drone-gateway:test-adapter:conv-1',
     });
   });
 
@@ -175,7 +175,7 @@ describe('registerBuiltInSurfaces', () => {
       adapterId: 'test-adapter',
       targetBeaconId: 'beacon-9',
       workingDir: undefined,
-      extensionHint: 'drone-gateway:conv-1',
+      extensionHint: 'drone-gateway:test-adapter:conv-1',
     });
   });
 

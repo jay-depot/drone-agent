@@ -32,6 +32,7 @@ const mockDbClose = vi.fn();
 
 vi.mock('../src/store/db.js', () => ({
   openGatewayDb: mockOpenGatewayDb,
+  migrateGatewayStateToAdapterKey: vi.fn(),
 }));
 
 vi.mock('../src/store/sqlite-sync-store.js', () => ({
