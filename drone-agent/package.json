@@ -1,6 +1,6 @@
 {
   "name": "drone-agent",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Local CLI runtime for the drone coding agent",
   "repository": {
     "type": "git",

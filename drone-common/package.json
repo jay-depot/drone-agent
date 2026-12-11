@@ -1,6 +1,6 @@
 {
   "name": "drone-common",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Shared dependency-free code that runs in a browser and in node.",
   "repository": {
     "type": "git",

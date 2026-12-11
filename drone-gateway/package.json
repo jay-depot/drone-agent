@@ -1,6 +1,6 @@
 {
   "name": "drone-gateway",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Chat API integration layer for the drone swarm",
   "repository": {
     "type": "git",

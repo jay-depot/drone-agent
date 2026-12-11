@@ -25,9 +25,9 @@ SEED. Found during the bootstrap content-truth review (2026-12-11) but **not fix
 
 Two swarm-extension packages default their coordinator URL to the coordinator's **loopback web port**:
 
-| Package | Default | Cite |
-|---|---|---|
-| `mcp-swarm` | `http://127.0.0.1:8080` | `mcp-swarm/src/index.ts:46` |
+| Package               | Default                 | Cite                                   |
+| --------------------- | ----------------------- | -------------------------------------- |
+| `mcp-swarm`           | `http://127.0.0.1:8080` | `mcp-swarm/src/index.ts:46`            |
 | `drone-swarm-project` | `http://127.0.0.1:8080` | `drone-swarm-project/src/config.ts:52` |
 
 Port 8080 is the coordinator's web port. It is bound to `127.0.0.1` (`DEFAULT_WEB_HOST`, `drone-coordinator/src/index.ts:88`) and a loopback caller bypasses auth (`isLocalRequest`, `drone-coordinator/src/web-auth.ts:100`). So the default works **only** when the extension and the coordinator are on the same host.
@@ -38,7 +38,7 @@ So the packages **can** reach a remote coordinator, but their defaults point at 
 
 ## Why it matters more than a wrong default
 
-This is the same defect class that cost a real gateway outage (the vault records `COORDINATOR_URL` left pointing at the web port instead of the primary/mTLS port). It also produced the documentation drift that the 2026-12-11 ingest had to work around: `modules/mcp-swarm.md`, `modules/drone-swarm-project.md`, and `modules/drone-gateway.md` all describe the web port as the transport, and those pages are *accurate about the defaults* — which is exactly why the docs could not simply be corrected. The wiki ingest recorded this as deliberately not changed, with a follow-up pointing here.
+This is the same defect class that cost a real gateway outage (the vault records `COORDINATOR_URL` left pointing at the web port instead of the primary/mTLS port). It also produced the documentation drift that the 2026-12-11 ingest had to work around: `modules/mcp-swarm.md`, `modules/drone-swarm-project.md`, and `modules/drone-gateway.md` all describe the web port as the transport, and those pages are _accurate about the defaults_ — which is exactly why the docs could not simply be corrected. The wiki ingest recorded this as deliberately not changed, with a follow-up pointing here.
 
 ## The good precedent already in the tree
 
