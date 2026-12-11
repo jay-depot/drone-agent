@@ -18,7 +18,7 @@ A `# Bootstrap` header fragment lists every non-template item and tells the agen
 Items live under `plugins/bootstrap/content/`:
 
 - `manifest.json` — the single source of the item list. Shape: `{"items": [{"id", "kind", "title", "description", "file"}, ...]}`.
-- `knowledge/` — 8 reference items.
+- `knowledge/` — 9 reference items.
 - `playbooks/` — 7 playbook items.
 - `templates/` — 2 template script items (hidden from the fragment, listed by `bootstrap__list`).
 

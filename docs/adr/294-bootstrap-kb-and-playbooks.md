@@ -63,7 +63,10 @@ delete `swarm-memory.ts` and `swarm-memory-scripts.ts`; delete
 "file"}, ...]}`. `kind` is `reference`, `playbook`, or `template`. The markdown
 files hold a body only (no frontmatter). There are 8 references, 7 playbooks,
 and 2 templates. The fragment hides the templates; `bootstrap__list` returns
-them.
+them. (Note, added 2026-12-11: this count is a record of the decision. The
+manifest now holds 9 references, because `native-dependencies` was added later.
+Treat `content/manifest.json` as the source of truth for the item list and the
+counts.)
 
 **D4 — Content resolution ladder.** `loadBootstrapContent` resolves the content
 directory in exactly two steps: `BOOTSTRAP_CONTENT_PATH` when set and

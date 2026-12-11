@@ -83,7 +83,7 @@ Config lives under `~/.drone-gateway/` by default (override the file with
 
 ```jsonc
 {
-  "coordinatorUrl": "http://127.0.0.1:3456", // optional; see below
+  "coordinatorUrl": "https://127.0.0.1:3456", // coordinator swarm port; see below
   "swarmExtension": {
     // Optional tuning for the extension node.
     "id": "drone-gateway", // default
@@ -116,6 +116,15 @@ registers as an extension node and routes all coordinator traffic over the
 node's mTLS identity. Without it the gateway is a standalone local chat agent
 runner. `coordinatorToken` is a **removed key** — a hard error when present.
 See [ADR 256](../docs/adr/256-gateway-swarm-extension.md).
+
+Use the coordinator's swarm port for `coordinatorUrl`: 3456 by default, with the
+`https://` scheme. That is the same port a beacon uses. The gateway presents an
+mTLS client certificate on it and needs no shared secret.
+
+The gateway must hold a pinned copy of the coordinator certificate. An HTTPS
+request with no pin is refused. Run the gateway once with
+`--pre-approval-token-path <token-file>` to create the pin. Do this on every host,
+including the coordinator host.
 
 ### `adapters/<id>/adapter.json`
 
