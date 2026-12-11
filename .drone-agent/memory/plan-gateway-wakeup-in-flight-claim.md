@@ -8,7 +8,7 @@ tags:
   - bug-fix
   - DRONE-GW-BUG-014
 created: 2026-12-11T21:05:45.589Z
-updated: 2026-12-11T21:05:45.589Z
+updated: 2026-12-11T21:21:40.054Z
 ---
 
 # Plan: gateway wake-up in-flight claim (DRONE-GW-BUG-014)
@@ -350,3 +350,61 @@ The coordinator wiki pages `drone-gateway-duplicate-wake-delivery-no-inflight-gu
 and `gateway-agent-self-scheduling` record this defect as open. After the merge,
 update both pages to record the fix and the ADR 321 number. Use the
 `swarm__wiki_*` tools or a wiki-maintainer pass.
+
+---
+
+## 8. Execution summary (completed 2026-12-11)
+
+**Status: complete.** All 8 steps executed; every validation criterion in
+Section 6 passes. Branch `rc/beta-1`. Commit `2e8fc5ab` (fix), plan memory
+committed separately as `46b9bd39`.
+
+**What was built (as merged).**
+
+- `drone-gateway/src/store/gateway-state-store.ts`: `ScheduledWakeupStore` gains
+  `claim(id): boolean` and `release(id): void`. `createScheduledWakeupStore`
+  holds one in-memory `Set<string>` per adapter; `remove(id)` also clears the
+  claim. No DB column, no migration.
+- `drone-gateway/src/surfaces/persona-assignment.ts`: `fireDue` claims each row
+  before `runWake`, skips a row another tick holds, contains a throw in a `catch`
+  (logged at `error`), and releases the claim in a `finally`. `runWake` unchanged.
+- Tests: three store unit tests (`schedule-store.test.ts`); one real-store
+  regression test using a deferred `sendMessage` across two ticks
+  (`persona-assignment-surface.test.ts`); `claim`/`release` added to the three
+  hand-written store mocks. `matrix-adapter.test.ts` unchanged (factory mock).
+- Docs: `CONTEXT.md` **Wake Tick** entry; new
+  `docs/adr/321-gateway-wakeup-in-flight-claim.md` (D1–D5); `docs/adr/index.md`
+  row; an ADR 270 consequences bullet.
+
+**Validation results.**
+
+- LSP clean; `pnpm run lint` exit 0; `pnpm -r run build` exit 0.
+- `pnpm run test`: 413 files passed / 5 skipped, 5241 tests passed / 19 skipped.
+- Revert-proof 1 — remove the `claim` line from `fireDue`: the regression test
+  fails (`sendMessage` called 2 times). Restored.
+- Revert-proof 2 — remove `claimed.delete(id)` from `remove`: the "clears the
+  claim when the row is removed" test fails. Restored.
+
+**Gap found in the plan (filled by judgement).** ADR 270 has no "known defect"
+section (that section lives on the coordinator wiki page, not the ADR), so the
+planned "add one line: fixed by ADR 321" was placed as a new consequences bullet
+instead. A second gap: the Step 4 regression test as written did **not**
+discriminate at first — it passed on reverted source because the duplicate send
+was queued on the lifecycle tail and a fixed 10-microtask drain was too short.
+Fixed by draining with `advanceTimersByTimeAsync(1)` (cannot reach the 15 s
+tick). The plan's own instruction to run the revert-proof caught this.
+
+**Lessons (also logged as insights).**
+
+- `drone-gateway/tsconfig.json` includes only `src/**`, so `tsc -b` /
+  `pnpm --filter drone-gateway exec tsc --noEmit` do **not** typecheck the tests.
+  Tests are typechecked by the root `tsconfig.test.json`. Prove a gate covers a
+  file by injecting an error before trusting a clean exit.
+- The LSP reported stale errors (the mock "missing claim/release" at pre-edit
+  line numbers) while file-read, grep, and `tsc -p tsconfig.test.json` were all
+  clean. The compiler is the gate here; the language server is a convenience.
+  The stale entries cleared on their own after a later file event.
+
+**Post-merge (still open).** Update the coordinator wiki pages
+`drone-gateway-duplicate-wake-delivery-no-inflight-guard` and
+`gateway-agent-self-scheduling` to record the fix and ADR 321.
