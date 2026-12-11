@@ -183,7 +183,12 @@ export async function main(): Promise<void> {
       )
     : undefined;
   const backends = createSpawnBackends(config, coordinatorClient);
-  const engine = new GatewayEngine(config, backends, coordinatorClient);
+  const engine = new GatewayEngine(
+    config,
+    backends,
+    coordinatorClient,
+    nodeHandle
+  );
 
   let controlApi: ControlApiServer | undefined;
 
