@@ -15,6 +15,9 @@ The swarm then answers new questions from what earlier sessions learned.
 - The `drone-agent` binary on your PATH on this host.
 - Permission to add a crontab entry for your user.
 - Permission to restart the coordinator.
+- A session started with the `file` and `cron` plugins. The steps below call
+  `file__write` and `cron__ensure`, and both plugins are opt-in. Start the agent
+  with `drone-agent --plugin bootstrap --plugin file --plugin cron`.
 - A place to keep the coordinator URL that survives a reboot. Decide the safe
   storage with the agent before you continue.
 

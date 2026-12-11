@@ -72,5 +72,6 @@ A change takes effect on the next start of the process that reads the file.
 A beacon or coordinator config file accepts these top-level keys: `port`,
 `host`, `webPort`, `webHost` (coordinator only), `dbPath`,
 `autoApproveBeacons` (coordinator only), `sessionEnd`, `spawnRoots` (beacon
-only), `embedding`, `ranking`, and `wikiIndex` (beacon only). An unknown key is
-rejected at startup, and every problem is listed at once.
+only), `embedding`, `ranking`, `wikiIndex` (beacon only), and `ca` (coordinator
+only; it sets the client certificate lifetime for the swarm CA). An unknown key
+is rejected at startup, and every problem is listed at once.

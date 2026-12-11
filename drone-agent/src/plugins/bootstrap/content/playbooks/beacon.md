@@ -24,15 +24,18 @@ npm link && cd ..`.
    help you write the unit if you want.
 4. Connect a coordinator, when you have one. Start the beacon with
    `--coordinator-host <coordinator-host>`. The beacon dials the coordinator
-   over HTTPS on port 3456 by default, which matches a default coordinator, so
-   no extra flags are needed. Add `--no-coordinator-https` only if the
-   coordinator runs with `--no-https`.
-5. Confirm the coordinator's TLS fingerprint once. Run
-   `drone-beacon --confirm-coordinator-fingerprint <fingerprint>` with the value
-   the coordinator printed. This is a one-time step on this host.
-6. Point an agent at the beacon. Start the agent with `--plugin swarm` and give
-   it the beacon address, for example
-   `drone-agent --plugin swarm --swarm.beacon-url http://127.0.0.1:3457`.
+   on port 3456 over HTTPS. Those are the coordinator defaults, so no other flag
+   is needed. Add `--no-coordinator-https` only if the coordinator runs with
+   `--no-https`.
+5. Give the beacon trust in the coordinator. On the same host, the beacon reads
+   the coordinator certificate by itself. When the coordinator is on another
+   host, make a pre-approval token on the coordinator web page "Pre-approval
+   tokens", save the token file here, and start the beacon with
+   `--pre-approval-token-path <token-file>`. The redemption pins the certificate
+   and approves the beacon.
+6. Point an agent at the beacon. Start the agent with
+   `drone-agent --plugin swarm --plugin persona --beacon-host 127.0.0.1 --beacon-port 3457`.
+   The `swarm` plugin needs the `persona` plugin, so name both.
 
 ## Verify
 
@@ -40,10 +43,10 @@ npm link && cd ..`.
   socket proves the beacon is up.
 - Run `curl http://127.0.0.1:3457/health` (or the beacon's health route). A 200
   response proves the HTTP server answers.
-- Start the agent with `--plugin swarm` and type `/plugins`. The `swarm` plugin
-  shows as enabled.
-- Check the agent's swarm status. It shows the beacon URL and the agent id once
-  the beacon answers.
+- Start the agent with `--plugin swarm --plugin persona` and type `/plugins`.
+  The `swarm` plugin shows as enabled.
+- Look at the agent's swarm status line. It shows the beacon address and the
+  agent id after the beacon answers.
 
 ## Common problems
 

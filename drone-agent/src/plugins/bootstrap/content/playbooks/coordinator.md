@@ -33,13 +33,14 @@ skills, personas, and memory. You approve each beacon once.
    agent to help you write the unit if you want.
 6. Get the web token. Run `drone-coordinator --show-web-token` to read the
    current token, or `--generate-web-token` to make a new one. Keep it private.
-7. Approve each beacon. When a new beacon connects, it waits as pending. Approve
-   it with `drone-coordinator --approve-beacon <id>`, or from the web interface.
-   Run `drone-coordinator list-beacons` to see the current beacons and their
-   trust state.
-8. Confirm the coordinator's TLS fingerprint on each beacon host. Run
-   `drone-coordinator --show-fingerprint` here, then run
-   `drone-beacon --confirm-coordinator-fingerprint <fp>` on the beacon host.
+   It opens the web interface only.
+7. Make the beacon trust the coordinator. On this host, a beacon reads the
+   coordinator certificate by itself. For a beacon on another host, open the
+   "Pre-approval tokens" page in the web interface, make a token, and move the
+   token file to that beacon host. Start that beacon with
+   `--pre-approval-token-path <token-file>`.
+8. Check the beacon list. Run `drone-coordinator list-beacons`. Each beacon
+   shows its trust state. A beacon that redeemed a token shows as approved.
 
 ## Verify
 
@@ -55,8 +56,9 @@ skills, personas, and memory. You approve each beacon once.
 
 - **The web interface does not load.** You did not enter the web token, or the
   token changed. Read it again with `drone-coordinator --show-web-token`.
-- **A beacon stays pending.** You did not approve it. Run
-  `drone-coordinator --approve-beacon <id>`.
+- **A beacon stays pending.** The beacon has no pinned coordinator certificate,
+  so it has not confirmed the coordinator. Give it a pre-approval token, or run
+  the coordinator on the same host as the beacon.
 - **A beacon cannot connect.** Confirm the beacon's scheme matches the
   coordinator's. The coordinator defaults to HTTPS and a default beacon dials
   HTTPS, so the defaults match. A coordinator started with `--no-https` needs a

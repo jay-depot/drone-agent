@@ -37,8 +37,13 @@ agents directly; the agent reaches it through its beacon.
 
 A bridge to chat platforms. You connect it to a chat platform (for example
 Matrix). When a message arrives in an assigned chat, the gateway starts or
-resumes an agent session to answer it. The gateway is a separate program and
-talks to the coordinator over the coordinator's web port.
+resumes an agent session to answer it. The gateway is a separate program. It
+connects to the coordinator as an extension node, over the coordinator's swarm
+port (3456 by default), the same port a beacon uses. It proves its identity with
+a client certificate, so it needs no shared secret and no password. The gateway
+keeps no copy of the coordinator certificate by itself. Run it once with a
+pre-approval token to pin the certificate and approve it. Do this on every host,
+including the coordinator host.
 
 ## What runs where
 

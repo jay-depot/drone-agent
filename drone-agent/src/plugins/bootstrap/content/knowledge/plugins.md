@@ -22,12 +22,13 @@ its dependencies are on.
 Each plugin has a default:
 
 - A **default-enabled** plugin is on in a plain session. Examples: `config`,
-  `llm`, `exec`, `macros`, `mcp`, the protocol plugins, `startup`.
+  `llm`, `exec`, `macros`, `mcp`, `ollama`, `startup`.
 - An **opt-in** plugin is off until you enable it. Examples: `bootstrap`,
   `cron`, `git`, `lsp`, `memory`, `skills`, `swarm`, `beancounter`.
 
-`search`, `file`, and a few data plugins are opt-in as well; enable the ones you
-need.
+Of the protocol plugins, only `ollama` is on by default. `openai`, `anthropic`,
+`openrouter` and `echo` are opt-in. The first-run setup turns on the protocol
+plugin that you select.
 
 `search`, `file`, and a few data plugins are opt-in as well; enable the ones you
 need.
@@ -41,8 +42,10 @@ Three ways:
 2. **In config.** Add the id to `enabledPlugins` in the project file
    (`<project>/.drone-agent/config.json`) or the user file
    (`~/.drone-agent/config.json`). Set `true` to turn it on.
-3. **In a session.** Ask the agent to enable it; the agent calls the engine's
-   `enablePlugin`.
+3. **From a session, for the next start.** Ask the agent to write the entry. The
+   agent calls `config__set` with the key `enabledPlugins.<id>` and the value
+   `true`. The plugin is on at the next start of the agent. No tool can turn a
+   plugin on in the running session.
 
 The `--plugin` flag overrides a config `false`.
 
@@ -55,5 +58,6 @@ The `--plugin` flag overrides a config `false`.
 ## Writing your own plugin
 
 A plugin is a TypeScript module that exports a `DronePlugin` with a
-`register(registration)` function. Ask the agent to help you write one; it can
-add the plugin to a scope and enable it in the session.
+`register(registration)` function. Ask the agent to help you write one. It can
+write the file and add the plugin to a config scope. You start the agent again
+to load it.

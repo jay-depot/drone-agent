@@ -36,13 +36,26 @@ coordinator directly.
 
 ## Trust and approval
 
-A coordinator does not trust a beacon at once. When a new beacon connects, the
-coordinator puts it in a pending list. You approve it from the coordinator web
-interface or with `drone-coordinator --approve-beacon <id>`. The first
-connection also exchanges TLS fingerprints; you confirm the coordinator's
-fingerprint once, on the beacon host, with
-`drone-beacon --confirm-coordinator-fingerprint <fp>`. The coordinator can also
-auto-approve beacons when you set `autoApproveBeacons` in its config file.
+The beacon must trust the coordinator before it sends swarm data. The beacon
+pins the coordinator's TLS certificate. There are two ways to get the pin.
+
+**The coordinator is on the same host.** Point the beacon at the loopback
+address, for example `--coordinator-host 127.0.0.1`. The beacon then reads
+`~/.drone-coordinator/coordinator-cert.pem` at startup and pins it. It saves the
+pin in `~/.drone-beacon/coordinator-trust.json` and uses it again at the next
+start. A beacon given the host's own network address does not read the file, so
+use a pre-approval token in that case.
+
+**The coordinator is on another host.** Use a pre-approval token. Open the
+coordinator web interface and go to the "Pre-approval tokens" page. Make a
+token and save the token file on the beacon host. Start the beacon with
+`--pre-approval-token-path <token-file>`. The beacon registers, redeems the
+token, and pins the certificate. Then it can sync.
+
+Redemption approves the beacon. You do not approve it a second time. The
+coordinator can also approve new beacons automatically when you set
+`autoApproveBeacons: true` in its config file. Use that only on a trusted
+network.
 
 ## What swarm memory means
 

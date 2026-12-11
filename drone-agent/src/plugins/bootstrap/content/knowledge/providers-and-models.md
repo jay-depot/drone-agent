@@ -6,8 +6,10 @@ provider config.
 ## Protocols and providers
 
 A **protocol** is a wire format. The built-in protocols are `ollama`, `openai`,
-`openrouter`, `anthropic`, and `echo`. Each one ships as a plugin. The protocol
-plugins are on by default but do nothing until a provider uses them.
+`openrouter`, `anthropic`, and `echo`. Each one ships as a plugin. Only the
+`ollama` plugin is on by default; the others are opt-in. Turn one on with
+`--plugin <protocol>` or with `enabledPlugins.<protocol>` in a config file. A
+protocol plugin does nothing until a provider uses it.
 
 A **provider** is your own entry in `config.providers`. It names a protocol and
 gives the connection details, the parameters, and the models.

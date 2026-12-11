@@ -23,17 +23,17 @@ working swarm.
 2. Set up a beacon on each other machine. Follow the beacon playbook. Start each
    beacon with `--coordinator-host <coordinator-host>`. It dials the coordinator
    over HTTPS on port 3456 by default, matching a default coordinator.
-3. Confirm the coordinator fingerprint on each beacon host. Run
-   `drone-coordinator --show-fingerprint` on the coordinator host, then
-   `drone-beacon --confirm-coordinator-fingerprint <fp>` on each beacon host.
-4. Approve each beacon. On the coordinator host run
-   `drone-coordinator list-beacons`, then
-   `drone-coordinator --approve-beacon <id>` for each new one. Set
-   `autoApproveBeacons` in the coordinator config file to skip this step on a
-   trusted network.
+3. Give each beacon trust in the coordinator. On the coordinator host, open the
+   "Pre-approval tokens" page and make one token for each beacon host. Move each
+   token file to its beacon host and start the beacon with
+   `--pre-approval-token-path <token-file>`. Redemption pins the certificate and
+   approves the beacon.
+4. Check the beacon list. On the coordinator host run
+   `drone-coordinator list-beacons`. Each beacon shows as approved. To skip this
+   step on a trusted network, set `autoApproveBeacons: true` in the coordinator
+   config file.
 5. Connect an agent to its beacon. On each machine start the agent with
-   `--plugin swarm` and the local beacon URL, for example
-   `drone-agent --plugin swarm --swarm.beacon-url http://127.0.0.1:3457`.
+   `drone-agent --plugin swarm --plugin persona --beacon-host 127.0.0.1 --beacon-port 3457`.
 6. Add swarm-wide resources. Put a shared skill or persona in the coordinator
    (through its web interface) or in a beacon. Each beacon mirrors the coordinator
    copy down, and each agent sees it through its beacon.
@@ -43,14 +43,14 @@ working swarm.
 - Run `drone-coordinator list-beacons` on the coordinator host. Every beacon is
   listed and approved.
 - Run `ss -tln` on each beacon host and look for port 3457.
-- Check an agent's swarm status. It shows the beacon URL and the agent id.
+- Open an agent's swarm status. It shows the beacon address and the agent id.
 - Create a shared skill on the coordinator. Confirm an agent on another machine
   can recall it a few minutes later (the beacon sync runs on an interval).
 
 ## Common problems
 
-- **A beacon stays pending.** You did not approve it. Run
-  `drone-coordinator --approve-beacon <id>` on the coordinator host.
+- **A beacon stays pending.** The beacon has no pinned coordinator certificate.
+  Give it a pre-approval token.
 - **An agent shows no swarm resources.** The agent did not connect to its
-  beacon. Confirm `/plugins` shows `swarm` enabled and the `swarm.beacon-url` is
-  the local beacon.
+  beacon. Confirm `/plugins` shows `swarm` on, and confirm `--beacon-host` and
+  `--beacon-port` name the local beacon.

@@ -52,8 +52,11 @@ Check:
 - Confirm the protocol on both sides. The coordinator defaults to HTTPS, and the
   beacon dials the coordinator over HTTPS by default. A beacon that talks to a
   plain-HTTP coordinator needs `--no-coordinator-https`.
-- Confirm the port on both sides. The coordinator and the beacon both default to
-  port 3456.
+- Confirm the port on both sides. The coordinator listens on 3456, and the
+  beacon dials 3456 by default. The beacon listens on 3457. The gateway also
+  dials 3456, because it is an extension node on the swarm port. The web port,
+  8080 by default, is for the coordinator web interface and for an extension on
+  the coordinator host.
 - Run `ss -tln` on the host to see which port is actually open, then run `curl`
   with the matching scheme.
 
