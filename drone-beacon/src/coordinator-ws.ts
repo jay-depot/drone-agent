@@ -1,5 +1,6 @@
 import WebSocket from 'ws';
 import { logger } from './logger.js';
+import { setCoordinatorLink } from './beacon-info.js';
 import { announceFingerprint } from './fingerprint-announce.js';
 import { triggerCoordinatorSync } from './routes/context.js';
 import {
@@ -43,6 +44,18 @@ let attempts = 0;
 let coordinatorCertPem: string | undefined;
 
 /**
+ * Publish the reverse-channel state to the beacon's self-description, which
+ * `GET /info` and the agent WS handshake both read. `readyState` is read
+ * live so a socket that died without firing `close` cannot report OPEN.
+ */
+function publishLinkState(): void {
+  setCoordinatorLink({
+    configured: coordinatorUrl !== '',
+    connected: ws !== null && ws.readyState === WebSocket.OPEN,
+  });
+}
+
+/**
  * Start the reverse-channel client. Connects to the coordinator's `/ws/beacon`
  * endpoint, reconnecting with exponential backoff on disconnect.
  */
@@ -55,6 +68,7 @@ export function startCoordinatorWsClient(
   tlsIdentity = identity;
   coordinatorCertPem = pinnedCertPem;
   stopped = false;
+  publishLinkState();
   connect();
 }
 
@@ -73,6 +87,7 @@ export function stopCoordinatorWsClient(): void {
     }
     ws = null;
   }
+  publishLinkState();
 }
 
 function connect(): void {
@@ -103,6 +118,7 @@ function connect(): void {
   } catch (err) {
     logger.warn(`Reverse-channel connection failed: ${err}`);
     scheduleReconnect();
+    publishLinkState();
     return;
   }
 
@@ -110,6 +126,7 @@ function connect(): void {
     logger.info('Connected to coordinator reverse channel');
     // Successful open: reset reconnect backoff to its floor.
     attempts = 0;
+    publishLinkState();
     // Post-reconnect (e.g. wake from sleep): re-announce the fingerprint
     // confirmation if the coordinator has not yet approved the beacon.
     announceFingerprint();
@@ -131,6 +148,7 @@ function connect(): void {
   ws.on('close', () => {
     logger.info('Coordinator reverse channel closed');
     ws = null;
+    publishLinkState();
     scheduleReconnect();
   });
 

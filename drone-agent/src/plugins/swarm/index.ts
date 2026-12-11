@@ -41,6 +41,8 @@ import { createWikiTools } from './tools-wiki.js';
 import { createCoordinatorTools } from './tools-coordinator.js';
 import { createSwarmSessionCommand } from './session-command.js';
 import { registerHooks } from './hooks.js';
+import { deriveSwarmStatusAlert } from './status-alert.js';
+import type { StatusAlertProvider } from '../../tui/types.js';
 import {
   SwarmMemoryRetriever,
   type RagSourcePath,
@@ -237,9 +239,12 @@ export function createSwarmPlugin(
       // `--swarm.session-import` startup import). `runImport` closes over
       // the config/getter declared below; it only runs after register()
       // returns, so the bindings are initialized by then.
-      const swarmCap: DroneSwarmCapability & DroneSessionImportCapability = {
+      const swarmCap: DroneSwarmCapability &
+        DroneSessionImportCapability &
+        StatusAlertProvider = {
         getBeaconUrl: () => baseUrl,
         getAgentId: () => ctx.sessionId,
+        getStatusAlert: () => deriveSwarmStatusAlert(ctx.swarmInfo),
         registerWsHandler: (type, handler) => {
           let set = ctx.wsHandlers.get(type);
           if (!set) {

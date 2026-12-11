@@ -1,4 +1,5 @@
 export * from './config-file.js';
+export * from './beacon-info.js';
 export * from './ca.js';
 export * from './coordinator-defaults.js';
 export * from './wiki-storage.js';

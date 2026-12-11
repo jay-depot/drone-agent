@@ -36,6 +36,7 @@ import { Box, useApp, useInput } from 'ink';
 import os from 'node:os';
 import path from 'node:path';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertBar } from './components/AlertBar.js';
 import { ChatLog } from './components/ChatLog.js';
 import { CompletionMenu } from './components/CompletionMenu.js';
 import { ElicitationPrompt } from './components/ElicitationPrompt.js';
@@ -51,6 +52,7 @@ import { usePerformanceDrain } from './hooks/usePerformanceDrain.js';
 import { useElicitation } from './hooks/useElicitation.js';
 import { useLlmIndicator } from './hooks/useLlmIndicator.js';
 import { useStatusBar } from './hooks/useStatusBar.js';
+import { useStatusAlerts } from './hooks/useStatusAlerts.js';
 import { useTailRegion } from './hooks/useTailRegion.js';
 import {
   isMidPanelWidget,
@@ -108,6 +110,7 @@ export function App(opts: DroneTuiOptions): React.JSX.Element {
     opts.conversation.getEstimatedContextUsagePercent,
     entries.length
   );
+  const statusAlerts = useStatusAlerts(opts.engine, opts.alertPollMs);
   // Debounce resize events to reduce flicker during window-drag gestures.
   usePerformanceDrain();
   const { columns } = useDebouncedWindowSize(120);
@@ -573,6 +576,7 @@ export function App(opts: DroneTuiOptions): React.JSX.Element {
         onCursorChange={setCursorOffset}
         completionActive={completion.open}
       />
+      <AlertBar alerts={statusAlerts} scheme={scheme} />
       {completion.open ? (
         <CompletionMenu
           items={completion.items}

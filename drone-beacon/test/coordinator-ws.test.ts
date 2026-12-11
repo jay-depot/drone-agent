@@ -63,6 +63,7 @@ const { startCoordinatorWsClient, resetCoordinatorWsClient } =
   await import('../src/coordinator-ws.js');
 const { logger } = await import('../src/logger.js');
 const { triggerCoordinatorSync } = await import('../src/routes/context.js');
+const { getBeaconInfo, setBeaconInfo } = await import('../src/beacon-info.js');
 
 type SpawnResults = Awaited<ReturnType<typeof handleSpawnAgent>>;
 
@@ -70,6 +71,14 @@ describe('beacon reverse-channel client', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     FakeWebSocket.instances = [];
+    // setBeaconInfo resets coordinatorLink to its default, so each test
+    // starts from "no coordinator observed yet".
+    setBeaconInfo({
+      id: 'unknown',
+      name: 'unknown',
+      coordinatorHost: null,
+      coordinatorPort: null,
+    });
   });
 
   afterEach(() => {
@@ -277,5 +286,46 @@ describe('beacon reverse-channel client', () => {
     expect(response.ok).toBe(true);
     expect(response.status).toBe(200);
     expect(triggerCoordinatorSync).toHaveBeenCalledTimes(1);
+  });
+
+  // The three coordinator-link tests below fail when the matching
+  // `publishLinkState()` call site is reverted: the state would then stay at
+  // its default across the open/close/stop transitions each one asserts.
+  it('reports the coordinator link as connected while the socket is open', () => {
+    startClient('https://coord.test:3456');
+    const ws = FakeWebSocket.instances.at(-1);
+    if (!ws) throw new Error('no WebSocket constructed');
+
+    // Configured the moment the client starts, but not connected while the
+    // socket is still being constructed.
+    expect(getBeaconInfo().coordinatorLink).toEqual({
+      configured: true,
+      connected: false,
+    });
+
+    ws.emit('open');
+    expect(getBeaconInfo().coordinatorLink).toEqual({
+      configured: true,
+      connected: true,
+    });
+  });
+
+  it('reports the coordinator link as disconnected after close', () => {
+    const ws = startClient('https://coord.test:3456');
+    ws.emit('open');
+    expect(getBeaconInfo().coordinatorLink.connected).toBe(true);
+
+    ws.emit('close');
+    expect(getBeaconInfo().coordinatorLink.connected).toBe(false);
+  });
+
+  it('reports the coordinator link as disconnected after stop', () => {
+    const ws = startClient('https://coord.test:3456');
+    ws.emit('open');
+    expect(getBeaconInfo().coordinatorLink.connected).toBe(true);
+
+    resetCoordinatorWsClient();
+    expect(getBeaconInfo().coordinatorLink.configured).toBe(true);
+    expect(getBeaconInfo().coordinatorLink.connected).toBe(false);
   });
 });
