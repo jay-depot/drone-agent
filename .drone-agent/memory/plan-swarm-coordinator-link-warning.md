@@ -1210,3 +1210,52 @@ All of the following must pass.
 - Any new HTTP route, WebSocket frame type, or polling loop.
 - The pre-existing `drone-gateway` test type errors.
 - Splitting `drone-agent/src/tui/app.tsx`. Note the line count only.
+
+---
+
+## Execution Summary (2026-12-11, agent `code`)
+
+**Status: COMPLETE.** All 19 steps executed; all validation criteria met.
+
+### Commits (branch `rc/beta-1`)
+- `c91fb6f5` docs(memory): add plan-swarm-coordinator-link-warning
+- `2b656be1` feat(swarm): report coordinator link state and add TUI alert bar
+- `c42a38ee` test(swarm): cover coordinator link state and the TUI alert bar
+
+### What shipped
+- `drone-swarm-common/src/beacon-info.ts` — `BeaconInfo` + `CoordinatorLinkStatus` (single definition; the type was duplicated before and would drift).
+- `drone-beacon/src/beacon-info.ts` — re-exports the shared types, adds `setCoordinatorLink()`; `setBeaconInfo()` now takes `Omit<BeaconInfo,'coordinatorLink'>`.
+- `drone-beacon/src/coordinator-ws.ts` — `publishLinkState()` called on start, open, close, stop and construction failure; reads `readyState` live.
+- `drone-agent/src/plugins/swarm/swarm-info.ts` — `SwarmBeaconInfo` aliases the shared type; store gains `getInfoObservedAt`/`getInfoAttemptedAt`/`markInfoAttempt`; `refreshSwarmInfo` records the attempt in a `finally`; `startSwarmInfoRefresh` refreshes once immediately.
+- `drone-agent/src/plugins/swarm/status-alert.ts` — pure `deriveSwarmStatusAlert` + `SWARM_INFO_STALE_MS`; the only place the alert precedence lives.
+- `drone-agent/src/plugins/swarm/index.ts` — `getStatusAlert` merged into the existing single capability object (never a second `offer()`).
+- `drone-agent/src/plugins/swarm/status-fragment.ts` — coordinator line gains `(UNREACHABLE …)`.
+- `drone-agent/src/tui/types.ts` — `StatusAlert`/`StatusAlertSeverity`/`StatusAlertProvider`/`isStatusAlertProvider`; new optional `alertPollMs`.
+- `drone-agent/src/tui/components/AlertBar.tsx`, `drone-agent/src/tui/hooks/useStatusAlerts.ts`, mounted in `app.tsx` between `InputLine` and the completion menu.
+- Docs: `docs/adr/318-swarm-coordinator-link-warning.md`, its index row, `docs/agents/swarm-plugin.md`, `AGENTS.md`.
+
+### Verification actually performed
+- `pnpm -r run build` exit 0; `pnpm typecheck` clean for every touched package; **only** the pre-existing `drone-gateway` test baseline errors remain (2 files, untouched — `git status` proved no gateway file changed).
+- `pnpm run lint` exit 0. LSP clean on every touched file.
+- `pnpm run test`: **411 files / 5222 tests passed**.
+- **Five revert-proofs**, each proved by reverting one source change and observing the intended failure, then restoring byte-identical:
+  1. `<AlertBar>` mount removed → TUI render test fails.
+  2. `publishLinkState()` removed from open/close/stop → 3 link tests fail.
+  3. immediate refresh removed → interval test fails (`expected +0 to be 1`).
+  4. coordinator branch neutered → exactly 1 status-alert case fails.
+  5. `/info` hardcoded without `coordinatorLink` → info test fails.
+- **Live end-to-end** (real beacon processes over HTTP):
+  - coordinator configured + unreachable → `swarm-coordinator`; stale → `swarm-beacon`.
+  - **recovery** with a real WS server: `connected:false` → `connected:true` after the coordinator stood up.
+  - no coordinator → `null`; beacon down → `swarm-beacon` only (no coordinator alert); nothing before the first attempt (no boot flash).
+- Non-TUI modes: no `AlertBar`/`getStatusAlert` wiring in `output-handlers.ts` / `interactive.ts` — TUI-only, as designed.
+
+### Deviations (justified)
+1. `alertPollMs?: number` added to `DroneTuiOptions` so the clearing test injects a short interval (the plan recommended making the interval injectable; done via options rather than an `AlertBar` prop).
+2. Extracted `drone-agent/test/tui-harness.tsx` instead of copying ~200 lines of `makeEngine`/`makeOptions` into the new test file (no-duplication standard). `tui.test.tsx` imports it; its 26 tests still pass.
+3. Step 10 executed after Step 13, because `status-alert.ts` imports `StatusAlert` from `tui/types.ts`.
+
+### Notes for future work
+- The `/info` payload gained `coordinatorLink` (wire change, backward compatible).
+- `drone-agent/src/tui/app.tsx` is 634 lines — still under the 750 soft limit.
+- `swarm__wiki_read` could not resolve any existing page id this session (returned "page not found" for ids the injector itself suggested); wiki recon was done from source instead.
