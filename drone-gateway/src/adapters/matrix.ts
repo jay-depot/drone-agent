@@ -32,6 +32,14 @@ type MatrixClient = import('matrix-js-sdk').MatrixClient;
 type MatrixEvent = import('matrix-js-sdk').MatrixEvent;
 type Room = import('matrix-js-sdk').Room;
 
+/**
+ * How long a single Matrix `m.typing` notification stays live, in ms. Matrix
+ * expires the indicator after this window, so the engine refreshes on a shorter
+ * interval (see TYPING_REFRESH_MS in engine.ts). One generous value beats the
+ * old 5 s flash that expired long before a 30-60 s turn ended.
+ */
+const TYPING_TIMEOUT_MS = 30_000;
+
 function isOversizeMatrixError(err: unknown): boolean {
   if (typeof err !== 'object' || err === null) return false;
   const candidate = err as { httpStatus?: unknown; errcode?: unknown };
@@ -360,23 +368,6 @@ export class MatrixServiceAdapter implements DroneServiceAdapter {
 
     const { roomId } = target;
 
-    // Send typing notification
-    try {
-      await this.client.sendTyping(roomId, true, 5000);
-    } catch {
-      // Typing notification is best-effort
-    }
-
-    // Send read receipt for the last event in this conversation
-    const lastEv = this.lastEvent.get(conversationId);
-    if (lastEv) {
-      try {
-        await this.client.sendReadReceipt(lastEv.event);
-      } catch {
-        // Read receipt is best-effort
-      }
-    }
-
     // Split BEFORE rendering so an HTML tag never breaks mid-chunk.
     const maxChars = this.config.maxMessageChars ?? DEFAULT_MAX_CHUNK_CHARS;
     const chunks =
@@ -413,13 +404,6 @@ export class MatrixServiceAdapter implements DroneServiceAdapter {
         throw new MessageTooLargeError(this.id, conversationId, code, message);
       }
       throw err;
-    } finally {
-      // Stop typing notification
-      try {
-        await this.client.sendTyping(roomId, false, 0);
-      } catch {
-        // Best-effort
-      }
     }
 
     return eventId;
@@ -438,6 +422,74 @@ export class MatrixServiceAdapter implements DroneServiceAdapter {
       maxChunkChars: maxChars,
       maxTotalChars: DEFAULT_MAX_TOTAL_CHARS,
     });
+  }
+
+  /**
+   * Set or clear the typing indicator for a conversation.
+   *
+   * Typing is an ephemeral `m.typing` event, not an `m.room.message`, so it can
+   * never re-enter the inbound path and cannot create a multi-bot loop.
+   * Best-effort: a failure here is cosmetic and must never fail a turn.
+   */
+  async setTyping(conversationId: string, on: boolean): Promise<void> {
+    if (!this.client) return;
+    const target = this.resolveTarget(conversationId);
+    if (!target) return;
+    try {
+      // A generous timeout means the engine refreshes far less often than the
+      // old 5 s flash, which expired long before a real 30-60 s turn ended.
+      await this.client.sendTyping(
+        target.roomId,
+        on,
+        on ? TYPING_TIMEOUT_MS : 0
+      );
+    } catch {
+      // Best-effort
+    }
+  }
+
+  /**
+   * Advance the read receipt for a conversation.
+   *
+   * Prefers the caller-supplied `platformRef` — the exact inbound event being
+   * processed — over `lastEvent`, which a rapid burst overwrites and which can
+   * go stale across a reconnect. Best-effort, like {@link setTyping}.
+   */
+  async sendReadReceipt(
+    conversationId: string,
+    platformRef?: string
+  ): Promise<void> {
+    if (!this.client) return;
+    const target = this.resolveTarget(conversationId);
+    if (!target) return;
+    try {
+      const event = this.findEvent(conversationId, target.roomId, platformRef);
+      if (event) await this.client.sendReadReceipt(event);
+    } catch {
+      // Best-effort
+    }
+  }
+
+  /**
+   * Locate the MatrixEvent to mark read: the live-timeline entry matching
+   * `platformRef` when it is still in memory, else the last event observed for
+   * the conversation. Null when neither is available.
+   */
+  private findEvent(
+    conversationId: string,
+    roomId: string,
+    platformRef?: string
+  ): MatrixEvent | null {
+    if (platformRef && this.client) {
+      const room = this.client.getRoom(roomId);
+      const timeline = room?.getLiveTimeline().getEvents();
+      if (timeline) {
+        for (let i = timeline.length - 1; i >= 0; i--) {
+          if (timeline[i].getId() === platformRef) return timeline[i];
+        }
+      }
+    }
+    return this.lastEvent.get(conversationId)?.event ?? null;
   }
 
   async stop(): Promise<void> {

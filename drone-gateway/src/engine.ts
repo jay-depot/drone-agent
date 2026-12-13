@@ -43,6 +43,23 @@ import { LoopGuard, DEFAULT_MAX_CONSECUTIVE_BOT_TURNS } from './loop-guard.js';
 export const DEFAULT_DEBOUNCE_MS = 500;
 
 /**
+ * How often the engine re-sends the platform "typing" indicator during a turn.
+ *
+ * Matrix expires an `m.typing` notification after the timeout passed to
+ * `sendTyping` (30 s in the Matrix adapter). Refreshing at half that keeps the
+ * indicator continuously live without spamming the homeserver.
+ */
+export const TYPING_REFRESH_MS = 15_000;
+
+/** Per-conversation typing bookkeeping, keyed `${adapterId}\0${conversationId}`. */
+type TypingState = {
+  /** In-flight turns for this conversation; typing persists while > 0. */
+  count: number;
+  /** Refresh interval; present only while typing is on. */
+  timer?: NodeJS.Timeout;
+};
+
+/**
  * A conversation's instantiated surfaces plus its optional sender allowlist.
  */
 type InstantiatedConversation = {
@@ -120,6 +137,9 @@ export class GatewayEngine {
   private node: ExtensionNodeHandle | undefined;
   private scheduleService: ScheduleService;
   private loopGuard: LoopGuard;
+
+  /** Live typing state per adapter+conversation (see {@link TypingState}). */
+  private typing = new Map<string, TypingState>();
 
   constructor(
     config: GatewayConfig,
@@ -312,6 +332,64 @@ export class GatewayEngine {
     }
   }
 
+  /**
+   * Mark a conversation as being processed: advance the read receipt for the
+   * inbound event and start (or refresh) the platform typing indicator.
+   *
+   * Called only on turn-bearing paths. `injectMessage` deliberately does not
+   * call this — a literal post has no turn, so typing would be a lie.
+   * Best-effort throughout: cosmetic failures must never fail a turn.
+   */
+  private async beginProcessing(
+    adapterId: string,
+    conversationId: string,
+    platformRef?: string
+  ): Promise<void> {
+    const adapter = this.adapters.get(adapterId);
+    if (!adapter) return;
+
+    void adapter.sendReadReceipt?.(conversationId, platformRef);
+
+    if (!adapter.setTyping) return;
+    const key = `${adapterId}\0${conversationId}`;
+    const state = this.typing.get(key) ?? { count: 0 };
+    state.count += 1;
+    if (!state.timer) {
+      void adapter.setTyping(conversationId, true);
+      // Re-arm well inside the adapter's expiry window so the indicator never
+      // blinks off mid-turn.
+      state.timer = setInterval(() => {
+        void adapter.setTyping?.(conversationId, true);
+      }, TYPING_REFRESH_MS);
+      state.timer.unref?.();
+    }
+    this.typing.set(key, state);
+  }
+
+  /**
+   * Counterpart to {@link beginProcessing}. Decrements the in-flight count and
+   * only clears the indicator once no turn remains for this conversation, so a
+   * queued turn queued behind another does not blink the indicator off.
+   */
+  private async endProcessing(
+    adapterId: string,
+    conversationId: string
+  ): Promise<void> {
+    const key = `${adapterId}\0${conversationId}`;
+    const state = this.typing.get(key);
+    if (!state) return;
+
+    state.count -= 1;
+    if (state.count > 0) return;
+
+    if (state.timer) {
+      clearInterval(state.timer);
+      state.timer = undefined;
+    }
+    this.typing.delete(key);
+    await this.adapters.get(adapterId)?.setTyping?.(conversationId, false);
+  }
+
   private async handleMessage(msg: AdapterMessage): Promise<void> {
     if (
       this.loopGuard.shouldDrop(msg.adapterId, msg.conversationId, msg.senderId)
@@ -359,23 +437,35 @@ export class GatewayEngine {
 
     await this.runDispatch(msg.adapterId, msg.conversationId, () =>
       runOnTail(queue, async () => {
-        for (const surface of candidates) {
-          const result = await surface.handleMessage(msg);
-          if (result.handled) {
-            if (result.response) {
-              const adapter = this.adapters.get(msg.adapterId);
-              if (adapter) {
-                await adapter.sendMessage(msg.conversationId, result.response);
-              }
-            }
-            return;
-          }
-        }
-
-        logger.debug(
-          { adapterId: msg.adapterId, conversationId: msg.conversationId },
-          'Message unhandled by any control surface'
+        await this.beginProcessing(
+          msg.adapterId,
+          msg.conversationId,
+          msg.platformRef
         );
+        try {
+          for (const surface of candidates) {
+            const result = await surface.handleMessage(msg);
+            if (result.handled) {
+              if (result.response) {
+                const adapter = this.adapters.get(msg.adapterId);
+                if (adapter) {
+                  await adapter.sendMessage(
+                    msg.conversationId,
+                    result.response
+                  );
+                }
+              }
+              return;
+            }
+          }
+
+          logger.debug(
+            { adapterId: msg.adapterId, conversationId: msg.conversationId },
+            'Message unhandled by any control surface'
+          );
+        } finally {
+          await this.endProcessing(msg.adapterId, msg.conversationId);
+        }
       })
     );
   }
@@ -395,26 +485,48 @@ export class GatewayEngine {
       runOnTail(conv, async () => {
         const surface = conv.surfaces[0];
         if (!surface?.handleBatch) return;
-        const result = await surface.handleBatch(batch);
-        if (result.handled) {
-          if (result.response) {
-            const adapter = this.adapters.get(adapterId);
-            if (adapter) {
-              await adapter.sendMessage(conversationId, result.response);
-            }
-          }
-          return;
-        }
-        logger.debug(
-          { adapterId, conversationId },
-          'Batch unhandled by any control surface'
+        // Mark the newest message in the batch read + start typing. A batch of
+        // N messages has N candidate event ids and one room state, so the head
+        // of the batch is the one that defines "read up to".
+        await this.beginProcessing(
+          adapterId,
+          conversationId,
+          batch[batch.length - 1]?.platformRef
         );
+        try {
+          const result = await surface.handleBatch(batch);
+          if (result.handled) {
+            if (result.response) {
+              const adapter = this.adapters.get(adapterId);
+              if (adapter) {
+                await adapter.sendMessage(conversationId, result.response);
+              }
+            }
+            return;
+          }
+          logger.debug(
+            { adapterId, conversationId },
+            'Batch unhandled by any control surface'
+          );
+        } finally {
+          await this.endProcessing(adapterId, conversationId);
+        }
       })
     );
   }
-
   async stop(): Promise<void> {
     logger.info('Stopping gateway...');
+    // Clear every live typing refresh timer before adapters go away, so no
+    // interval survives shutdown and tries to talk to a stopped client.
+    for (const [key, state] of this.typing) {
+      if (state.timer) clearInterval(state.timer);
+      const [adapterId, ...rest] = key.split('\0');
+      void this.adapters
+        .get(adapterId)
+        ?.setTyping?.(rest.join('\0'), false);
+    }
+    this.typing.clear();
+
     for (const [id, adapter] of this.adapters) {
       logger.debug(`Stopping adapter "${id}"`);
       await adapter.stop();

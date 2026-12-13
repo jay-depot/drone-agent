@@ -711,7 +711,7 @@ describe('MatrixServiceAdapter', () => {
   });
 
   describe('sendMessage', () => {
-    it('sends HTML formatted message with typing and read receipt', async () => {
+    it('sends HTML formatted and leaves typing and receipts to the engine', async () => {
       adapter = new MatrixServiceAdapter('matrix-1', {
         homeserverUrl: 'https://matrix.org',
         accessToken: 'syt_token',
@@ -737,17 +737,10 @@ describe('MatrixServiceAdapter', () => {
       // Now send a message to the same room
       await adapter.sendMessage('!test:matrix.org', 'Hello **world**');
 
-      // Should send typing on
-      expect(mockSendTyping).toHaveBeenCalledWith(
-        '!test:matrix.org',
-        true,
-        5000
-      );
-
-      // Should send read receipt (with the full event object, not just the ID)
-      expect(mockSendReadReceipt).toHaveBeenCalledWith(
-        expect.objectContaining({ getId: expect.any(Function) })
-      );
+      // Typing and read receipts belong to the engine's turn boundary, not the
+      // send path: a send is not a turn and must not impersonate one.
+      expect(mockSendTyping).not.toHaveBeenCalled();
+      expect(mockSendReadReceipt).not.toHaveBeenCalled();
 
       // Should send HTML message
       expect(mockSendHtmlMessage).toHaveBeenCalledWith(
@@ -756,8 +749,6 @@ describe('MatrixServiceAdapter', () => {
         expect.stringContaining('<strong>world</strong>')
       );
 
-      // Should send typing off
-      expect(mockSendTyping).toHaveBeenCalledWith('!test:matrix.org', false, 0);
     });
 
     it('returns the posted event id', async () => {
@@ -804,8 +795,8 @@ describe('MatrixServiceAdapter', () => {
       // Send to a room with no prior event (no read receipt)
       await adapter.sendMessage('!test:matrix.org', 'plain text');
 
-      // Should still send typing
-      expect(mockSendTyping).toHaveBeenCalled();
+      // Still a plain send: no typing, no receipt
+      expect(mockSendTyping).not.toHaveBeenCalled();
     });
   });
 
@@ -857,13 +848,8 @@ describe('MatrixServiceAdapter', () => {
       ]);
       for (const body of bodies) expect(body.length).toBeLessThanOrEqual(20);
       expect(eventId).toBe('$sent3');
-      expect(mockSendTyping).toHaveBeenCalledTimes(2);
-      expect(mockSendTyping).toHaveBeenCalledWith(
-        '!test:matrix.org',
-        true,
-        5000
-      );
-      expect(mockSendTyping).toHaveBeenCalledWith('!test:matrix.org', false, 0);
+      // Chunked sends never touch the typing indicator: one turn, one indicator.
+      expect(mockSendTyping).not.toHaveBeenCalled();
       expect(mockSendReadReceipt).not.toHaveBeenCalled();
     });
 
@@ -898,8 +884,8 @@ describe('MatrixServiceAdapter', () => {
 
       await adapter.sendMessage('!test:matrix.org', 'x'.repeat(45));
 
-      expect(mockSendReadReceipt).toHaveBeenCalledTimes(1);
-      expect(mockSendTyping).toHaveBeenCalledTimes(2);
+      expect(mockSendReadReceipt).not.toHaveBeenCalled();
+      expect(mockSendTyping).not.toHaveBeenCalled();
     });
 
     it('sends a single message when maxMessageChars is 0', async () => {
@@ -925,7 +911,8 @@ describe('MatrixServiceAdapter', () => {
       await expect(
         adapter.sendMessage('!test:matrix.org', 'x'.repeat(45))
       ).rejects.toThrow('homeserver said no');
-      expect(mockSendTyping).toHaveBeenCalledWith('!test:matrix.org', false, 0);
+      // The error propagates unchanged; the engine's finally clears typing.
+      expect(mockSendTyping).not.toHaveBeenCalled();
     });
 
     it('splitOutbound mirrors the sendMessage chunking', async () => {
@@ -977,11 +964,7 @@ describe('MatrixServiceAdapter', () => {
       expect(typed.message).toBe(
         'Message too large for matrix-1/!test:matrix.org: Event too large (M_TOO_LARGE)'
       );
-      expect(mockSendTyping).toHaveBeenLastCalledWith(
-        '!test:matrix.org',
-        false,
-        0
-      );
+      expect(mockSendTyping).not.toHaveBeenCalled();
     });
 
     it('maps an errcode-only rejection (no httpStatus)', async () => {

@@ -17,6 +17,26 @@ export interface DroneServiceAdapter {
     text: string
   ): Promise<string | undefined>;
   /**
+   * Set or clear the platform's "typing" indicator for a conversation.
+   *
+   * Called by the engine around a message turn so the indicator spans the
+   * whole turn rather than the outbound send. MUST be best-effort: a failure
+   * here is cosmetic and must never fail the turn. Absent = platform has no
+   * typing concept (or the adapter does not implement it yet).
+   */
+  setTyping?(conversationId: string, on: boolean): Promise<void>;
+  /**
+   * Advance the read receipt for a conversation.
+   *
+   * `platformRef` is the exact inbound event being processed (see
+   * {@link AdapterMessage.platformRef}); when absent the adapter falls back to
+   * the most recent event it observed. Best-effort, like {@link setTyping}.
+   */
+  sendReadReceipt?(
+    conversationId: string,
+    platformRef?: string
+  ): Promise<void>;
+  /**
    * Split outbound text the way this adapter sends it, so the engine can
    * pre-split injection text and record one outbound-ledger row per chunk.
    * Absent = no splitting (single send).
