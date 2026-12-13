@@ -11,7 +11,17 @@ import { formatHuman, resolveDueAt, type InvokeCtxLike } from './invoke.js';
 /** The node surface the service needs. A no-op delegate is acceptable. */
 export interface ScheduleNodeHandle {
   injectFragment(input: { target: string; id: string; content: string }): void;
-  injectTools(input: { target: string; capabilities: string[] }): void;
+  /**
+   * Select the schedule capabilities as tools for a session.
+   *
+   * Resolves once the target agent confirms its registry holds them. The
+   * service gates session registration on that confirmation, so "ready" means
+   * the tools are live rather than merely sent.
+   */
+  injectTools(input: {
+    target: string;
+    capabilities: string[];
+  }): Promise<{ applied: boolean }>;
 }
 
 export interface ScheduleServiceDeps {
@@ -66,11 +76,30 @@ export class ScheduleService {
     if (!this.isEnabled(adapterId, conversationId)) return;
     const node = this.deps.getNode();
     if (!node) return;
-    this.sessions.set(snapshot.sessionId, { adapterId, conversationId });
-    node.injectTools({
-      target: snapshot.sessionId,
-      capabilities: SCHEDULE_CAPABILITIES.map(c => c.name),
-    });
+    node
+      .injectTools({
+        target: snapshot.sessionId,
+        capabilities: SCHEDULE_CAPABILITIES.map(c => c.name),
+      })
+      .then(({ applied }) => {
+        // Register the session ONLY once the agent confirms its registry is
+        // populated. `isReady()` is what the turn's readiness wait polls, so
+        // this is the difference between "the frame was sent" and "the tools
+        // are actually there" -- and it is why the first turn no longer has
+        // to poll a condition that cannot yet be true.
+        if (!applied) {
+          this.deps.logger.warn(
+            'scheduling: tools injection unconfirmed; session not registered',
+            { sessionId: snapshot.sessionId }
+          );
+          return;
+        }
+        this.sessions.set(snapshot.sessionId, { adapterId, conversationId });
+      })
+      .catch(() => {
+        // Never reject into the session-started handler: an unconfirmed
+        // injection just means this session is not schedulable.
+      });
     node.injectFragment({
       target: snapshot.sessionId,
       id: SCHEDULE_GUIDANCE_INJECTION_ID,

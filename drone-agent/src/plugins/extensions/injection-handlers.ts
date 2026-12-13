@@ -67,6 +67,16 @@ export function handleInjection(
         tools: payload.tools ?? [],
       });
       reconcileInjectedTools(ctx);
+      // Acknowledge only AFTER the registry has been reconciled, so the ack
+      // means "the tools are registered in this session", not "the frame
+      // arrived". Both calls above are synchronous, which is what makes that
+      // promise honest. Best-effort: a closed socket is not an error here.
+      ctx.swarmCap?.sendWsFrame('injectionAck', {
+        injectionId,
+        extensionId,
+        kind: 'tools',
+        applied: true,
+      });
       if (result !== 'unchanged') {
         emitNotice(
           ctx,

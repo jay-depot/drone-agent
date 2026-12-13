@@ -96,6 +96,14 @@ function makeSnapshot(
   };
 }
 
+/** A node handle whose tools injection confirms by default. */
+function makeNode(applied = true) {
+  return {
+    injectTools: vi.fn().mockResolvedValue({ applied }),
+    injectFragment: vi.fn(),
+  } satisfies ScheduleNodeHandle;
+}
+
 function makeService(opts: {
   store?: ScheduledWakeupStore;
   node?: ScheduleNodeHandle | undefined;
@@ -116,7 +124,7 @@ function makeService(opts: {
 
 describe('ScheduleService', () => {
   it('injects tools and the guidance fragment for an enabled conversation', () => {
-    const node = { injectTools: vi.fn(), injectFragment: vi.fn() };
+    const node = makeNode();
     const service = makeService({ store: makeStore(), node });
     service.registerSession(makeSnapshot());
     expect(node.injectTools).toHaveBeenCalledWith({
@@ -131,7 +139,7 @@ describe('ScheduleService', () => {
   });
 
   it('ignores a session whose hint does not match the extension id', () => {
-    const node = { injectTools: vi.fn(), injectFragment: vi.fn() };
+    const node = makeNode();
     const service = makeService({ store: makeStore(), node });
     service.registerSession(
       makeSnapshot({ extensionHint: 'other-ext:matrix-1:conv-1' })
@@ -141,7 +149,7 @@ describe('ScheduleService', () => {
   });
 
   it('ignores a session for a disabled conversation', () => {
-    const node = { injectTools: vi.fn(), injectFragment: vi.fn() };
+    const node = makeNode();
     const service = makeService({ store: makeStore(), node });
     service.registerSession(
       makeSnapshot({ extensionHint: 'drone-gateway:matrix-1:conv-2' })
@@ -151,7 +159,7 @@ describe('ScheduleService', () => {
   });
 
   it('ignores a session with no extension hint', () => {
-    const node = { injectTools: vi.fn(), injectFragment: vi.fn() };
+    const node = makeNode();
     const service = makeService({ store: makeStore(), node });
     service.registerSession(makeSnapshot({ extensionHint: undefined }));
     expect(node.injectTools).not.toHaveBeenCalled();
@@ -159,7 +167,7 @@ describe('ScheduleService', () => {
 
   it('warns and does not register on a malformed hint', () => {
     logger.warn.mockClear();
-    const node = { injectTools: vi.fn(), injectFragment: vi.fn() };
+    const node = makeNode();
     const service = makeService({ store: makeStore(), node });
     service.registerSession(
       makeSnapshot({ extensionHint: 'drone-gateway:conv-1' })
@@ -171,18 +179,19 @@ describe('ScheduleService', () => {
     );
   });
 
-  it('isReady is true once the (adapter, conversation) has a registered session', () => {
-    const node = { injectTools: vi.fn(), injectFragment: vi.fn() };
+  it('isReady is true once the (adapter, conversation) has a registered session', async () => {
+    const node = makeNode();
     const service = makeService({ store: makeStore(), node });
     expect(service.isReady('matrix-1', 'conv-1')).toBe(false);
     service.registerSession(makeSnapshot());
-    expect(service.isReady('matrix-1', 'conv-1')).toBe(true);
+    // Registration completes only once the injection is confirmed.
+    await vi.waitFor(() => expect(service.isReady('matrix-1', 'conv-1')).toBe(true));
     service.unregisterSession({ sessionId: 's1' });
     expect(service.isReady('matrix-1', 'conv-1')).toBe(false);
   });
 
-  it('isReady is adapter-scoped and does not report another adapter ready', () => {
-    const node = { injectTools: vi.fn(), injectFragment: vi.fn() };
+  it('isReady is adapter-scoped and does not report another adapter ready', async () => {
+    const node = makeNode();
     const service = makeService({
       store: makeStore(),
       node,
@@ -192,12 +201,12 @@ describe('ScheduleService', () => {
       ]),
     });
     service.registerSession(makeSnapshot());
-    expect(service.isReady('matrix-1', 'conv-1')).toBe(true);
+    await vi.waitFor(() => expect(service.isReady('matrix-1', 'conv-1')).toBe(true));
     expect(service.isReady('matrix-2', 'conv-1')).toBe(false);
   });
 
-  it('registers the adapter named in the hint when two adapters share the conversation', () => {
-    const node = { injectTools: vi.fn(), injectFragment: vi.fn() };
+  it('registers the adapter named in the hint when two adapters share the conversation', async () => {
+    const node = makeNode();
     const service = makeService({
       store: makeStore(),
       node,
@@ -210,12 +219,12 @@ describe('ScheduleService', () => {
       makeSnapshot({ extensionHint: 'drone-gateway:matrix-bard:conv-1' })
     );
     expect(node.injectTools).toHaveBeenCalledTimes(1);
-    expect(service.isReady('matrix-bard', 'conv-1')).toBe(true);
+    await vi.waitFor(() => expect(service.isReady('matrix-bard', 'conv-1')).toBe(true));
     expect(service.isReady('matrix-druid', 'conv-1')).toBe(false);
   });
 
   it('does not inject into an adapter that did not enable the conversation', () => {
-    const node = { injectTools: vi.fn(), injectFragment: vi.fn() };
+    const node = makeNode();
     const service = makeService({
       store: makeStore(),
       node,
@@ -231,9 +240,10 @@ describe('ScheduleService', () => {
     const store = makeStore();
     const service = makeService({
       store,
-      node: { injectTools: vi.fn(), injectFragment: vi.fn() },
+      node: makeNode(),
     });
     service.registerSession(makeSnapshot());
+    await vi.waitFor(() => expect(service.isReady('matrix-1', 'conv-1')).toBe(true));
     const dueAt = '2030-01-02T03:04:05.000Z';
     const result = await service.handleInvokeTool(
       'schedule_wakeup',
@@ -250,9 +260,11 @@ describe('ScheduleService', () => {
   it('returns a 400 for a bad time', async () => {
     const service = makeService({
       store: makeStore(),
-      node: { injectTools: vi.fn(), injectFragment: vi.fn() },
+      node: makeNode(),
     });
     service.registerSession(makeSnapshot());
+    // Registration lands only once the tools injection is confirmed.
+    await vi.waitFor(() => expect(service.isReady('matrix-1', 'conv-1')).toBe(true));
     const result = await service.handleInvokeTool(
       'schedule_wakeup',
       { note: 'soup', dueAt: 'nope' },
@@ -264,9 +276,11 @@ describe('ScheduleService', () => {
   it('returns a 400 when the note is missing', async () => {
     const service = makeService({
       store: makeStore(),
-      node: { injectTools: vi.fn(), injectFragment: vi.fn() },
+      node: makeNode(),
     });
     service.registerSession(makeSnapshot());
+    // Registration lands only once the tools injection is confirmed.
+    await vi.waitFor(() => expect(service.isReady('matrix-1', 'conv-1')).toBe(true));
     const result = await service.handleInvokeTool(
       'schedule_wakeup',
       { delayMs: 1000 },
@@ -280,9 +294,10 @@ describe('ScheduleService', () => {
     store.insert({ id: 'w1', conversationId: 'conv-1', note: 'a', dueAt: 1 });
     const service = makeService({
       store,
-      node: { injectTools: vi.fn(), injectFragment: vi.fn() },
+      node: makeNode(),
     });
     service.registerSession(makeSnapshot());
+    await vi.waitFor(() => expect(service.isReady('matrix-1', 'conv-1')).toBe(true));
 
     const listed = await service.handleInvokeTool(
       'schedule_list',
@@ -304,9 +319,11 @@ describe('ScheduleService', () => {
   it('cancelling a missing id reports cancelled:false', async () => {
     const service = makeService({
       store: makeStore(),
-      node: { injectTools: vi.fn(), injectFragment: vi.fn() },
+      node: makeNode(),
     });
     service.registerSession(makeSnapshot());
+    // Registration lands only once the tools injection is confirmed.
+    await vi.waitFor(() => expect(service.isReady('matrix-1', 'conv-1')).toBe(true));
     const result = await service.handleInvokeTool(
       'schedule_cancel',
       { id: 'nope' },
@@ -318,7 +335,7 @@ describe('ScheduleService', () => {
   it('returns a 400 for an unknown session', async () => {
     const service = makeService({
       store: makeStore(),
-      node: { injectTools: vi.fn(), injectFragment: vi.fn() },
+      node: makeNode(),
     });
     const result = await service.handleInvokeTool(
       'schedule_wakeup',
@@ -331,9 +348,11 @@ describe('ScheduleService', () => {
   it('returns a 503 for schedule_wakeup when there is no store', async () => {
     const service = makeService({
       store: undefined,
-      node: { injectTools: vi.fn(), injectFragment: vi.fn() },
+      node: makeNode(),
     });
     service.registerSession(makeSnapshot());
+    // Registration lands only once the tools injection is confirmed.
+    await vi.waitFor(() => expect(service.isReady('matrix-1', 'conv-1')).toBe(true));
     const result = await service.handleInvokeTool(
       'schedule_wakeup',
       { note: 'x', delayMs: 1 },
@@ -345,9 +364,11 @@ describe('ScheduleService', () => {
   it('returns a 404 for an unknown capability', async () => {
     const service = makeService({
       store: makeStore(),
-      node: { injectTools: vi.fn(), injectFragment: vi.fn() },
+      node: makeNode(),
     });
     service.registerSession(makeSnapshot());
+    // Registration lands only once the tools injection is confirmed.
+    await vi.waitFor(() => expect(service.isReady('matrix-1', 'conv-1')).toBe(true));
     const result = await service.handleInvokeTool(
       'nope',
       {},

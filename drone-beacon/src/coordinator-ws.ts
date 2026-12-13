@@ -244,7 +244,10 @@ async function handleCommand(msg: CommandMessage): Promise<void> {
         break;
       }
       case 'inject': {
-        const result = handleInject(
+        // Awaited: a tools injection resolves only once the agent confirms its
+        // registry, so `handleCommand` answers the coordinator with a real
+        // applied/unconfirmed verdict instead of "socket write succeeded".
+        const result = await handleInject(
           (msg.payload ?? {}) as unknown as ExtensionInjectionPayload
         );
         status = result.status;

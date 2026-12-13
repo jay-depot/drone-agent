@@ -77,8 +77,18 @@ export interface ExtensionNode {
   }): void;
   /** Queue a one-shot system reminder into a target session. */
   injectReminder(input: { target: string; id: string; content: string }): void;
-  /** Select capabilities from the catalog as tools for a target session. */
-  injectTools(input: { target: string; capabilities: string[] }): void;
+  /**
+   * Select capabilities from the catalog as tools for a target session.
+   *
+   * Resolves once the target agent confirms it has registered them in its
+   * session (`applied: true`), or `false` when the confirmation did not arrive
+   * in time. Callers that gate readiness on the tools being present MUST wait
+   * for this rather than assume the frame's delivery implies the effect.
+   */
+  injectTools(input: {
+    target: string;
+    capabilities: string[];
+  }): Promise<{ applied: boolean }>;
   /** Remove a prior injection (or all of a kind when injectionId is omitted). */
   removeInjection(input: {
     target: string;
@@ -132,6 +142,21 @@ const RECONNECT_MIN_MS = 1000;
 const RECONNECT_MAX_MS = 30000;
 const REGISTER_RETRY_MIN_MS = 1000;
 const REGISTER_RETRY_MAX_MS = 30000;
+
+/**
+ * How long a tools injection waits for the coordinator's verdict before
+ * giving up. Deliberately longer than the beacon's own ack window so that the
+ * beacon's answer normally wins the race; this only fires when the
+ * coordinator itself goes quiet.
+ */
+const INJECT_ACK_TIMEOUT_MS = 8000;
+
+/**
+ * In-flight tools injections awaiting a coordinator verdict, keyed by the
+ * injection id we sent. Populated by `injectTools`, drained by the
+ * `inject`-response branch of the socket handler.
+ */
+const pendingInjectAcks = new Map<string, (applied: boolean) => void>();
 
 export async function createExtensionNode(
   opts: CreateExtensionNodeOptions
@@ -383,6 +408,16 @@ export async function createExtensionNode(
             payload?: Record<string, unknown>;
           }
         );
+      } else if (msg.type === 'injectResult') {
+        // The coordinator's verdict on a tools injection we sent. Drains the
+        // resolver installed by `injectTools`, which is what lets a caller
+        // wait for the tools to be *live* rather than merely sent.
+        const payload = msg.payload as
+          | { id?: string; applied?: boolean }
+          | undefined;
+        if (payload?.id) {
+          pendingInjectAcks.get(payload.id)?.(payload.applied === true);
+        }
       } else if (msg.type === 'event') {
         dispatchEvent(
           msg as unknown as {
@@ -491,12 +526,26 @@ export async function createExtensionNode(
       });
     },
     injectTools(input) {
-      send({
-        type: 'inject',
-        id: `tools:${Date.now()}`,
-        target: input.target,
-        kind: 'tools',
-        tools: input.capabilities.map(capability => ({ capability })),
+      const id = `tools:${Date.now()}`;
+      return new Promise<{ applied: boolean }>(resolve => {
+        const settle = (applied: boolean): void => {
+          clearTimeout(timer);
+          pendingInjectAcks.delete(id);
+          resolve({ applied });
+        };
+        // Slightly longer than the beacon's own ack window, so the beacon's
+        // verdict normally wins the race and this only fires if the
+        // coordinator itself goes quiet.
+        const timer = setTimeout(() => settle(false), INJECT_ACK_TIMEOUT_MS);
+        timer.unref?.();
+        pendingInjectAcks.set(id, settle);
+        send({
+          type: 'inject',
+          id,
+          target: input.target,
+          kind: 'tools',
+          tools: input.capabilities.map(capability => ({ capability })),
+        });
       });
     },
     removeInjection(input) {

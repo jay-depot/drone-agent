@@ -48,6 +48,16 @@ export type DroneSwarmCapability = {
     type: string,
     handler: (payload: unknown, raw: unknown) => void
   ): () => void;
+  /**
+   * Send a raw frame to the beacon over the agent WebSocket.
+   *
+   * The outbound counterpart to {@link registerWsHandler}: lets a plugin
+   * answer a push the swarm plugin does not itself understand (e.g. the
+   * `extensions` plugin acknowledging an `injection` frame). Returns `false`
+   * when the socket is not open, so a caller can treat an ack as
+   * best-effort rather than throwing into a handler.
+   */
+  sendWsFrame(type: string, payload: unknown): boolean;
 };
 
 /**

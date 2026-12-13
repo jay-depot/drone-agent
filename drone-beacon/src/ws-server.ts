@@ -44,6 +44,44 @@ const connections = new Map<string, WSConnection>();
 // Channel subscriptions: channel -> Set<agentId>
 const channelSubscriptions = new Map<string, Set<string>>();
 
+/**
+ * Injection acks awaited by `awaitInjectionAck`, keyed by injection id.
+ *
+ * An entry is installed *before* the injection frame is written, so a fast
+ * agent cannot race ahead of its own resolver. Every entry is removed on ack,
+ * on timeout, or when the target agent disconnects.
+ */
+const pendingInjectionAcks = new Map<string, (applied: boolean) => void>();
+
+/**
+ * Wait for the target agent to acknowledge an injection.
+ *
+ * Resolves `true` only when the agent reports that the tools are registered in
+ * its session; `false` on timeout. Deliberately resolves rather than rejects:
+ * an unconfirmed injection is a degraded result, not an error, and the caller
+ * answers 202 rather than failing the turn.
+ */
+export function awaitInjectionAck(
+  injectionId: string,
+  timeoutMs = 5000
+): Promise<boolean> {
+  return new Promise<boolean>(resolve => {
+    const settle = (applied: boolean): void => {
+      clearTimeout(timer);
+      pendingInjectionAcks.delete(injectionId);
+      resolve(applied);
+    };
+    const timer = setTimeout(() => settle(false), timeoutMs);
+    timer.unref?.();
+    pendingInjectionAcks.set(injectionId, applied => settle(applied));
+  });
+}
+
+/** Resolve a pending injection ack, if one is waiting for this id. */
+function resolveInjectionAck(injectionId: string, applied: boolean): void {
+  pendingInjectionAcks.get(injectionId)?.(applied);
+}
+
 export function getConnection(agentId: string): WSConnection | undefined {
   return connections.get(agentId);
 }
@@ -162,7 +200,8 @@ interface WSMessage {
     | 'pong'
     | 'subscribe'
     | 'unsubscribe'
-    | 'fragmentAck';
+    | 'fragmentAck'
+    | 'injectionAck';
   payload: unknown;
 }
 
@@ -299,6 +338,19 @@ function handleMessage(agentId: string, wsMsg: WSMessage): void {
     case 'fragmentAck': {
       // Reserved no-op for forward compatibility: agents may acknowledge
       // fragment pushes; resync is the authoritative ack.
+      break;
+    }
+
+    case 'injectionAck': {
+      // The agent's extensions plugin applies tool selections synchronously,
+      // so this ack means "the tools are registered in that session" rather
+      // than "the frame arrived". Resolves whichever invoke is waiting.
+      const payload = wsMsg.payload as
+        | { injectionId?: string; applied?: boolean }
+        | undefined;
+      if (payload?.injectionId) {
+        resolveInjectionAck(payload.injectionId, payload.applied === true);
+      }
       break;
     }
 

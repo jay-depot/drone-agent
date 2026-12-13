@@ -20,6 +20,7 @@ import type {
   DroneSwarmCapability,
 } from 'drone-core';
 import { runSessionImport, type SessionImportDeps } from './session-import.js';
+import WebSocket from 'ws';
 import { resolveToolResultBudget } from '../../runtime/cap-tool-result.js';
 import { createPinnedFetch } from 'drone-swarm-common';
 import { resolveBeaconTrust } from './beacon-trust.js';
@@ -258,6 +259,17 @@ export function createSwarmPlugin(
             current.delete(handler);
             if (current.size === 0) ctx.wsHandlers.delete(type);
           };
+        },
+        sendWsFrame: (type, payload) => {
+          if (!ctx.ws || ctx.ws.readyState !== WebSocket.OPEN) return false;
+          try {
+            ctx.ws.send(JSON.stringify({ type, payload }));
+            return true;
+          } catch {
+            // A closed socket mid-send is not the caller's problem: acks are
+            // best-effort, and the beacon's own resync is authoritative.
+            return false;
+          }
         },
         runImport: targetSessionId =>
           runSessionImport(
