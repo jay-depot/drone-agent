@@ -69,7 +69,7 @@ How often a `passive`/`observer` surface flushes its buffer (`controlSurfaces[].
 _Avoid_: poll interval, window, period
 
 **Observation Instruction**:
-The gateway-owned per-turn instruction delivered as a non-persisted system reminder for a silent round (an `observer` turn, and a `passive` conversation's ordinary catch-up). It tells the model it is a silent notetaker that must not reply in chat, and to use its tools to record anything worth remembering. An `active` room turn keeps the **Room Instruction**; a `passive` mention round uses the **Mention Instruction** instead. Selected by `composeSystemReminder(mode, kind, mentioned)` in `chat-format.ts`.
+The gateway-owned per-turn instruction delivered as a non-persisted system reminder for a silent round (an `observer` turn, and a `passive` conversation's ordinary catch-up). It tells the model it is a silent notetaker that must not reply in chat, and to use its tools to record anything worth remembering. It also tells the observer that most room chatter is not addressed to it — a message that is not directed at it needs no action, an unassigned task must not be carried out (a note that it was requested is fine), and the turn is better spent on any core task in its persona brief. An `active` room turn keeps the **Room Instruction**; a `passive` mention round uses the **Mention Instruction** instead. Selected by `composeSystemReminder(mode, kind, mentioned)` in `chat-format.ts`.
 _Avoid_: observer prompt, silent prompt
 
 **Mention Instruction**:

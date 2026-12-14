@@ -19,8 +19,13 @@ export const ROOM_INSTRUCTION =
  */
 export const OBSERVER_INSTRUCTION =
   'You are observing this conversation as a silent notetaker. Other people are talking to\n' +
-  'each other. Do NOT reply in chat. Use your tools to record anything worth remembering\n' +
-  '(notes, memories, wiki pages, todos); anything you would say is for your own records only.';
+  'each other, and most of what they say is not addressed to you. Do NOT reply in chat.\n' +
+  'When a message is not directed at you, you do not need to act on it — let it pass. Use\n' +
+  'your tools to record anything genuinely worth remembering (notes, memories, wiki pages,\n' +
+  'todos); anything you would say is for your own records only. Specifically, unless a task\n' +
+  'or instruction is specifically assigned to you, do not carry it out, though making a note\n' +
+  'that it was requested is fine. In any case, use this opportunity to focus on any core task\n' +
+  'in your persona brief (if available), instead.';
 
 /** The per-turn instruction for a passive conversation's mention round. */
 export const MENTION_INSTRUCTION =

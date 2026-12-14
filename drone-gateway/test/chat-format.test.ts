@@ -114,6 +114,30 @@ describe('ROOM_INSTRUCTION', () => {
   });
 });
 
+describe('OBSERVER_INSTRUCTION', () => {
+  const normalized = OBSERVER_INSTRUCTION.replace(/\s+/g, ' ');
+
+  it('tells the observer that most chatter is not addressed to it', () => {
+    expect(normalized).toContain(
+      'most of what they say is not addressed to you'
+    );
+    expect(normalized).toContain('let it pass');
+  });
+
+  it('tells the observer not to carry out an unassigned task', () => {
+    expect(normalized).toContain(
+      'unless a task or instruction is specifically assigned to you, do not carry it out'
+    );
+    expect(normalized).toContain('making a note that it was requested is fine');
+  });
+
+  it('tells the observer to focus on its persona-brief task instead', () => {
+    expect(normalized).toContain(
+      'focus on any core task in your persona brief (if available)'
+    );
+  });
+});
+
 describe('composeSystemReminder', () => {
   it('keeps ROOM_INSTRUCTION for an active room turn', () => {
     expect(composeSystemReminder('active', 'room', false)).toBe(
