@@ -10,7 +10,7 @@ tags:
   - adr-323
   - beta
 created: 2026-12-14T21:57:01.738Z
-updated: 2026-12-14T21:57:01.738Z
+updated: 2026-12-14T22:22:24.746Z
 ---
 
 # Plan: Gateway agent inactivity timeout and safe session restart
@@ -112,3 +112,31 @@ Step 1 -> Step 2 -> Step 4. Step 3, 5, 6 independent. Step 7 last (but Step 8). 
 
 ## Coder notes
 - Read before edit; re-read after lint. Verify each write landed. No fixed-tick waits in tests. `idleTimeoutMs` name stays; only its meaning changes.
+
+---
+
+## Execution summary (DONE 2026-12-14, commit defce47c, branch rc/beta-1)
+
+All 7 steps executed and all 8 validation criteria pass. Commit `defce47c` (21 files, +537/-55).
+
+### What landed
+- **Step 1** `onActivity(session, cb): () => void` on `SpawnBackend`; `LocalSpawnBackend` fires it on every parsed NDJSON line (new `activityListeners` set on `ManagedAgentSession`); `CoordinatorSpawnBackend` returns a no-op.
+- **Step 2** `surfaces/lifecycle.ts`: `TURN_HARD_CAP_MS = 3_600_000`; `LifecycleSendOptions extends SendMessageOptions { onRestart? }`; idle timer replaced by `inactivityTimer` (resets on activity + on each send) + `hardCapTimer` (armed per turn, never resets); preemptive `killSession` off the tail; `send` forwards only `{ systemReminder }` and calls `onRestart` before the retry; `dispose` clears both timers and detaches.
+- **Step 3** 3 `sessions.delete(key)` sites → `if (this.sessions.get(key) === managed) this.sessions.delete(key)`.
+- **Step 4** `AGENT_RESTART_NOTICE = 'the agent restarted; retrying…'` in `chat-format.ts`; `runTurn` posts it only when deliverable (`active`, or `passive`+mentioned); `runWake` always.
+- **Step 5** doc comments in `types.ts` / `surfaces/types.ts` → "inactivity timeout (resets on activity and on each message)".
+- **Step 6** `drone-gateway/CONTEXT.md` (**Inactivity Timeout** rewritten, new **Hard Cap** entry, refs updated, config-layout comment); new `docs/adr/323-gateway-inactivity-timeout-and-safe-restart.md`; `docs/adr/index.md` row 323; wiki stub `decisions/323-...md`; wiki `concepts/spawn-backend.md` gains the `onActivity` seam.
+- **Step 7** swept all 12 `SpawnBackend` fakes across 9 test files with `onActivity: vi.fn(() => () => {})`; new tests: session-lifecycle (+4: activity-keeps-arriving, silent-inactivity, hard-cap, onRestart-order), local-spawn-backend (+3: per-line activity, unknown-session no-op, stale-exit no clobber), coordinator-spawn-backend (+1: no-op unsubscribe), persona-assignment-surface (+4: notice active/passive-mention, not observer/catch-up).
+
+### Validation evidence
+- `pnpm -r run build` exit 0; `pnpm run typecheck` exit 0 (includes `tsc -p tsconfig.test.json` — ADR 299); `eslint` exit 0; `pnpm test` 413 files / 5257 tests pass, 0 fail; prettier clean on all changed files (pre-existing baseline of `matrix-adapter.test.ts` + `schedule-service.test.ts` left untouched).
+- Discriminating reverts (proved by reverting, then restoring from `/tmp` copies): remove the identity guards → "stale child exit" fails with `No active session for conversation conv-1`; remove the `onRestart` call → "calls onRestart before the retry" fails (0 calls); remove the activity subscription → "does not fire while activity keeps arriving" fails (mid-turn kill).
+
+### Deviations from the plan (all minor, noted for the record)
+- The lifecycle file is `drone-gateway/src/surfaces/lifecycle.ts`, not `session-lifecycle.ts` as the plan's shorthand implied.
+- ADR 104's real slug is `104-subagent-activity-timeout-and-error-detection.md`, not `104-subagent-hang-protection.md`; corrected in ADR 323 and the wiki stub.
+- Two of the new tests needed a `SpawnBackend` cast (`(backend as SpawnBackend)`) because the coordinator backend's class type does not expose `onActivity` under the narrowed instance type; the `session-lifecycle` activity test used a non-null callback default to satisfy strict types.
+- LSP diagnostics went stale after python-based edits (they are not editor-mediated); ground truth was taken from `tsc -p tsconfig.test.json` and inline `grep`/`sed`, not the language server.
+
+### Known limitation carried forward
+- `CoordinatorSpawnBackend.noActivity` is a no-op (no activity signal on the gateway side), so coordinator-mode sessions rely on the hard cap only. Documented; out of scope for this plan.
