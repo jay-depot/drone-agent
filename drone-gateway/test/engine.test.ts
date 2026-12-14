@@ -76,6 +76,7 @@ function makeMockSpawnBackend(): SpawnBackend {
     sendMessage: vi.fn(),
     exportContext: vi.fn(),
     importContext: vi.fn(),
+    onActivity: vi.fn(() => () => {}),
     terminateSession: vi.fn(),
   };
 }
@@ -94,6 +95,7 @@ function makeRespondingSpawnBackend(
     sendMessage: vi.fn(async () => 'PERSONA-RESPONSE'),
     exportContext: vi.fn(),
     importContext: vi.fn(),
+    onActivity: vi.fn(() => () => {}),
     terminateSession: vi.fn(),
   };
 }

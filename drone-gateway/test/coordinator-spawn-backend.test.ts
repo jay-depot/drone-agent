@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import type { SpawnBackend } from '../src/spawn-backend.js';
 
 const mockSpawnAgent = vi.fn();
 const mockSendSessionMessage = vi.fn();
@@ -253,6 +254,23 @@ describe('CoordinatorSpawnBackend', () => {
       // The terminate endpoint is keyed on the beacon's spawnId, not the
       // agentId (which is what processId holds for message relay).
       expect(mockTerminateSpawn).toHaveBeenCalledWith('beacon-2', 'spawn-abc');
+    });
+
+    it('onActivity returns a no-op unsubscribe', () => {
+      const cb = vi.fn();
+      const unsubscribe = (backend as SpawnBackend).onActivity(
+        {
+          conversationId: 'conv-1',
+          personaId: 'coder',
+          processId: 'agent-xyz',
+          startedAt: 0,
+        },
+        cb
+      );
+
+      expect(typeof unsubscribe).toBe('function');
+      expect(() => unsubscribe()).not.toThrow();
+      expect(cb).not.toHaveBeenCalled();
     });
 
     it('warns and skips the network call when the session has no beacon', async () => {

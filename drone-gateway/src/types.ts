@@ -32,10 +32,7 @@ export interface DroneServiceAdapter {
    * {@link AdapterMessage.platformRef}); when absent the adapter falls back to
    * the most recent event it observed. Best-effort, like {@link setTyping}.
    */
-  sendReadReceipt?(
-    conversationId: string,
-    platformRef?: string
-  ): Promise<void>;
+  sendReadReceipt?(conversationId: string, platformRef?: string): Promise<void>;
   /**
    * Split outbound text the way this adapter sends it, so the engine can
    * pre-split injection text and record one outbound-ledger row per chunk.
@@ -206,8 +203,10 @@ export interface GatewayConfig {
   /** Present only when `coordinatorUrl` is set. */
   swarmExtension?: SwarmExtensionConfig;
   /**
-   * Gateway-wide default idle timeout (ms) for spawning control surfaces.
-   * A surface-level `config.lifecycle.idleTimeoutMs` overrides it; `0` disables.
+   * Gateway-wide default inactivity timeout (ms) for spawning control surfaces.
+   * The timer resets on any activity and on any new message, so it fires only
+   * after that long with no activity at all. A surface-level
+   * `config.lifecycle.idleTimeoutMs` overrides it; `0` disables.
    */
   idleTimeoutMs?: number;
   /**

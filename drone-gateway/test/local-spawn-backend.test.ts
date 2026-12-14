@@ -699,4 +699,65 @@ describe('LocalSpawnBackend', () => {
       );
     });
   });
+
+  describe('onActivity', () => {
+    it('fires a listener on every parsed NDJSON line', async () => {
+      const mock = makeMockProcess(12345);
+      mockSpawn.mockReturnValue(mock.proc);
+
+      const session = await backend.spawnSession('conv-1', 'coder');
+      const cb = vi.fn();
+      const unsubscribe = backend.onActivity(session, cb);
+
+      mock.pushLine({ kind: 'assistantMessage', content: 'a' });
+      await flush();
+      mock.pushLine({ kind: 'assistantMessage', content: 'b' });
+      await flush();
+
+      expect(cb).toHaveBeenCalledTimes(2);
+
+      unsubscribe();
+      mock.pushLine({ kind: 'assistantMessage', content: 'c' });
+      await flush();
+      expect(cb).toHaveBeenCalledTimes(2);
+    });
+
+    it('returns a no-op unsubscribe for an unknown session', () => {
+      const cb = vi.fn();
+      const unsubscribe = backend.onActivity(
+        {
+          conversationId: 'nope',
+          personaId: 'coder',
+          processId: 'pid-0',
+          startedAt: 0,
+        },
+        cb
+      );
+
+      expect(() => unsubscribe()).not.toThrow();
+      expect(cb).not.toHaveBeenCalled();
+    });
+
+    it('a stale child exit does not clobber a new session', async () => {
+      const first = makeMockProcess(111);
+      const second = makeMockProcess(222);
+      mockSpawn
+        .mockReturnValueOnce(first.proc)
+        .mockReturnValueOnce(second.proc);
+
+      const s1 = await backend.spawnSession('conv-1', 'coder');
+      await backend.terminateSession(s1);
+      const s2 = await backend.spawnSession('conv-1', 'coder');
+      expect(s2).not.toBe(s1);
+
+      // The already-terminated child emits its exit AFTER a replacement owns
+      // the key. The identity-guarded delete must leave the replacement alone.
+      first.proc.emit('exit', 0, null);
+
+      const turn = backend.sendMessage(s2, 'hi');
+      second.pushLine({ kind: 'assistantMessage', content: 'ok' });
+      second.pushLine({ kind: 'turnComplete' });
+      await expect(turn).resolves.toBe('ok');
+    });
+  });
 });

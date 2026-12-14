@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import {
   SessionLifecycle,
   DEFAULT_IDLE_TIMEOUT_MS,
+  TURN_HARD_CAP_MS,
 } from '../src/surfaces/lifecycle.js';
 import type { SpawnBackend } from '../src/spawn-backend.js';
 import type { SurfaceContext } from '../src/surfaces/types.js';
@@ -27,6 +28,7 @@ function makeBackend(overrides: Partial<SpawnBackend> = {}): SpawnBackend {
     sendMessage: vi.fn(async () => 'reply'),
     exportContext: vi.fn(),
     importContext: vi.fn(),
+    onActivity: vi.fn(() => () => {}),
     terminateSession: vi.fn(async () => undefined),
     ...overrides,
   };
@@ -154,7 +156,7 @@ describe('SessionLifecycle', () => {
     });
   });
 
-  it('treats a null reply as normal: no re-spawn, idle timer still arms', async () => {
+  it('treats a null reply as normal: no re-spawn, inactivity timer still arms', async () => {
     const backend = makeBackend({
       sendMessage: vi.fn(async () => null as string | null),
     });
@@ -173,7 +175,7 @@ describe('SessionLifecycle', () => {
     expect(backend.terminateSession).toHaveBeenCalledTimes(1);
   });
 
-  it('terminates after the default idle timeout and re-spawns on the next message', async () => {
+  it('terminates after the default inactivity timeout and re-spawns on the next message', async () => {
     const backend = makeBackend();
     const lifecycle = new SessionLifecycle({
       surfaceType: 'persona-assignment',
@@ -192,7 +194,7 @@ describe('SessionLifecycle', () => {
     expect(backend.spawnSession).toHaveBeenCalledTimes(2);
   });
 
-  it('resets the idle timer after each successful turn', async () => {
+  it('resets the inactivity timer after each successful turn', async () => {
     const backend = makeBackend();
     const lifecycle = new SessionLifecycle({
       surfaceType: 'persona-assignment',
@@ -209,6 +211,117 @@ describe('SessionLifecycle', () => {
     expect(backend.terminateSession).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(900);
     expect(backend.terminateSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not fire while activity keeps arriving', async () => {
+    let release!: (reply: string) => void;
+    const pending = new Promise<string>(res => {
+      release = res;
+    });
+    let activityCb: () => void = () => {};
+    const backend = makeBackend({
+      sendMessage: vi.fn(() => pending),
+      onActivity: vi.fn((_session, cb: () => void) => {
+        activityCb = cb;
+        return () => {};
+      }),
+    });
+    const lifecycle = new SessionLifecycle({
+      surfaceType: 'persona-assignment',
+      conversationId: 'conv-1',
+      personaId: 'coder',
+      ctx: makeCtx(backend, { idleTimeoutMs: 1000 }),
+    });
+
+    const turn = lifecycle.send('hi');
+    // Activity every 800ms keeps the timer from firing, well past 1000ms.
+    for (let elapsed = 0; elapsed < 4000; elapsed += 800) {
+      await vi.advanceTimersByTimeAsync(800);
+      activityCb();
+    }
+    expect(backend.terminateSession).not.toHaveBeenCalled();
+
+    // Silence now: the timer fires after the full inactivity window.
+    await vi.advanceTimersByTimeAsync(1001);
+    expect(backend.terminateSession).toHaveBeenCalledTimes(1);
+
+    release('late');
+    await turn;
+  });
+
+  it('terminates a silent turn after the inactivity timeout', async () => {
+    let release!: (reply: string) => void;
+    const pending = new Promise<string>(res => {
+      release = res;
+    });
+    const backend = makeBackend({ sendMessage: vi.fn(() => pending) });
+    const lifecycle = new SessionLifecycle({
+      surfaceType: 'persona-assignment',
+      conversationId: 'conv-1',
+      personaId: 'coder',
+      ctx: makeCtx(backend, { idleTimeoutMs: 1000 }),
+    });
+
+    const turn = lifecycle.send('hi');
+    await vi.advanceTimersByTimeAsync(1001);
+
+    expect(backend.terminateSession).toHaveBeenCalledTimes(1);
+
+    release('late');
+    await turn;
+  });
+
+  it('kills a turn at the hard cap when the inactivity timer is disabled', async () => {
+    let release!: (reply: string) => void;
+    const pending = new Promise<string>(res => {
+      release = res;
+    });
+    const backend = makeBackend({ sendMessage: vi.fn(() => pending) });
+    const lifecycle = new SessionLifecycle({
+      surfaceType: 'persona-assignment',
+      conversationId: 'conv-1',
+      personaId: 'coder',
+      ctx: makeCtx(backend, { idleTimeoutMs: 0 }),
+    });
+
+    const turn = lifecycle.send('hi');
+    await vi.advanceTimersByTimeAsync(TURN_HARD_CAP_MS - 1);
+    expect(backend.terminateSession).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(2);
+    expect(backend.terminateSession).toHaveBeenCalledTimes(1);
+
+    release('late');
+    await turn;
+  });
+
+  it('calls onRestart before the retry', async () => {
+    const order: string[] = [];
+    let call = 0;
+    const backend = makeBackend({
+      sendMessage: vi.fn(async () => {
+        call += 1;
+        order.push(`send:${call}`);
+        if (call === 1) throw new Error('agent gone');
+        return 'recovered';
+      }),
+    });
+    const lifecycle = new SessionLifecycle({
+      surfaceType: 'persona-assignment',
+      conversationId: 'conv-1',
+      personaId: 'coder',
+      ctx: makeCtx(backend),
+    });
+    const onRestart = vi.fn(() => {
+      order.push('restart');
+    });
+
+    await expect(lifecycle.send('hi', { onRestart })).resolves.toBe(
+      'recovered'
+    );
+
+    expect(onRestart).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(['send:1', 'restart', 'send:2']);
   });
 
   it('never fires the timer when idleTimeoutMs is 0', async () => {

@@ -2,8 +2,9 @@ import { logger } from '../logger.js';
 import type { AdapterMessage } from '../types.js';
 import type { SurfaceFactory } from './types.js';
 import type { ScheduledWakeup } from '../store/gateway-state-store.js';
-import { SessionLifecycle } from './lifecycle.js';
+import { SessionLifecycle, type LifecycleSendOptions } from './lifecycle.js';
 import {
+  AGENT_RESTART_NOTICE,
   OUTBOUND_LEDGER_PREAMBLE,
   composeSystemReminder,
   formatOutboundPost,
@@ -105,13 +106,16 @@ export const createPersonaAssignmentSurface: SurfaceFactory = (
       messages.map(formatChatTurn).join('\n');
     const kind = messages[0]?.conversationKind ?? 'dm';
     const reminder = composeSystemReminder(mode, kind, mentioned);
+    const sendOpts: LifecycleSendOptions = {};
+    if (reminder) sendOpts.systemReminder = reminder;
+    if (mode === 'active' || (mode === 'passive' && mentioned)) {
+      sendOpts.onRestart = () =>
+        ctx.postMessage(conversationId, AGENT_RESTART_NOTICE);
+    }
 
     let reply: string | null;
     try {
-      reply = await lifecycle.send(
-        text,
-        reminder ? { systemReminder: reminder } : undefined
-      );
+      reply = await lifecycle.send(text, sendOpts);
     } catch (err) {
       logger.error(
         { err, conversationId, personaId },
@@ -183,6 +187,7 @@ export const createPersonaAssignmentSurface: SurfaceFactory = (
     try {
       reply = await lifecycle.send(prompt, {
         systemReminder: WAKE_INSTRUCTION,
+        onRestart: () => ctx.postMessage(conversationId, AGENT_RESTART_NOTICE),
       });
     } catch (err) {
       logger.warn(

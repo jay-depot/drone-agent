@@ -136,6 +136,11 @@ export class CoordinatorSpawnBackend implements SpawnBackend {
     return null;
   }
 
+  onActivity(): () => void {
+    // Coordinator mode has no agent activity signal on the gateway side.
+    return () => {};
+  }
+
   async exportContext(_session: SpawnSession): Promise<never> {
     throw new Error(
       'Context export is not supported in coordinator spawn mode.'

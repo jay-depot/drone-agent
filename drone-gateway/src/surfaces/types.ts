@@ -36,9 +36,10 @@ export interface SurfaceContext {
    */
   workingDir?: string;
   /**
-   * Engine-resolved idle timeout in ms (`config.lifecycle.idleTimeoutMs` ??
-   * gateway-wide `idleTimeoutMs`). `0` disables. Defaults are applied by
-   * SessionLifecycle when this is absent.
+   * Engine-resolved inactivity timeout in ms (`config.lifecycle.idleTimeoutMs`
+   * ?? gateway-wide `idleTimeoutMs`). The timer resets on any activity and on
+   * any new message, so it fires only after that long with no activity at all.
+   * `0` disables. Defaults are applied by SessionLifecycle when this is absent.
    */
   idleTimeoutMs?: number;
   /**

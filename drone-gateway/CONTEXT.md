@@ -31,7 +31,7 @@ A built-in control surface type (`type: "discard"`) that silently consumes messa
 _Avoid_: Null surface, dev-null, black hole
 
 **Persona Assignment**:
-A lifecycle-managed control surface that routes all messages in a conversation to a specific persona. The gateway spawns an agent with that persona on the conversation's resolved **Spawn Target Beacon** and with the conversation's resolved **Working Directory**, sends the message as a task, and returns the response. The agent is kept alive between turns, terminated after the **Idle Timeout** (and re-spawned lazily on the next message), re-spawned once if `sendMessage` fails because the agent died, and disposed at gateway shutdown. Continuity comes from the on-disk **Working Directory** plus the **Snapshot Store** (which restores the agent's rolling context into a fresh spawn, local mode only).
+The gateway spawns an agent with that persona on the conversation's resolved **Spawn Target Beacon** and with the conversation's resolved **Working Directory**, sends the message as a task, and returns the response. The agent is kept alive between turns, terminated after the **Inactivity Timeout** (and re-spawned lazily on the next message), re-spawned once if `sendMessage` fails because the agent died, and disposed at gateway shutdown.
 
 Its delivery-and-reply behaviour is governed by a per-surface **Surface Mode** (`config.mode`). In `active` (the default) each inbound turn is tagged with the speaker's name (see **Chat Tag**) and answered; in a multi-user room the turn also carries a per-turn **Room Instruction** telling the model it may decline to respond, and a reply equal to the **No-Response Sentinel** (or a `null` reply) posts nothing. In `passive`/`observer` the surface buffers messages and answers them as one **Catch-Up** round (on the **Catch-Up Cadence** timer, or immediately on a mention for `passive`), with a per-mode instruction and a hard, code-enforced reply block. The **Outbound Ledger** drain runs in every mode. Because it defines `handleBatch`, it is **batch-eligible**: a burst of messages in a single-surface conversation is coalesced and answered once (see **Message Batcher**).
 _Avoid_: Persona router, persona mapper, persona binding
@@ -52,20 +52,24 @@ _Avoid_: Spawn host, target host, agent location
 The directory a conversation's spawned agent runs in, set per surface as `controlSurfaces[].config.workingDir`. There is **no** gateway-wide default. The engine resolves it (validating that it is a non-empty absolute string after `~`/`~/` expansion, ≤ 4096 chars) and injects it as `ctx.workingDir`; the surface passes it to `spawnSession`. Absent means the mode default: local mode inherits the gateway process cwd, coordinator mode omits the field so the beacon applies its `defaultSpawnRoot`. Local mode has no whitelist; coordinator mode is whitelisted by the beacon's `spawnRoots`. The directory gives each bot a pseudo-project for memories and scratch files, and is how continuity survives an idle/death re-spawn.
 _Avoid_: cwd, project path, working folder
 
-**Idle Timeout**:
-How long a spawning surface keeps its agent alive with no completed turn. Resolved as `controlSurfaces[].config.lifecycle.idleTimeoutMs ?? config.idleTimeoutMs` (gateway-wide) ?? a built-in default (300000 ms). `0` disables the timer. The timer resets on each turn **completion** (never mid-turn) and is `unref()`'d so it cannot hold the process open. On expiry the surface terminates the agent and drops the session; the next message lazily re-spawns.
+**Inactivity Timeout**:
+How long a spawning surface keeps its agent alive with no sign of life at all. Resolved as `controlSurfaces[].config.lifecycle.idleTimeoutMs ?? config.idleTimeoutMs` (gateway-wide) ?? a built-in default (300000 ms). `0` disables the timer. The timer is (re)armed at turn start and **resets on any activity** — an NDJSON line from the agent, or a new message — so it fires only after that long with no activity at all, and never kills a turn that is still making progress (ADR [323](../docs/adr/323-gateway-inactivity-timeout-and-safe-restart.md)). A separate per-turn **hard cap** (a module constant, 3600000 ms, never reset) is the absolute ceiling on one turn, cleared when the turn settles. Both timers are `unref()`'d so they cannot hold the process open. On expiry the surface terminates the agent and drops the session; the next message lazily re-spawns. The surface posts a short "the agent restarted; retrying…" notice when a failed turn is retried, where a reply of that round would post.
 _Avoid_: keepalive, TTL, expiry
+
+**Hard Cap**:
+The absolute ceiling on a single agent turn (a module constant `TURN_HARD_CAP_MS`, 3600000 ms). It is armed at turn start, never resets on activity, and is cleared when the turn settles. It bounds a turn that chatters forever without ever going silent, which the **Inactivity Timeout** alone would not catch. On expiry the surface terminates the agent like any other timeout (ADR [323](../docs/adr/323-gateway-inactivity-timeout-and-safe-restart.md)).
+_Avoid_: turn ceiling, max turn, deadline
 
 **Surface Mode**:
 A spawning surface's delivery-and-reply axis (`controlSurfaces[].config.mode`): `active` (default; one turn per message, replies posted), `passive` (buffer messages, no per-message turn; a **Catch-Up** runs on the **Catch-Up Cadence** or immediately on an `@`-mention, and only a mention round posts), or `observer` (buffer; catch-up on the cadence only; **never** posts). Mode is a _delivery_ axis, not merely a reply filter — a discarding mode does not run a turn per message. It defaults to `active` and is applied surface-side; an invalid value is a hard load error. The `SurfaceMode` primitive lives in a leaf module (`surfaces/mode.ts`) so it can later govern swarm-managed agents too.
 _Avoid_: reply mode, bot mode
 
 **Catch-Up (Flush)**:
-The act of flushing a `passive`/`observer` surface's buffered inbound window as **one** turn. The buffer is **in-memory** on the surface: it survives an **Idle Timeout** terminate, but not a gateway restart (accepted). A flush drains the buffer **atomically** (snapshot-and-clear), so messages that arrive while a flush is in flight land in the next window. An empty flush is a no-op — no spawn, no turn.
+The act of flushing a `passive`/`observer` surface's buffered inbound window as **one** turn. The buffer is **in-memory** on the surface: it survives an **Inactivity Timeout** terminate, but not a gateway restart (accepted). A flush drains the buffer **atomically** (snapshot-and-clear), so messages that arrive while a flush is in flight land in the next window. An empty flush is a no-op — no spawn, no turn.
 _Avoid_: backlog replay, digest, drain
 
 **Catch-Up Cadence**:
-How often a `passive`/`observer` surface flushes its buffer (`controlSurfaces[].config.catchUp.intervalMs`), default 900000 ms (15 min); `0` disables the timer. It is a surface-local, `unref()`'d interval armed continuously from construction, **independent** of activity (an empty tick is a no-op; it is not re-armed on activity). Inert in `active`. With defaults the cadence (15 min) exceeds the **Idle Timeout** (5 min), so every observer tick is a cold-spawn + **Snapshot Store** restore — correct because the snapshot/restore continuity exists.
+Inert in `active`. With defaults the cadence (15 min) exceeds the **Inactivity Timeout** (5 min), so every observer tick is a cold-spawn + **Snapshot Store** restore — correct because the snapshot/restore continuity exists.
 _Avoid_: poll interval, window, period
 
 **Observation Instruction**:
@@ -205,8 +209,9 @@ _Avoid_: poster, message sender
                                       # coordinatorToken is REMOVED: a hard error
                                       # when present. The gateway authenticates with
                                       # its own mTLS node identity.
-    idleTimeoutMs?: number            # Gateway-wide default idle timeout (ms)
-                                      # for spawning surfaces; 0 disables.
+    idleTimeoutMs?: number            # Gateway-wide default INACTIVITY timeout
+                                      # (ms) for spawning surfaces; resets on
+                                      # activity + on each message; 0 disables.
                                       # Overridden per-surface (see below).
     controlApi?: {                    # Opt-in inbound control API for external-process
       enabled: boolean               #   injection. Disabled by default.

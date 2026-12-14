@@ -102,6 +102,7 @@ describe('registerBuiltInSurfaces', () => {
       sendMessage: vi.fn(async () => 'hello back'),
       exportContext: vi.fn(),
       importContext: vi.fn(),
+      onActivity: vi.fn(() => () => {}),
       terminateSession: vi.fn(),
       type: 'local' as const,
     };
@@ -146,6 +147,7 @@ describe('registerBuiltInSurfaces', () => {
       sendMessage: vi.fn(async () => 'hello back'),
       exportContext: vi.fn(),
       importContext: vi.fn(),
+      onActivity: vi.fn(() => () => {}),
       terminateSession: vi.fn(),
       type: 'coordinator' as const,
     };
@@ -187,6 +189,7 @@ describe('registerBuiltInSurfaces', () => {
       sendMessage: vi.fn(),
       exportContext: vi.fn(),
       importContext: vi.fn(),
+      onActivity: vi.fn(() => () => {}),
       terminateSession: vi.fn(),
       type: 'local' as const,
     };

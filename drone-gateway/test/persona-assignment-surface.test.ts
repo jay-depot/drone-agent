@@ -5,6 +5,7 @@ import { DEFAULT_IDLE_TIMEOUT_MS } from '../src/surfaces/lifecycle.js';
 import { initGatewaySchema } from '../src/store/db.js';
 import { createScheduledWakeupStore } from '../src/store/gateway-state-store.js';
 import {
+  AGENT_RESTART_NOTICE,
   CANCEL_SENTINEL,
   MENTION_INSTRUCTION,
   NO_RESPONSE_SENTINEL,
@@ -33,6 +34,7 @@ function makeBackend(overrides: Partial<SpawnBackend> = {}): SpawnBackend {
     sendMessage: vi.fn(async () => 'hello back'),
     exportContext: vi.fn(),
     importContext: vi.fn(),
+    onActivity: vi.fn(() => () => {}),
     terminateSession: vi.fn(async () => undefined),
     ...overrides,
   };
@@ -275,6 +277,76 @@ describe('createPersonaAssignmentSurface', () => {
 
     expect(result).toEqual({ response: 'recovered', handled: true });
     expect(backend.spawnSession).toHaveBeenCalledTimes(2);
+  });
+
+  describe('restart notice', () => {
+    /** A backend whose first send dies and whose retry succeeds. */
+    function dyingBackend(): SpawnBackend {
+      let call = 0;
+      return makeBackend({
+        sendMessage: vi.fn(async () => {
+          call += 1;
+          if (call === 1) throw new Error('agent gone');
+          return 'recovered';
+        }),
+      });
+    }
+
+    it('posts the notice in active mode', async () => {
+      const postMessage = vi.fn(async () => undefined);
+      const surface = makeSurface(dyingBackend(), { postMessage });
+
+      await surface.handleMessage(msg('hi'));
+
+      expect(postMessage).toHaveBeenCalledWith('conv-1', AGENT_RESTART_NOTICE);
+    });
+
+    it('posts the notice on a passive mention round', async () => {
+      const postMessage = vi.fn(async () => undefined);
+      const surface = makeSurface(dyingBackend(), {
+        mode: 'passive',
+        catchUpIntervalMs: 1000,
+        postMessage,
+      });
+
+      await surface.handleMessage(msg('hey bot', { mentionsBot: true }));
+
+      expect(postMessage).toHaveBeenCalledWith('conv-1', AGENT_RESTART_NOTICE);
+    });
+
+    it('does not post the notice in observer mode', async () => {
+      const postMessage = vi.fn(async () => undefined);
+      const surface = makeSurface(dyingBackend(), {
+        mode: 'observer',
+        catchUpIntervalMs: 1000,
+        postMessage,
+      });
+
+      await surface.handleMessage(msg('one'));
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(postMessage).not.toHaveBeenCalledWith(
+        'conv-1',
+        AGENT_RESTART_NOTICE
+      );
+    });
+
+    it('does not post the notice on a passive catch-up round', async () => {
+      const postMessage = vi.fn(async () => undefined);
+      const surface = makeSurface(dyingBackend(), {
+        mode: 'passive',
+        catchUpIntervalMs: 1000,
+        postMessage,
+      });
+
+      await surface.handleMessage(msg('one'));
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(postMessage).not.toHaveBeenCalledWith(
+        'conv-1',
+        AGENT_RESTART_NOTICE
+      );
+    });
   });
 
   it('reports failures as an Error: response', async () => {

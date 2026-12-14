@@ -27,6 +27,7 @@ vi.mock('../src/local-spawn-backend.js', () => ({
       sendMessage: vi.fn(),
       exportContext: vi.fn(),
       importContext: vi.fn(),
+      onActivity: vi.fn(() => () => {}),
       terminateSession: vi.fn(),
     };
   }),
@@ -40,6 +41,7 @@ vi.mock('../src/coordinator-spawn-backend.js', () => ({
       sendMessage: vi.fn(),
       exportContext: vi.fn(),
       importContext: vi.fn(),
+      onActivity: vi.fn(() => () => {}),
       terminateSession: vi.fn(),
     };
   }),

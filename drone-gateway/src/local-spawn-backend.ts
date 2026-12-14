@@ -126,6 +126,7 @@ export class LocalSpawnBackend implements SpawnBackend {
       stderrTail: [],
       reader: createLineInterface({ input: childProcess.stdout! }),
       pending: null,
+      activityListeners: new Set(),
     };
 
     const key = this.key(conversationId, opts);
@@ -156,7 +157,9 @@ export class LocalSpawnBackend implements SpawnBackend {
         `Agent for conversation ${conversationId} exited: code=${code}, signal=${signal}`
       );
       this.failPending(managed);
-      this.sessions.delete(key);
+      // Only remove the map entry if it still points at THIS session: a
+      // restarted session may already own the key (BUG-010 stale-child clobber).
+      if (this.sessions.get(key) === managed) this.sessions.delete(key);
     });
 
     childProcess.on('error', err => {
@@ -164,7 +167,7 @@ export class LocalSpawnBackend implements SpawnBackend {
         `Agent for conversation ${conversationId} error: ${err.message}`
       );
       this.failPending(managed);
-      this.sessions.delete(key);
+      if (this.sessions.get(key) === managed) this.sessions.delete(key);
     });
 
     // An 'error' event on a child stdio stream (e.g. EPIPE when writing to a
@@ -203,6 +206,14 @@ export class LocalSpawnBackend implements SpawnBackend {
     } catch {
       logger.warn(`Failed to parse NDJSON line: ${trimmed}`);
       return;
+    }
+
+    for (const cb of managed.activityListeners) {
+      try {
+        cb();
+      } catch {
+        /* listener errors are non-fatal */
+      }
     }
 
     switch (event.kind) {
@@ -328,6 +339,15 @@ export class LocalSpawnBackend implements SpawnBackend {
     );
   }
 
+  onActivity(session: SpawnSession, cb: () => void): () => void {
+    const managed = this.sessions.get(
+      this.key(session.conversationId, { adapterId: session.adapterId })
+    );
+    if (!managed) return () => {};
+    managed.activityListeners.add(cb);
+    return () => managed.activityListeners.delete(cb);
+  }
+
   async importContext(
     session: SpawnSession,
     data: DronePortableContextExport
@@ -376,7 +396,7 @@ export class LocalSpawnBackend implements SpawnBackend {
       child.kill('SIGTERM');
     }
 
-    this.sessions.delete(key);
+    if (this.sessions.get(key) === managed) this.sessions.delete(key);
   }
 
   private requireSession(session: SpawnSession): ManagedAgentSession {
@@ -408,4 +428,6 @@ interface ManagedAgentSession {
   reader: Interface;
   /** The single in-flight request slot (callers serialize per conversation). */
   pending: PendingRequest | null;
+  /** Subscribers notified on every parsed NDJSON line (activity signal). */
+  activityListeners: Set<() => void>;
 }

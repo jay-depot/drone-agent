@@ -32,6 +32,12 @@ export const MENTION_INSTRUCTION =
   'You have been mentioned in this conversation. In addition to your usual observation,\n' +
   'you MUST reply to the last message, addressing the person who mentioned you.';
 
+/**
+ * Posted to chat when the gateway restarts a dead agent and retries its turn,
+ * so a long-running failure is not silent.
+ */
+export const AGENT_RESTART_NOTICE = 'the agent restarted; retrying…';
+
 /** `'__CANCELLED__'` — the soft-cancel sentinel produced by a cancelled agent turn. */
 export const CANCEL_SENTINEL = '__CANCELLED__';
 

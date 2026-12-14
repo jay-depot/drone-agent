@@ -59,6 +59,14 @@ export interface SpawnBackend {
   ): Promise<string | null>;
 
   /**
+   * Subscribe to activity on a session. The callback fires whenever the
+   * backend observes a sign of life from the agent process (e.g. an NDJSON
+   * line on stdout). Returns an unsubscribe function. Backends without an
+   * activity signal (coordinator mode) return a no-op unsubscribe.
+   */
+  onActivity(session: SpawnSession, cb: () => void): () => void;
+
+  /**
    * Export the session's portable context. Local mode only; the coordinator
    * backend throws (no receive path exists).
    */
