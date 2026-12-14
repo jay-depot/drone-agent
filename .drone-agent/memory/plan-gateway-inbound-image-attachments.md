@@ -11,14 +11,37 @@ tags:
   - inbound
   - transport
 created: 2026-12-14T23:06:09.218Z
-updated: 2026-12-14T23:06:09.218Z
+updated: 2026-12-14T23:40:08.502Z
 ---
 
 # Plan: Inbound image attachments for drone-gateway
 
 Plan ID: plan-gateway-inbound-image-attachments
 ADR: docs/adr/326-gateway-inbound-image-attachments.md
-Status: ready for execution (grilling complete, all decisions locked)
+Status: COMPLETE (2026-12-14). Executed on branch feat/gateway-inbound-image-attachments; commit 1b8dde02 (plus 07fd358a for the core plumbing).
+
+## Execution summary (2026-12-14)
+
+All 18 steps (0-17) done. All validation criteria pass: `pnpm -r run build` clean, `pnpm run typecheck` clean, `pnpm run lint` clean, `pnpm run test` 5313 passed / 19 skipped (baseline 5257, +56 new). LSP diagnostics clean.
+
+Delivered exactly as planned:
+- Gateway: AdapterMessage.images? + MediaConfig (types.ts); SendMessageOptions.images? (spawn-backend.ts); lifecycle forwards images; local NDJSON carries images; coordinator warns once and drops; parseMedia for media {enabled,maxBytes,maxImages}; new src/adapters/matrix-media.ts and src/image-cap.ts; matrix.ts media config + D8 guard + OrderedEmitter + enrichWithMedia; SurfaceContext.maxTurnImages resolved by engine from media.maxImages; persona-assignment merges + caps turn images + omission marker.
+- Agent: conversation-service sendUserMessage(prompt, onEvent?, images?) + expandAndAppend(content, images?) (passed images before @-ref images, one capImages); interactive.ts InputEvent.chat.images? forwarded; plugin-system.ts + tui/types.ts mirrors.
+- Docs: ADR 326 + docs/adr/index.md row; drone-gateway/CONTEXT.md terms (Inbound Image Attachment, Media Config); drone-gateway/README.md media block; changeset.
+- Tests: new matrix-media.test.ts, image-cap.test.ts, interactive-listen-images.test.ts, conversation-service-images.test.ts; extended matrix-adapter, config-load, local-spawn-backend, coordinator-spawn-backend, session-lifecycle, persona-assignment-surface, surface-registry, swarm-console-surface.
+
+Discriminating assertions proven by reverting: the D8 caption-less guard (test fails "expected [] to have length 1") and the declared-size pre-download check (test fails "expected vi.fn() to not be called at all").
+
+Deviations from the plan (all judged within scope):
+1. matrix.ts ended at 715 lines (< 750), so enrichWithMedia stayed in matrix.ts (the plan allowed moving it to matrix-media.ts only if it exceeded 750).
+2. `fetchImageBytes` returns `{data, bytes}` instead of a bare base64 string, so the marker can show the actual downloaded size (the plan's attachmentMarker needs a size).
+3. Moving the DEFAULT_MEDIA_MAX_BYTES / DEFAULT_MAX_TURN_IMAGES defaults into src/image-cap.ts (single source) rather than duplicating them in config/load.ts.
+4. matrix.ts emits synchronously when media is disabled (fast path, preserves all existing tests and behaviour byte-for-byte); the OrderedEmitter tail is used only when media is enabled.
+5. `pnpm run lint` (prettier --write .) normalized formatting across the tree, including four files not otherwise touched (drone-beacon/src/ws-server.ts, drone-coordinator/src/beacon-ws.ts, drone-swarm-common/src/extension-server.ts, drone-gateway/test/schedule-service.test.ts) — latent drift from the ADR 325 commit. All cosmetic.
+
+Validation criterion 15 confirmed: `git diff drone-core/src/session-types.ts` is empty; the only drone-core change is the mirror in plugin-system.ts.
+
+Note: Test mocks for SurfaceContext had to gain the now-required maxTurnImages field in four test helpers (session-lifecycle, persona-assignment-surface, surface-registry, swarm-console-surface) — the plan's file list did not name them.
 
 ## Purpose
 
