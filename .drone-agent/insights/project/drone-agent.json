@@ -1916,5 +1916,9 @@
   {
     "timestamp": "2026-12-11T21:21:56.643Z",
     "insight": "The connected typescript LSP can serve stale diagnostics after a file edit: in this session it reported `ScheduledWakeupStore` mocks \"missing claim, release\" at PRE-edit line numbers while `file__read`, `grep`, and `tsc -p tsconfig.test.json` all agreed the methods were present. The stale entries cleared on a later file event. Treat the LSP as a convenience, not a gate: when it conflicts with the compiler, trust the compiler (tsc exit code + log), and confirm the on-disk file with a read or grep before acting on an LSP error."
+  },
+  {
+    "timestamp": "2026-12-14T21:01:45.699Z",
+    "insight": "Both drone-agent and drone-beacon have carried the same pre-existing, unrelated LSP error set for a while: 5 `drone-agent/test/...` mocks missing `DroneSwarmCapability.sendWsFrame` (TS2741) and 2 `drone-beacon/test/extension-proxy.test.ts` `.status` on a Promise (TS2339). These appear as workspace diagnostics on a clean tree. They are a useful baseline for the \"LSP must pass\" gate — a plan touching those files must state the baseline so a reviewer does not attribute these to the change. Worth fixing at the source (the test mocks are stale against the interface) so the gate is meaningful, but out of scope for text-only plans."
   }
 ]
