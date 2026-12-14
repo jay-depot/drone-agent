@@ -170,7 +170,6 @@ export interface MediaConfig {
   maxImages: number;
 }
 
-
 /**
  * Loopback control API for external-process message injection. Disabled by
  * default; when enabled and no token is set, loopback callers are trusted.

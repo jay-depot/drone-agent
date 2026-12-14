@@ -1,7 +1,4 @@
-import type {
-  DroneImageContent,
-  DronePortableContextExport,
-} from 'drone-core';
+import type { DroneImageContent, DronePortableContextExport } from 'drone-core';
 import type {
   SpawnSession,
   SpawnBackendType,

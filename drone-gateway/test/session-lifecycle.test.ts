@@ -48,6 +48,7 @@ function makeCtx(
     mode: overrides.mode ?? 'active',
     catchUpIntervalMs: overrides.catchUpIntervalMs ?? 900_000,
     extensionHintPrefix: overrides.extensionHintPrefix ?? 'drone-gateway',
+    maxTurnImages: overrides.maxTurnImages ?? 20,
   };
 }
 
@@ -153,6 +154,43 @@ describe('SessionLifecycle', () => {
     ).resolves.toBeNull();
     expect(sendMessage).toHaveBeenCalledWith(expect.anything(), 'hi', {
       systemReminder: 'ROOM',
+    });
+  });
+
+  it('forwards images to the backend alongside a systemReminder', async () => {
+    const sendMessage = vi.fn(async () => 'reply');
+    const backend = makeBackend({ sendMessage });
+    const lifecycle = new SessionLifecycle({
+      surfaceType: 'persona-assignment',
+      conversationId: 'conv-1',
+      personaId: 'coder',
+      ctx: makeCtx(backend),
+    });
+
+    const images = [{ mimeType: 'image/png', data: 'AAAA' }];
+    await lifecycle.send('hi', { systemReminder: 'ROOM', images });
+
+    expect(sendMessage).toHaveBeenCalledWith(expect.anything(), 'hi', {
+      systemReminder: 'ROOM',
+      images,
+    });
+  });
+
+  it('forwards images without a systemReminder', async () => {
+    const sendMessage = vi.fn(async () => 'reply');
+    const backend = makeBackend({ sendMessage });
+    const lifecycle = new SessionLifecycle({
+      surfaceType: 'persona-assignment',
+      conversationId: 'conv-1',
+      personaId: 'coder',
+      ctx: makeCtx(backend),
+    });
+
+    const images = [{ mimeType: 'image/jpeg', data: 'BBBB' }];
+    await lifecycle.send('hi', { images });
+
+    expect(sendMessage).toHaveBeenCalledWith(expect.anything(), 'hi', {
+      images,
     });
   });
 

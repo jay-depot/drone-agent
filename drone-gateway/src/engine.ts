@@ -522,9 +522,7 @@ export class GatewayEngine {
     for (const [key, state] of this.typing) {
       if (state.timer) clearInterval(state.timer);
       const [adapterId, ...rest] = key.split('\0');
-      void this.adapters
-        .get(adapterId)
-        ?.setTyping?.(rest.join('\0'), false);
+      void this.adapters.get(adapterId)?.setTyping?.(rest.join('\0'), false);
     }
     this.typing.clear();
 
@@ -676,9 +674,7 @@ export class GatewayEngine {
    */
   private resolveMaxTurnImages(adapterId: string): number {
     const adapter = this.config.serviceAdapters.find(a => a.id === adapterId);
-    const media = adapter?.config?.media as
-      | { maxImages?: unknown }
-      | undefined;
+    const media = adapter?.config?.media as { maxImages?: unknown } | undefined;
     return typeof media?.maxImages === 'number'
       ? media.maxImages
       : DEFAULT_MAX_TURN_IMAGES;

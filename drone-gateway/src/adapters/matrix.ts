@@ -27,7 +27,10 @@ import type {
   MarkdownRenderer,
   MediaConfig,
 } from '../types.js';
-import { DEFAULT_MAX_TURN_IMAGES, DEFAULT_MEDIA_MAX_BYTES } from '../image-cap.js';
+import {
+  DEFAULT_MAX_TURN_IMAGES,
+  DEFAULT_MEDIA_MAX_BYTES,
+} from '../image-cap.js';
 import {
   OrderedEmitter,
   MediaTooLargeError,
@@ -425,7 +428,10 @@ export class MatrixServiceAdapter implements DroneServiceAdapter {
     ) {
       return {
         ...base,
-        text: appendNotice(base.text, tooLargeNotice(attachment.size, maxBytes)),
+        text: appendNotice(
+          base.text,
+          tooLargeNotice(attachment.size, maxBytes)
+        ),
       };
     }
 
@@ -463,7 +469,15 @@ export class MatrixServiceAdapter implements DroneServiceAdapter {
 
   /** Convert an `mxc://` URI to an authenticated HTTP download URL. */
   private mxcUrlFor(mxcUrl: string): string {
-    const url = this.client?.mxcUrlToHttp(mxcUrl, undefined, undefined, undefined, false, true, true);
+    const url = this.client?.mxcUrlToHttp(
+      mxcUrl,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      true,
+      true
+    );
     if (!url) throw new Error('could not resolve media URL');
     return url;
   }

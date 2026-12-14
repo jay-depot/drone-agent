@@ -81,10 +81,9 @@ export function classifyAttachment(
 
   if (msgtype === 'm.image') {
     if (!url) return { kind: 'other' };
-    const mimeType =
-      declared?.startsWith('image/')
-        ? declared
-        : (filenameMime ?? 'image/jpeg');
+    const mimeType = declared?.startsWith('image/')
+      ? declared
+      : (filenameMime ?? 'image/jpeg');
     return { kind: 'image', mimeType, mxcUrl: url, size };
   }
 
