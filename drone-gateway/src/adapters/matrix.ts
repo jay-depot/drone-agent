@@ -25,7 +25,24 @@ import type {
   DroneServiceAdapter,
   AdapterMessage,
   MarkdownRenderer,
+  MediaConfig,
 } from '../types.js';
+import { DEFAULT_MAX_TURN_IMAGES, DEFAULT_MEDIA_MAX_BYTES } from '../image-cap.js';
+import {
+  OrderedEmitter,
+  MediaTooLargeError,
+  appendNotice,
+  attachmentMarker,
+  classifyAttachment,
+  downloadFailureNotice,
+  encryptedNotice,
+  fetchImageBytes,
+  tooLargeNotice,
+  type AttachmentClassification,
+  type MediaFetch,
+  type MatrixContentLike,
+  type MediaResponse,
+} from './matrix-media.js';
 
 // matrix-js-sdk types (imported dynamically to avoid hard dependency)
 type MatrixClient = import('matrix-js-sdk').MatrixClient;
@@ -111,6 +128,11 @@ export interface MatrixAdapterConfig {
    * disable splitting.
    */
   maxMessageChars?: number;
+  /**
+   * Inbound media settings. The loader always supplies a complete block; the
+   * adapter fills defaults itself so direct construction (tests) still works.
+   */
+  media?: MediaConfig;
 }
 
 /**
@@ -134,6 +156,9 @@ export class MatrixServiceAdapter implements DroneServiceAdapter {
   private msgHandler: ((msg: AdapterMessage) => void) | null = null;
   private started = false;
   private db: GatewayDatabase | null = null;
+  private readonly media: MediaConfig;
+  private readonly mediaFetch: MediaFetch;
+  private readonly emitter: OrderedEmitter<AdapterMessage>;
   snapshotStore?: ContextSnapshotStore;
   outboundLedger?: OutboundLedgerHandle;
   wakeupStore?: ScheduledWakeupStore;
@@ -148,11 +173,21 @@ export class MatrixServiceAdapter implements DroneServiceAdapter {
   constructor(
     id: string,
     config: Record<string, unknown>,
-    markdownRenderer?: MarkdownRenderer
+    markdownRenderer?: MarkdownRenderer,
+    mediaFetch?: MediaFetch
   ) {
     this.id = id;
     this.config = config as unknown as MatrixAdapterConfig;
     this.markdownRenderer = markdownRenderer ?? new BasicMarkdownRenderer();
+    this.media = {
+      enabled: this.config.media?.enabled ?? false,
+      maxBytes: this.config.media?.maxBytes ?? DEFAULT_MEDIA_MAX_BYTES,
+      maxImages: this.config.media?.maxImages ?? DEFAULT_MAX_TURN_IMAGES,
+    };
+    this.mediaFetch = mediaFetch ?? (mxcUrl => this.defaultMediaFetch(mxcUrl));
+    this.emitter = new OrderedEmitter<AdapterMessage>(msg => {
+      this.msgHandler?.(msg);
+    });
   }
 
   onMessage(handler: (message: AdapterMessage) => void): void {
@@ -293,7 +328,14 @@ export class MatrixServiceAdapter implements DroneServiceAdapter {
 
     const content = event.getContent();
     const body: string = (content?.body as string) || '';
-    if (!body) return;
+    // An attachment alone still starts a turn (D8): only a message with
+    // neither body text nor an attachable image is dropped.
+    const attachment = this.media.enabled
+      ? classifyAttachment((content ?? {}) as MatrixContentLike)
+      : undefined;
+    const attachable = attachment?.kind === 'image';
+    const hasNotice = attachment?.kind === 'encrypted';
+    if (!body && !attachable && !hasNotice) return;
 
     const mentionIds = (
       content?.['m.mentions'] as { user_ids?: string[] } | undefined
@@ -334,8 +376,7 @@ export class MatrixServiceAdapter implements DroneServiceAdapter {
       event,
     });
 
-    // Emit the adapter message
-    this.msgHandler?.({
+    const base: AdapterMessage = {
       adapterId: this.id,
       conversationId,
       conversationName: room.name || undefined,
@@ -345,7 +386,94 @@ export class MatrixServiceAdapter implements DroneServiceAdapter {
       conversationKind: isDM ? 'dm' : 'room',
       platformRef: event.getId(),
       mentionsBot,
-    });
+    };
+
+    if (hasNotice) {
+      base.text = appendNotice(base.text, encryptedNotice());
+    }
+
+    // With media disabled there is nothing to fetch and no ordering hazard, so
+    // emit synchronously exactly as before. With media enabled, enqueue on the
+    // per-conversation tail so a slow download cannot let a later message jump
+    // ahead of an earlier one (D14).
+    if (!this.media.enabled) {
+      this.msgHandler?.(base);
+      return;
+    }
+    this.emitter.push(conversationId, () =>
+      this.enrichWithMedia(base, attachment)
+    );
+  }
+
+  /**
+   * Resolve an event's attachment and return the message ready to emit. The
+   * E2EE and oversize notices are already folded into `text` by the caller or
+   * here; a download failure appends its own notice. Never throws: a media
+   * failure degrades to a text turn rather than dropping the message.
+   */
+  private async enrichWithMedia(
+    base: AdapterMessage,
+    attachment: AttachmentClassification | undefined
+  ): Promise<AdapterMessage> {
+    if (attachment?.kind !== 'image') return base;
+
+    const { maxBytes } = this.media;
+    if (
+      maxBytes > 0 &&
+      attachment.size !== undefined &&
+      attachment.size > maxBytes
+    ) {
+      return {
+        ...base,
+        text: appendNotice(base.text, tooLargeNotice(attachment.size, maxBytes)),
+      };
+    }
+
+    try {
+      const { data, bytes } = await fetchImageBytes(
+        this.mediaFetch,
+        attachment.mxcUrl,
+        maxBytes
+      );
+      return {
+        ...base,
+        text: appendNotice(
+          base.text,
+          attachmentMarker(1, attachment.mimeType, bytes)
+        ),
+        images: [{ mimeType: attachment.mimeType, data }],
+      };
+    } catch (err) {
+      const reason =
+        err instanceof MediaTooLargeError
+          ? `exceeds ${maxBytes} bytes`
+          : err instanceof Error
+            ? err.message
+            : String(err);
+      logger.warn(
+        { adapterId: this.id, err },
+        'Inbound image download failed; continuing as a text turn'
+      );
+      return {
+        ...base,
+        text: appendNotice(base.text, downloadFailureNotice(reason)),
+      };
+    }
+  }
+
+  /** Convert an `mxc://` URI to an authenticated HTTP download URL. */
+  private mxcUrlFor(mxcUrl: string): string {
+    const url = this.client?.mxcUrlToHttp(mxcUrl, undefined, undefined, undefined, false, true, true);
+    if (!url) throw new Error('could not resolve media URL');
+    return url;
+  }
+
+  /** Default byte fetch: the SDK's authenticated fetch, falling back to global. */
+  private async defaultMediaFetch(mxcUrl: string): Promise<MediaResponse> {
+    const url = this.mxcUrlFor(mxcUrl);
+    const response = this.client?.http?.fetch(url);
+    if (!response) throw new Error('Matrix client not started');
+    return response;
   }
 
   async sendMessage(

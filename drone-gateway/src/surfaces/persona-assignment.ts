@@ -16,6 +16,7 @@ import {
   DEFAULT_WAKEUP_TICK_MS,
   MAX_WAKEUP_ATTEMPTS,
 } from '../schedule/constants.js';
+import { capImages, turnImageOmissionMarker } from '../image-cap.js';
 import {
   WAKE_INSTRUCTION,
   buildWakePrompt,
@@ -104,10 +105,15 @@ export const createPersonaAssignmentSurface: SurfaceFactory = (
       (convName ? `[conversation: ${convName}]\n` : '') +
       preamble +
       messages.map(formatChatTurn).join('\n');
+    const mergedImages = messages.flatMap(m => m.images ?? []);
+    const { images, omitted } = capImages(mergedImages, ctx.maxTurnImages);
+    const turnText =
+      omitted > 0 ? `${text}\n${turnImageOmissionMarker(omitted)}` : text;
     const kind = messages[0]?.conversationKind ?? 'dm';
     const reminder = composeSystemReminder(mode, kind, mentioned);
     const sendOpts: LifecycleSendOptions = {};
     if (reminder) sendOpts.systemReminder = reminder;
+    if (images.length > 0) sendOpts.images = images;
     if (mode === 'active' || (mode === 'passive' && mentioned)) {
       sendOpts.onRestart = () =>
         ctx.postMessage(conversationId, AGENT_RESTART_NOTICE);
@@ -115,7 +121,7 @@ export const createPersonaAssignmentSurface: SurfaceFactory = (
 
     let reply: string | null;
     try {
-      reply = await lifecycle.send(text, sendOpts);
+      reply = await lifecycle.send(turnText, sendOpts);
     } catch (err) {
       logger.error(
         { err, conversationId, personaId },

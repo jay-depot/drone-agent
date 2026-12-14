@@ -1,3 +1,4 @@
+import type { DroneImageContent } from 'drone-core';
 import type {
   ContextSnapshotStore,
   OutboundLedgerHandle,
@@ -77,6 +78,12 @@ export interface AdapterMessage {
    * (Matrix `m.mentions`). Adapter-stamped; surfaces treat it as opaque truth.
    */
   mentionsBot?: boolean;
+  /**
+   * Inbound image attachments fetched by the adapter and carried in-band as
+   * base64. Adapter-stamped; surfaces treat them as opaque truth and never
+   * fetch bytes themselves. Absent or empty means the turn had no images.
+   */
+  images?: DroneImageContent[];
 }
 
 // === Control Surface Interface ===
@@ -149,6 +156,20 @@ export interface ResolvedConversation {
 // === Config Types ===
 
 export type SpawnBackendType = 'local' | 'coordinator';
+/**
+ * Inbound media settings for a service adapter. `enabled` gates the whole
+ * inbound-image path; `maxBytes` caps a single attachment's declared size
+ * (`0` disables the cap); `maxImages` caps the images carried on one turn.
+ */
+export interface MediaConfig {
+  /** Whether inbound image attachments are fetched and carried. Default false. */
+  enabled: boolean;
+  /** Per-attachment size cap in bytes, checked before download. `0` disables. */
+  maxBytes: number;
+  /** Per-turn image count cap. Default 20. */
+  maxImages: number;
+}
+
 
 /**
  * Loopback control API for external-process message injection. Disabled by

@@ -74,6 +74,12 @@ export interface SurfaceContext {
    * local (coordinator-less) mode still stamps a stable hint.
    */
   extensionHintPrefix: string;
+  /**
+   * Maximum inbound images carried on one turn (`media.maxImages`), capped by
+   * the surface before it merges a batch into a single turn. Engine-resolved
+   * from the adapter's config, defaulting to the built-in constant.
+   */
+  maxTurnImages: number;
   /** Post text into this conversation from a surface. Internal, no opt-in gate. */
   postMessage: (conversationId: string, text: string) => Promise<void>;
   /** Absent when the adapter has no persistent DB (scheduling disabled). */

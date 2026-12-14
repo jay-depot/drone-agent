@@ -319,6 +319,7 @@ export class LocalSpawnBackend implements SpawnBackend {
         ...(opts?.systemReminder
           ? { systemReminder: opts.systemReminder }
           : {}),
+        ...(opts?.images?.length ? { images: opts.images } : {}),
       }) + '\n';
     return this.request<string>(managed, 'chat', () =>
       managed.process.stdin!.write(chatEvent)

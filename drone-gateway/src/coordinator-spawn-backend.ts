@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { logger } from './logger.js';
 import type { CoordinatorClient } from './coordinator-client.js';
-import type { SpawnBackend } from './spawn-backend.js';
+import type { SendMessageOptions, SpawnBackend } from './spawn-backend.js';
 import type { SpawnSession, SpawnSessionOptions } from './types.js';
 import type { DronePortableContextExport } from 'drone-core';
 
@@ -19,6 +19,7 @@ export class CoordinatorSpawnBackend implements SpawnBackend {
   private coordinatorClient: CoordinatorClient;
   private sessions: Map<string, SpawnSession> = new Map();
   private pending: Map<string, Promise<SpawnSession>> = new Map();
+  private warnedImagesDropped = false;
 
   /**
    * Backend state is keyed by adapter + conversation (BUG-010): two adapters
@@ -117,8 +118,17 @@ export class CoordinatorSpawnBackend implements SpawnBackend {
 
   async sendMessage(
     session: SpawnSession,
-    message: string
+    message: string,
+    opts?: SendMessageOptions
   ): Promise<string | null> {
+    if (opts?.images?.length && !this.warnedImagesDropped) {
+      this.warnedImagesDropped = true;
+      logger.warn(
+        `Inbound image attachments are not supported in coordinator spawn ` +
+          `mode; dropping ${opts.images.length} image(s) for conversation ` +
+          `${session.conversationId}.`
+      );
+    }
     logger.info(
       `Sending message to agent ${session.processId} via coordinator`
     );
