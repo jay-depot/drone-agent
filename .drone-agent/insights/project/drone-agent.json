@@ -1936,5 +1936,17 @@
   {
     "timestamp": "2026-12-14T22:22:34.417Z",
     "insight": "Editing a workspace file with a non-editor path (python3 heredoc, `sed -i`, `cp`) does NOT refresh the connected TypeScript LSP's view of that file: `lsp__get_diagnostics` keeps reporting the pre-edit errors with the OLD line numbers, and no amount of re-querying clears it. This session wasted several turns treating stale \"Property 'onActivity' is missing\" errors as real after the file on disk already had the fix. Rule: after any non-editor write, treat LSP diagnostics as untrusted until an editor-mediated touch; get ground truth from `tsc -p tsconfig.test.json` (exit code + `--listFiles` to prove the file was loaded) and a `grep`/`sed` read of the actual bytes. The full-repo test typecheck (`pnpm run typecheck`'s second half) is authoritative for test files because per-package `tsc -b` only compiles `src/**`."
+  },
+  {
+    "timestamp": "2026-12-14T23:06:22.993Z",
+    "insight": "drone-gateway has no media path at all, inbound or outbound. Every inbound path reads only content.body (matrix.ts:295), so an m.image event silently becomes its caption string (or is dropped when the caption is empty), and there is no field on AdapterMessage to carry bytes even if the adapter produced them. Nine drop points exist between the adapter and the coordinator payload. Any future feature that needs an attachment, reaction target, or other non-text payload must first widen AdapterMessage (src/types.ts:51), SendMessageOptions (src/spawn-backend.ts:9), the local NDJSON chat event, and the coordinator body {content, steer} — none of which have a spare slot today. See plan-gateway-inbound-image-attachments (ADR 326)."
+  },
+  {
+    "timestamp": "2026-12-14T23:06:23.007Z",
+    "insight": "Adapter config in drone-gateway is NOT validated by the loader today: loadAdapter (src/config/load.ts) passes the whole adapter.json through as `restConfig` with no schema check, unlike the gateway-level blocks (controlApi, loopGuard) which have dedicated parse functions. So an adapter-level `media` block needs a new parseMedia, and any typo in an existing adapter key (homeserverUrl, maxMessageChars, encryption) is currently invisible until the adapter uses it. Consider a shared adapter-config parse step; it would also give one place to hang the media block introduced by plan-gateway-inbound-image-attachments."
+  },
+  {
+    "timestamp": "2026-12-14T23:06:23.022Z",
+    "insight": "Widening a shared turn-transport type requires sweeping every mirror declaration, not just the implementation. `sendUserMessage` is declared six times: the ConversationService type (conversation-service.ts:78), its internal forward (:435), its implementation (:651), the interactive.ts slash wrapper (:678), the DroneSlashCommandContext mirror (drone-core/src/plugin-system.ts:533), and the TUI host type (drone-agent/src/tui/types.ts:150). Adding an optional third parameter compiles at the implementation but leaves the mirrors narrower, so any caller that reaches a mirror type cannot pass images. Also: after editing drone-core, run `pnpm -r run build` before trusting LSP in drone-agent, since dependents resolve drone-core from dist/."
   }
 ]
