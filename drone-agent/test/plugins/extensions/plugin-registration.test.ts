@@ -32,6 +32,7 @@ function createCapture(): Capture {
       wsHandlers.set(type, handler);
       return () => wsHandlers.delete(type);
     },
+    sendWsFrame: () => true,
   };
 
   const registration: DronePluginRegistration = {
