@@ -1948,5 +1948,25 @@
   {
     "timestamp": "2026-12-14T23:06:23.022Z",
     "insight": "Widening a shared turn-transport type requires sweeping every mirror declaration, not just the implementation. `sendUserMessage` is declared six times: the ConversationService type (conversation-service.ts:78), its internal forward (:435), its implementation (:651), the interactive.ts slash wrapper (:678), the DroneSlashCommandContext mirror (drone-core/src/plugin-system.ts:533), and the TUI host type (drone-agent/src/tui/types.ts:150). Adding an optional third parameter compiles at the implementation but leaves the mirrors narrower, so any caller that reaches a mirror type cannot pass images. Also: after editing drone-core, run `pnpm -r run build` before trusting LSP in drone-agent, since dependents resolve drone-core from dist/."
+  },
+  {
+    "timestamp": "2026-12-14T23:06:22.993Z",
+    "insight": "drone-gateway has no media path at all, inbound or outbound. Every inbound path reads only content.body (matrix.ts:295), so an m.image event silently becomes its caption string (or is dropped when the caption is empty), and there is no field on AdapterMessage to carry bytes even if the adapter produced them. Nine drop points exist between the adapter and the coordinator payload. Any future feature that needs an attachment, reaction target, or other non-text payload must first widen AdapterMessage (src/types.ts:51), SendMessageOptions (src/spawn-backend.ts:9), the local NDJSON chat event, and the coordinator body {content, steer} — none of which have a spare slot today. See plan-gateway-inbound-image-attachments (ADR 326)."
+  },
+  {
+    "timestamp": "2026-12-14T23:06:23.007Z",
+    "insight": "Adapter config in drone-gateway is NOT validated by the loader today: loadAdapter (src/config/load.ts) passes the whole adapter.json through as `restConfig` with no schema check, unlike the gateway-level blocks (controlApi, loopGuard) which have dedicated parse functions. So an adapter-level `media` block needs a new parseMedia, and any typo in an existing adapter key (homeserverUrl, maxMessageChars, encryption) is currently invisible until the adapter uses it. Consider a shared adapter-config parse step; it would also give one place to hang the media block introduced by plan-gateway-inbound-image-attachments."
+  },
+  {
+    "timestamp": "2026-12-14T23:06:23.022Z",
+    "insight": "Widening a shared turn-transport type requires sweeping every mirror declaration, not just the implementation. `sendUserMessage` is declared six times: the ConversationService type (conversation-service.ts:78), its internal forward (:435), its implementation (:651), the interactive.ts slash wrapper (:678), the DroneSlashCommandContext mirror (drone-core/src/plugin-system.ts:533), and the TUI host type (drone-agent/src/tui/types.ts:150). Adding an optional third parameter compiles at the implementation but leaves the mirrors narrower, so any caller that reaches a mirror type cannot pass images. Also: after editing drone-core, run `pnpm -r run build` before trusting LSP in drone-agent, since dependents resolve drone-core from dist/."
+  },
+  {
+    "timestamp": "2026-12-14T23:40:08.503Z",
+    "insight": "Adding a required field to a shared interface (SurfaceContext.maxTurnImages) broke four test files that construct the object, which the plan did not list. The compiler caught them, but only after the full `pnpm run typecheck` (which includes tsconfig.test.json); a package-local `tsc -b` (build) does NOT type-check test files. Lesson: after a shared-interface change, run the repo-root `pnpm run typecheck`, not just the package build, before assuming the change is contained."
+  },
+  {
+    "timestamp": "2026-12-14T23:40:16.822Z",
+    "insight": "`pnpm run lint` runs `prettier --write .` over the whole repo whenever eslint succeeds, so it reformats files far outside the change set (in this session it touched 4 unrelated files with latent drift from a prior commit). When committing, `git commit --all` will then sweep those cosmetic edits into the feature commit. Either run prettier early and review `git status` before staging, or accept and note the normalization in the commit message. Do not assume \"modified files I never touched\" means someone else edited them."
   }
 ]

@@ -46,6 +46,7 @@ function makeSurface(ctx: Partial<SurfaceContext>) {
     mode: ctx.mode ?? 'active',
     catchUpIntervalMs: ctx.catchUpIntervalMs ?? 900_000,
     extensionHintPrefix: ctx.extensionHintPrefix ?? 'drone-gateway',
+    maxTurnImages: ctx.maxTurnImages ?? 20,
   };
   const surface = createSwarmConsoleSurface(
     { type: 'swarm-console' },

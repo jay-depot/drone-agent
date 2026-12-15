@@ -62,6 +62,7 @@ describe('registerBuiltInSurfaces', () => {
       mode: 'active',
       catchUpIntervalMs: 900_000,
       extensionHintPrefix: 'drone-gateway',
+      maxTurnImages: 20,
     });
     await expect(
       surface.handleMessage({
@@ -87,6 +88,7 @@ describe('registerBuiltInSurfaces', () => {
         mode: 'active',
         catchUpIntervalMs: 900_000,
         extensionHintPrefix: 'drone-gateway',
+        maxTurnImages: 20,
       })
     ).toThrow('persona-assignment control surface requires personaId');
   });
@@ -119,6 +121,7 @@ describe('registerBuiltInSurfaces', () => {
         mode: 'active',
         catchUpIntervalMs: 900_000,
         extensionHintPrefix: 'drone-gateway',
+        maxTurnImages: 20,
       }
     );
     const result = await surface.handleMessage({
@@ -165,6 +168,7 @@ describe('registerBuiltInSurfaces', () => {
         mode: 'active',
         catchUpIntervalMs: 900_000,
         extensionHintPrefix: 'drone-gateway',
+        maxTurnImages: 20,
       }
     );
     await surface.handleMessage({
@@ -206,6 +210,7 @@ describe('registerBuiltInSurfaces', () => {
         mode: 'active',
         catchUpIntervalMs: 900_000,
         extensionHintPrefix: 'drone-gateway',
+        maxTurnImages: 20,
       }
     );
     const result = await surface.handleMessage({

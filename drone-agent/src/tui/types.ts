@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type {
   DroneReasoningLevel,
   DroneSlashCommandSessionManager,
+  DroneImageContent,
 } from 'drone-core';
 import type { DronePluginEngine } from '../runtime/plugin-engine.js';
 
@@ -151,7 +152,8 @@ export type DroneTuiOptions = {
       prompt: string,
       onEvent?: (
         event: import('../runtime/conversation-service.js').ConversationEvent
-      ) => void
+      ) => void,
+      images?: DroneImageContent[]
     ) => Promise<string>;
     clearSession: () => void;
     getEstimatedContextUsagePercent: () => Promise<number>;

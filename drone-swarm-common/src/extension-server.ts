@@ -413,8 +413,7 @@ export async function createExtensionNode(
         // resolver installed by `injectTools`, which is what lets a caller
         // wait for the tools to be *live* rather than merely sent.
         const payload = msg.payload as
-          | { id?: string; applied?: boolean }
-          | undefined;
+          { id?: string; applied?: boolean } | undefined;
         if (payload?.id) {
           pendingInjectAcks.get(payload.id)?.(payload.applied === true);
         }

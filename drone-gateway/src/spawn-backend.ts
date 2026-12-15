@@ -1,10 +1,9 @@
-import type { DronePortableContextExport } from 'drone-core';
+import type { DroneImageContent, DronePortableContextExport } from 'drone-core';
 import type {
   SpawnSession,
   SpawnBackendType,
   SpawnSessionOptions,
 } from './types.js';
-
 /**
  * Options for a single `sendMessage` turn.
  */
@@ -14,6 +13,11 @@ export interface SendMessageOptions {
    * queues it as a system reminder (never entered into session history).
    */
   systemReminder?: string;
+  /**
+   * Inbound image attachments to deliver with this turn. Local mode forwards
+   * them to the agent in-band; coordinator mode drops them with a warning.
+   */
+  images?: DroneImageContent[];
 }
 
 /**

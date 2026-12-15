@@ -54,6 +54,7 @@ function makeSurface(
     mode: ctxOverrides.mode ?? 'active',
     catchUpIntervalMs: ctxOverrides.catchUpIntervalMs ?? 900_000,
     extensionHintPrefix: ctxOverrides.extensionHintPrefix ?? 'drone-gateway',
+    maxTurnImages: ctxOverrides.maxTurnImages ?? 20,
   };
   return createPersonaAssignmentSurface(
     { type: 'persona-assignment', personaId: 'coder', ...specOverrides },
@@ -113,6 +114,7 @@ describe('createPersonaAssignmentSurface', () => {
         mode: 'active',
         catchUpIntervalMs: 900_000,
         extensionHintPrefix: 'drone-gateway',
+        maxTurnImages: 20,
       })
     ).toThrow('persona-assignment control surface requires personaId');
   });
@@ -250,6 +252,62 @@ describe('createPersonaAssignmentSurface', () => {
       workingDir: '/srv/bots/coder',
       extensionHint: 'drone-gateway:test-adapter:conv-1',
     });
+  });
+
+  it('forwards a message image to the backend send options', async () => {
+    const backend = makeBackend();
+    const surface = makeSurface(backend);
+    const images = [{ mimeType: 'image/png', data: 'AAAA' }];
+
+    await surface.handleMessage(msg('look', { images }));
+
+    expect(sentOpts(backend)).toEqual({ images });
+  });
+
+  it('sends no images option when the message carries none', async () => {
+    const backend = makeBackend();
+    const surface = makeSurface(backend);
+
+    await surface.handleMessage(msg('plain'));
+
+    expect(sentOpts(backend)).toBeUndefined();
+  });
+
+  it('merges batch images in arrival order', async () => {
+    const backend = makeBackend();
+    const surface = makeSurface(backend);
+    const a = { mimeType: 'image/png', data: 'A' };
+    const b = { mimeType: 'image/png', data: 'B' };
+
+    await surface.handleBatch?.([
+      msg('one', { images: [a] }),
+      msg('two', { images: [b] }),
+    ]);
+
+    expect(sentOpts(backend)?.images).toEqual([a, b]);
+  });
+
+  it('caps the merged turn images and adds the omission marker', async () => {
+    const backend = makeBackend();
+    const surface = makeSurface(backend, { maxTurnImages: 2 });
+
+    await surface.handleBatch?.([
+      msg('one', {
+        images: [
+          { mimeType: 'image/png', data: 'A' },
+          { mimeType: 'image/png', data: 'B' },
+        ],
+      }),
+      msg('two', {
+        images: [
+          { mimeType: 'image/png', data: 'C' },
+          { mimeType: 'image/png', data: 'D' },
+        ],
+      }),
+    ]);
+
+    expect(sentOpts(backend)?.images).toHaveLength(2);
+    expect(sentText(backend)).toContain('2 additional image(s) omitted');
   });
 
   it('terminates the agent after the idle timeout', async () => {

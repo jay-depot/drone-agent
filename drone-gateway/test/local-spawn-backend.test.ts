@@ -419,6 +419,35 @@ describe('LocalSpawnBackend', () => {
       );
     });
 
+    it('attaches images to the chat event when supplied', async () => {
+      const mock = makeMockProcess(12345);
+      mockSpawn.mockReturnValue(mock.proc);
+
+      const images = [{ mimeType: 'image/png', data: 'AAAA' }];
+      const session = await backend.spawnSession('conv-1', 'coder');
+      const promise = backend.sendMessage(session, 'Hi', { images });
+      mock.pushLine({ kind: 'turnComplete' });
+      await promise;
+
+      expect(mock.writes[0]).toBe(
+        JSON.stringify({ type: 'chat', message: 'Hi', images }) + '\n'
+      );
+    });
+
+    it('omits images when the array is empty', async () => {
+      const mock = makeMockProcess(12345);
+      mockSpawn.mockReturnValue(mock.proc);
+
+      const session = await backend.spawnSession('conv-1', 'coder');
+      const promise = backend.sendMessage(session, 'Hi', { images: [] });
+      mock.pushLine({ kind: 'turnComplete' });
+      await promise;
+
+      expect(mock.writes[0]).toBe(
+        JSON.stringify({ type: 'chat', message: 'Hi' }) + '\n'
+      );
+    });
+
     it('uses one persistent stdout reader for two turns', async () => {
       const mock = makeMockProcess(12345);
       mockSpawn.mockReturnValue(mock.proc);

@@ -1021,3 +1021,83 @@ describe('loadGatewayConfig swarmExtension resolution', () => {
     expect(config.swarmExtension).toBeUndefined();
   });
 });
+
+describe('parseMedia', () => {
+  let tmpDir: string;
+  let configPath: string;
+  let adapterDir: string;
+
+  beforeEach(() => {
+    tmpDir = mkdtempSync(path.join(os.tmpdir(), 'gateway-media-test-'));
+    configPath = path.join(tmpDir, 'config.json');
+    writeFileSync(configPath, JSON.stringify({}));
+    adapterDir = path.join(tmpDir, 'adapters', 'matrix-1');
+    mkdirSync(adapterDir, { recursive: true });
+  });
+
+  afterEach(async () => {
+    await rm(tmpDir, { recursive: true, force: true });
+  });
+
+  async function loadAdapterConfig(
+    adapter: Record<string, unknown>
+  ): Promise<Record<string, unknown>> {
+    writeFileSync(
+      path.join(adapterDir, 'adapter.json'),
+      JSON.stringify(adapter)
+    );
+    const { loadGatewayConfig } = await import('../src/config/load.js');
+    const config = await loadGatewayConfig(configPath);
+    return config.serviceAdapters[0].config;
+  }
+
+  it('defaults media to disabled, 20MB, 20 images when absent', async () => {
+    const cfg = await loadAdapterConfig({ type: 'matrix' });
+    expect(cfg.media).toEqual({
+      enabled: false,
+      maxBytes: 20 * 1024 * 1024,
+      maxImages: 20,
+    });
+  });
+
+  it('parses a valid media block', async () => {
+    const cfg = await loadAdapterConfig({
+      type: 'matrix',
+      media: { enabled: true, maxBytes: 1024, maxImages: 5 },
+    });
+    expect(cfg.media).toEqual({
+      enabled: true,
+      maxBytes: 1024,
+      maxImages: 5,
+    });
+  });
+
+  it('accepts maxBytes of 0 (cap disabled)', async () => {
+    const cfg = await loadAdapterConfig({
+      type: 'matrix',
+      media: { maxBytes: 0 },
+    });
+    expect((cfg.media as { maxBytes: number }).maxBytes).toBe(0);
+  });
+
+  it('drops an invalid field and keeps the default', async () => {
+    const cfg = await loadAdapterConfig({
+      type: 'matrix',
+      media: { enabled: 'yes', maxImages: 0 },
+    });
+    expect(cfg.media).toEqual({
+      enabled: false,
+      maxBytes: 20 * 1024 * 1024,
+      maxImages: 20,
+    });
+  });
+
+  it('defaults a non-object media block', async () => {
+    const cfg = await loadAdapterConfig({ type: 'matrix', media: 42 });
+    expect(cfg.media).toEqual({
+      enabled: false,
+      maxBytes: 20 * 1024 * 1024,
+      maxImages: 20,
+    });
+  });
+});

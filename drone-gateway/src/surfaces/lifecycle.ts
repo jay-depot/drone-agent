@@ -204,9 +204,15 @@ export class SessionLifecycle {
       if (this.disposed) throw new Error('surface disposed');
       const session = await this.ensureSession();
       await this.awaitReadiness();
-      const sendOpts = opts?.systemReminder
-        ? { systemReminder: opts.systemReminder }
-        : undefined;
+      const sendOpts: SendMessageOptions | undefined =
+        opts?.systemReminder || opts?.images?.length
+          ? {
+              ...(opts.systemReminder
+                ? { systemReminder: opts.systemReminder }
+                : {}),
+              ...(opts.images?.length ? { images: opts.images } : {}),
+            }
+          : undefined;
       try {
         this.resetInactivityTimer();
         this.armHardCap(session);

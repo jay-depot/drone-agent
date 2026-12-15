@@ -346,8 +346,7 @@ function handleMessage(agentId: string, wsMsg: WSMessage): void {
       // so this ack means "the tools are registered in that session" rather
       // than "the frame arrived". Resolves whichever invoke is waiting.
       const payload = wsMsg.payload as
-        | { injectionId?: string; applied?: boolean }
-        | undefined;
+        { injectionId?: string; applied?: boolean } | undefined;
       if (payload?.injectionId) {
         resolveInjectionAck(payload.injectionId, payload.applied === true);
       }

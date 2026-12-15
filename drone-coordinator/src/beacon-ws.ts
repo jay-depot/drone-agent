@@ -225,9 +225,9 @@ async function handleInjectFrame(
     const res = await sendBeaconCommand(hostBeaconId, 'inject', payload);
     applied = Boolean(
       res.ok &&
-        typeof res.body === 'object' &&
-        res.body !== null &&
-        (res.body as { applied?: unknown }).applied === true
+      typeof res.body === 'object' &&
+      res.body !== null &&
+      (res.body as { applied?: unknown }).applied === true
     );
   } catch (err) {
     // Best-effort transport: a beacon that never answers leaves the node to
@@ -241,7 +241,9 @@ async function handleInjectFrame(
       JSON.stringify({ type: 'injectResult', id: frame.id, applied }),
       (err?: Error) => {
         if (err) {
-          logger.warn(`inject: failed to report verdict to node ${beaconId}: ${err}`);
+          logger.warn(
+            `inject: failed to report verdict to node ${beaconId}: ${err}`
+          );
         }
       }
     );

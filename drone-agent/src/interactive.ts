@@ -11,6 +11,7 @@ import type {
 } from './runtime/conversation-service.js';
 import { CANCEL_SENTINEL } from './runtime/conversation-service.js';
 import type { DronePortableContextExport } from 'drone-core';
+import type { DroneImageContent } from 'drone-core';
 import { DRONE_PORTABLE_CONTEXT_CAPABILITY_ID } from 'drone-core';
 import type { DronePortableContextCapability } from 'drone-core';
 import type { createDronePluginEngine } from './runtime/plugin-engine.js';
@@ -43,6 +44,8 @@ export type InputEvent =
        * as a system reminder (never entered into session history).
        */
       systemReminder?: string;
+      /** Inbound image attachments to deliver with this turn. */
+      images?: DroneImageContent[];
     }
   /**
    * Portable-context control commands. These are NOT turns: they never run
@@ -482,7 +485,7 @@ export async function runJsonListenMode(
       };
 
       const response = await backstop.race(
-        conversation.sendUserMessage(message, conversationHandler)
+        conversation.sendUserMessage(message, conversationHandler, event.images)
       );
 
       if (response !== CANCEL_SENTINEL) {
