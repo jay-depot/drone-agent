@@ -185,7 +185,9 @@ describe('ScheduleService', () => {
     expect(service.isReady('matrix-1', 'conv-1')).toBe(false);
     service.registerSession(makeSnapshot());
     // Registration completes only once the injection is confirmed.
-    await vi.waitFor(() => expect(service.isReady('matrix-1', 'conv-1')).toBe(true));
+    await vi.waitFor(() =>
+      expect(service.isReady('matrix-1', 'conv-1')).toBe(true)
+    );
     service.unregisterSession({ sessionId: 's1' });
     expect(service.isReady('matrix-1', 'conv-1')).toBe(false);
   });
@@ -201,7 +203,9 @@ describe('ScheduleService', () => {
       ]),
     });
     service.registerSession(makeSnapshot());
-    await vi.waitFor(() => expect(service.isReady('matrix-1', 'conv-1')).toBe(true));
+    await vi.waitFor(() =>
+      expect(service.isReady('matrix-1', 'conv-1')).toBe(true)
+    );
     expect(service.isReady('matrix-2', 'conv-1')).toBe(false);
   });
 
@@ -219,7 +223,9 @@ describe('ScheduleService', () => {
       makeSnapshot({ extensionHint: 'drone-gateway:matrix-bard:conv-1' })
     );
     expect(node.injectTools).toHaveBeenCalledTimes(1);
-    await vi.waitFor(() => expect(service.isReady('matrix-bard', 'conv-1')).toBe(true));
+    await vi.waitFor(() =>
+      expect(service.isReady('matrix-bard', 'conv-1')).toBe(true)
+    );
     expect(service.isReady('matrix-druid', 'conv-1')).toBe(false);
   });
 
@@ -243,7 +249,9 @@ describe('ScheduleService', () => {
       node: makeNode(),
     });
     service.registerSession(makeSnapshot());
-    await vi.waitFor(() => expect(service.isReady('matrix-1', 'conv-1')).toBe(true));
+    await vi.waitFor(() =>
+      expect(service.isReady('matrix-1', 'conv-1')).toBe(true)
+    );
     const dueAt = '2030-01-02T03:04:05.000Z';
     const result = await service.handleInvokeTool(
       'schedule_wakeup',
@@ -264,7 +272,9 @@ describe('ScheduleService', () => {
     });
     service.registerSession(makeSnapshot());
     // Registration lands only once the tools injection is confirmed.
-    await vi.waitFor(() => expect(service.isReady('matrix-1', 'conv-1')).toBe(true));
+    await vi.waitFor(() =>
+      expect(service.isReady('matrix-1', 'conv-1')).toBe(true)
+    );
     const result = await service.handleInvokeTool(
       'schedule_wakeup',
       { note: 'soup', dueAt: 'nope' },
@@ -280,7 +290,9 @@ describe('ScheduleService', () => {
     });
     service.registerSession(makeSnapshot());
     // Registration lands only once the tools injection is confirmed.
-    await vi.waitFor(() => expect(service.isReady('matrix-1', 'conv-1')).toBe(true));
+    await vi.waitFor(() =>
+      expect(service.isReady('matrix-1', 'conv-1')).toBe(true)
+    );
     const result = await service.handleInvokeTool(
       'schedule_wakeup',
       { delayMs: 1000 },
@@ -297,7 +309,9 @@ describe('ScheduleService', () => {
       node: makeNode(),
     });
     service.registerSession(makeSnapshot());
-    await vi.waitFor(() => expect(service.isReady('matrix-1', 'conv-1')).toBe(true));
+    await vi.waitFor(() =>
+      expect(service.isReady('matrix-1', 'conv-1')).toBe(true)
+    );
 
     const listed = await service.handleInvokeTool(
       'schedule_list',
@@ -323,7 +337,9 @@ describe('ScheduleService', () => {
     });
     service.registerSession(makeSnapshot());
     // Registration lands only once the tools injection is confirmed.
-    await vi.waitFor(() => expect(service.isReady('matrix-1', 'conv-1')).toBe(true));
+    await vi.waitFor(() =>
+      expect(service.isReady('matrix-1', 'conv-1')).toBe(true)
+    );
     const result = await service.handleInvokeTool(
       'schedule_cancel',
       { id: 'nope' },
@@ -352,7 +368,9 @@ describe('ScheduleService', () => {
     });
     service.registerSession(makeSnapshot());
     // Registration lands only once the tools injection is confirmed.
-    await vi.waitFor(() => expect(service.isReady('matrix-1', 'conv-1')).toBe(true));
+    await vi.waitFor(() =>
+      expect(service.isReady('matrix-1', 'conv-1')).toBe(true)
+    );
     const result = await service.handleInvokeTool(
       'schedule_wakeup',
       { note: 'x', delayMs: 1 },
@@ -368,7 +386,9 @@ describe('ScheduleService', () => {
     });
     service.registerSession(makeSnapshot());
     // Registration lands only once the tools injection is confirmed.
-    await vi.waitFor(() => expect(service.isReady('matrix-1', 'conv-1')).toBe(true));
+    await vi.waitFor(() =>
+      expect(service.isReady('matrix-1', 'conv-1')).toBe(true)
+    );
     const result = await service.handleInvokeTool(
       'nope',
       {},

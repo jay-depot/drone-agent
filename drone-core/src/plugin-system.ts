@@ -5,6 +5,7 @@ import type {
   DroneToolCall,
   DroneToolJsonSchema,
   DroneToolResult,
+  DroneImageContent,
 } from './session-types.js';
 import type { DroneAgentConfig } from './config-types.js';
 
@@ -532,7 +533,8 @@ export type DroneSlashCommandContext = {
     setReasoningLevel: (level: DroneReasoningLevel | undefined) => void;
     sendUserMessage: (
       prompt: string,
-      onEvent?: (event: unknown) => void
+      onEvent?: (event: unknown) => void,
+      images?: DroneImageContent[]
     ) => Promise<string>;
     /** Clear the session (for /clear). */
     clearSession?: () => void;

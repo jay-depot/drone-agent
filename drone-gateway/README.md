@@ -140,6 +140,12 @@ including the coordinator host.
   "dataPath": "~/.drone-gateway/adapters/my-matrix-bot/state.db",
   "encryption": false, // opt-in E2EE; on Node the Rust-crypto keys are memory-only
   "maxMessageChars": 20000, // optional; 0 disables splitting
+  "media": {
+    // optional; inbound image attachments (default: disabled)
+    "enabled": false, // gate the whole inbound-image path
+    "maxBytes": 20971520, // 20 MB per attachment; checked before download; 0 disables
+    "maxImages": 20, // per-turn image cap, enforced on the whole turn
+  },
 }
 ```
 
@@ -154,6 +160,16 @@ including the coordinator host.
   heading travels with the paragraph it introduces); the total is capped at
   100,000 characters with the tail truncated and marked. See
   [ADR 268](../docs/adr/268-gateway-outbound-message-splitting.md).
+
+- **`media`** (default `{ enabled: false, maxBytes: 20971520, maxImages: 20 }`)
+  enables inbound image attachments. When `enabled`, a user's attached image is
+  fetched by the adapter (base64 in-band, no temp files), carried on the turn,
+  and appended to the agent's user message. A caption-less image still starts a
+  turn; a `m.file` is treated as an image only when its MIME type is an image
+  type; E2EE media and oversize images are surfaced as a visible notice, never
+  silently dropped. Local spawn mode only — a coordinator-mode gateway logs one
+  warning and drops images. See
+  [ADR 326](../docs/adr/326-gateway-inbound-image-attachments.md).
 
 ### `adapters/<id>/conversations/<conv-id>.json`
 

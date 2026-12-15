@@ -1,5 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import type { SpawnBackend } from '../src/spawn-backend.js';
+import { logger } from '../src/logger.js';
 
 const mockSpawnAgent = vi.fn();
 const mockSendSessionMessage = vi.fn();
@@ -234,6 +235,45 @@ describe('CoordinatorSpawnBackend', () => {
         false
       );
       expect(response).toBeNull();
+    });
+
+    it('warns once and drops images without forwarding them', async () => {
+      const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+      mockSpawnAgent.mockResolvedValue({
+        spawnId: 'spawn-abc',
+        agentId: 'agent-xyz',
+        status: 'running',
+      });
+      mockSendSessionMessage.mockResolvedValue({
+        success: true,
+        delivered: true,
+      });
+      const session = await backend.spawnSession('conv-1', 'coder', {
+        targetBeaconId: 'beacon-1',
+      });
+      const images = [{ mimeType: 'image/png', data: 'AAAA' }];
+
+      await backend.sendMessage(session, 'one', { images });
+      await backend.sendMessage(session, 'two', { images });
+
+      const imageWarns = warnSpy.mock.calls.filter(call =>
+        String(call[0]).includes('not supported in coordinator spawn mode')
+      );
+      expect(imageWarns).toHaveLength(1);
+      // The message text is still delivered; only the images are dropped.
+      expect(mockSendSessionMessage).toHaveBeenNthCalledWith(
+        1,
+        'agent-xyz',
+        'one',
+        false
+      );
+      expect(mockSendSessionMessage).toHaveBeenNthCalledWith(
+        2,
+        'agent-xyz',
+        'two',
+        false
+      );
+      warnSpy.mockRestore();
     });
   });
 

@@ -13,6 +13,7 @@ import type {
   ControlApiConfig,
   SwarmExtensionConfig,
   LoopGuardConfig,
+  MediaConfig,
 } from '../types.js';
 import { isSurfaceMode, SURFACE_MODES } from '../surfaces/mode.js';
 import {
@@ -26,6 +27,10 @@ import {
   DEFAULT_GATEWAY_EXTENSION_ID,
   DEFAULT_GATEWAY_EXTENSION_NAME,
 } from '../extension-defaults.js';
+import {
+  DEFAULT_MAX_TURN_IMAGES,
+  DEFAULT_MEDIA_MAX_BYTES,
+} from '../image-cap.js';
 
 const MAX_WORKING_DIR_LENGTH = 4096;
 
@@ -225,6 +230,66 @@ function sanitizeSurfaceConfig(
 }
 
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
+
+/**
+ * Parse the optional `media` block of an adapter config. Absent yields the
+ * defaults (`enabled: false`, `maxBytes` 20 MB, `maxImages` 20). Each present
+ * field is validated independently; an invalid field is warned about and
+ * dropped so its default applies. `maxBytes` accepts `0` (cap disabled).
+ */
+export function parseMedia(
+  raw: unknown,
+  warn: (msg: string) => void
+): MediaConfig {
+  const defaults: MediaConfig = {
+    enabled: false,
+    maxBytes: DEFAULT_MEDIA_MAX_BYTES,
+    maxImages: DEFAULT_MAX_TURN_IMAGES,
+  };
+  if (raw === undefined) return defaults;
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    warn('media is not an object; ignoring');
+    return defaults;
+  }
+  const bag = raw as Record<string, unknown>;
+
+  let enabled = defaults.enabled;
+  if (bag.enabled !== undefined) {
+    if (typeof bag.enabled !== 'boolean') {
+      warn('media.enabled must be a boolean; ignoring');
+    } else {
+      enabled = bag.enabled;
+    }
+  }
+
+  let maxBytes = defaults.maxBytes;
+  if (bag.maxBytes !== undefined) {
+    if (
+      typeof bag.maxBytes !== 'number' ||
+      !Number.isInteger(bag.maxBytes) ||
+      bag.maxBytes < 0
+    ) {
+      warn('media.maxBytes must be a non-negative integer; ignoring');
+    } else {
+      maxBytes = bag.maxBytes;
+    }
+  }
+
+  let maxImages = defaults.maxImages;
+  if (bag.maxImages !== undefined) {
+    if (
+      typeof bag.maxImages !== 'number' ||
+      !Number.isInteger(bag.maxImages) ||
+      bag.maxImages < 1
+    ) {
+      warn('media.maxImages must be a positive integer; ignoring');
+    } else {
+      maxImages = bag.maxImages;
+    }
+  }
+
+  return { enabled, maxBytes, maxImages };
+}
 
 /**
  * Parse the optional `controlApi` block. Disabled unless explicitly enabled;
@@ -635,6 +700,13 @@ async function loadAdapter(
 
   // Build config (everything except id and type)
   const { type: _type, ...restConfig } = adapterData;
+
+  // Normalize the inbound media block so the adapter always sees a complete,
+  // validated MediaConfig regardless of what adapter.json carried.
+  const media = parseMedia(restConfig.media, msg =>
+    logger.warn({ adapterId }, `Adapter ${msg} in adapter.json`)
+  );
+  restConfig.media = media;
 
   // Load conversations
   const conversations = new Map<string, ResolvedConversation>();

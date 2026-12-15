@@ -25,6 +25,7 @@ import {
 } from './surfaces/requirements.js';
 import type { SurfaceContext } from './surfaces/types.js';
 import type { SurfaceMode } from './surfaces/mode.js';
+import { DEFAULT_MAX_TURN_IMAGES } from './image-cap.js';
 import {
   DEFAULT_CATCH_UP_INTERVAL_MS,
   DEFAULT_SURFACE_MODE,
@@ -521,9 +522,7 @@ export class GatewayEngine {
     for (const [key, state] of this.typing) {
       if (state.timer) clearInterval(state.timer);
       const [adapterId, ...rest] = key.split('\0');
-      void this.adapters
-        .get(adapterId)
-        ?.setTyping?.(rest.join('\0'), false);
+      void this.adapters.get(adapterId)?.setTyping?.(rest.join('\0'), false);
     }
     this.typing.clear();
 
@@ -669,6 +668,18 @@ export class GatewayEngine {
     return undefined;
   }
 
+  /**
+   * The per-turn inbound image cap for an adapter's surfaces, taken from the
+   * adapter's `media.maxImages` and defaulted when the config left it unset.
+   */
+  private resolveMaxTurnImages(adapterId: string): number {
+    const adapter = this.config.serviceAdapters.find(a => a.id === adapterId);
+    const media = adapter?.config?.media as { maxImages?: unknown } | undefined;
+    return typeof media?.maxImages === 'number'
+      ? media.maxImages
+      : DEFAULT_MAX_TURN_IMAGES;
+  }
+
   /** One-line description of a surface's resolved spawn mode for startup logs. */
   private describeSurface(spec: ControlSurfaceSpec): string {
     if (!SPAWNING_SURFACES.has(spec.type)) return spec.type;
@@ -726,6 +737,7 @@ export class GatewayEngine {
       catchUpIntervalMs: catchUp?.intervalMs ?? DEFAULT_CATCH_UP_INTERVAL_MS,
       extensionHintPrefix:
         this.config.swarmExtension?.id ?? DEFAULT_GATEWAY_EXTENSION_ID,
+      maxTurnImages: this.resolveMaxTurnImages(adapterId),
       postMessage: (conversationId, text) =>
         this.postToConversation(adapterId, conversationId, text),
       wakeupStore: scheduleOn ? adapter?.wakeupStore : undefined,

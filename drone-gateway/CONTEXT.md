@@ -112,6 +112,14 @@ _Avoid_: Gateway message, internal message, envelope
 The opaque adapter-stamped reference to a message on its platform (`AdapterMessage.platformRef`, e.g. a Matrix event id). Stamped inbound by the adapter and returned outbound by `sendMessage` (so a post's own id is known too). **Inert for now** — it rides the **Chat Tag** header and the **Outbound Ledger** entries, and is the seam a future reaction/reply feature targets. Absent refs render as `-`.
 _Avoid_: event id, message id, external id
 
+**Inbound Image Attachment**:
+An image a user attached to an inbound message, carried on `AdapterMessage.images` as a `DroneImageContent` (`{mimeType, data}` base64). The **Service Adapter** owns the byte fetch and the transport is platform-neutral; the **Control Surface** merges a batch's images and passes them to the agent, which appends them to the user turn. A Matrix `m.image` is always an attachment; an `m.file` is one only when its declared MIME type (or, failing that, its filename extension via `drone-core` `imageMimeForPath`) is an image type. Content with a `content.file` and no `url` is E2EE media: it is never decrypted and is surfaced as a visible notice instead of being silently dropped. An attachment alone starts a turn (the guard drops a message only when it has neither body text nor an attachable image). Gated by the **Media Config**; local spawn mode only (coordinator mode warns once and drops). See [ADR 326](../docs/adr/326-gateway-inbound-image-attachments.md).
+_Avoid_: picture, file upload, media blob
+
+**Media Config**:
+The per-adapter inbound-media block `media: { enabled, maxBytes, maxImages }` in `adapter.json`, parsed warn-and-drop in `config/load.ts`. `enabled` (default `false`) gates the whole inbound-image path; `maxBytes` (default 20 MB, matching `session.maxImageSizeBytes`; `0` disables) caps a single attachment's size and is checked from the declared `info.size` before download; `maxImages` (default 20, matching `session.maxImagesPerMessage`) caps the images carried on one turn and is enforced surface-side. See [ADR 326](../docs/adr/326-gateway-inbound-image-attachments.md).
+_Avoid_: image settings, attachment limits, media guard
+
 **Chat Tag**:
 The `[<message-id> from: Alice]` header line applied to each inbound turn by a spawning surface (via `chat-format.ts`), with the body on the following line(s). The name falls back `senderName → senderId → 'unknown'`; the ref falls back to `-` when the **Platform Ref** is absent. Applied in **both rooms and DMs**, with no toggle. Kept in the surface (not the engine) so `swarm-console` still sees raw `swarm.` lines.
 _Avoid_: Speaker prefix, username label, attribution

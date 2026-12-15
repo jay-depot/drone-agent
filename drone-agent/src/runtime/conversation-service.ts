@@ -77,7 +77,8 @@ const BROKEN_RESPONSE_HINT =
 export type ConversationService = {
   sendUserMessage: (
     prompt: string,
-    onEvent?: ConversationEventHandler
+    onEvent?: ConversationEventHandler,
+    images?: DroneImageContent[]
   ) => Promise<string>;
   /**
    * Concurrency-safe synthetic-turn submission. If a turn is currently in
@@ -432,7 +433,8 @@ export function createConversationService({
         setModel: m => service.setModel(m),
         getReasoningLevel: () => service.getReasoningLevel(),
         setReasoningLevel: l => service.setReasoningLevel(l),
-        sendUserMessage: (p, onEvent) => service.sendUserMessage(p, onEvent),
+        sendUserMessage: (p, onEvent, images) =>
+          service.sendUserMessage(p, onEvent, images),
         clearSession: () => service.clearSession(),
         enqueueUserMessage: p => service.enqueueUserMessage(p),
         enqueueSlashCommand: line => service.enqueueSlashCommand?.(line),
@@ -453,11 +455,18 @@ export function createConversationService({
    * the expanded text for the caller's `userMessage` event. Expansion runs at
    * exactly the direct-append sites; the `'own-round'` drain re-enters
    * `sendUserMessage`, so it is covered indirectly and not expanded here.
+   *
+   * `images` are caller-supplied attachments (e.g. inbound gateway images).
+   * They lead the merged list, ahead of `@`-reference images, so the cap keeps
+   * the explicitly attached ones first.
    */
-  async function expandAndAppend(content: string): Promise<string> {
+  async function expandAndAppend(
+    content: string,
+    images?: DroneImageContent[]
+  ): Promise<string> {
     const result = await resolveExpandUserMessage(content);
     const capped = capImages(
-      result.images,
+      [...(images ?? []), ...result.images],
       config.session.maxImagesPerMessage ?? DEFAULT_MAX_IMAGES_PER_MESSAGE
     );
     let text = result.text;
@@ -648,7 +657,7 @@ export function createConversationService({
   }
 
   const service: ConversationService = {
-    sendUserMessage: async (prompt, onEvent) => {
+    sendUserMessage: async (prompt, onEvent, images) => {
       // True when the turn reached a real-content return (assistant reply,
       // empty-string from a broken-response limit, or stopLoop early exit).
       // NOT set when cancelled (CANCEL_SENTINEL) or on a thrown error — the
@@ -687,7 +696,7 @@ export function createConversationService({
         turnInFlight = true;
         activeTurnAbort = turnAbort;
 
-        const expandedPrompt = await expandAndAppend(prompt);
+        const expandedPrompt = await expandAndAppend(prompt, images);
 
         // A new user message resets the identical-tool-call streak and
         // the broken-response counter (this is a fresh turn).
