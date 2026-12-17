@@ -895,6 +895,97 @@ function createStreamableHttpJsonRpcClient(options: {
     }
   }
 
+  /**
+   * Session recovery for a restarted server.
+   *
+   * A streamable-HTTP MCP server that has restarted (or that garbage-collected
+   * the session) answers 404 to any request carrying the old `mcp-session-id`.
+   * Without this, a long-lived client is bricked for the life of the process:
+   * every call 404s and nothing ever clears the stale id.
+   *
+   * Recovery is a fresh `initialize` WITHOUT a session header, adopting the new
+   * id and replaying the `notifications/initialized` handshake. Concurrent
+   * callers share one in-flight re-initialization via `reinitializingPromise`.
+   * Throws when the server rejects the re-initialize, so the caller surfaces a
+   * real error rather than looping silently.
+   */
+  let reinitializingPromise: Promise<void> | null = null;
+
+  async function reinitializeSession(): Promise<void> {
+    if (reinitializingPromise) return reinitializingPromise;
+
+    reinitializingPromise = (async () => {
+      // Drop the dead id FIRST: the recovery request must not carry it, or the
+      // server answers 404 again and we cannot distinguish a bad session from a
+      // genuinely broken endpoint.
+      const deadSessionId = sessionId;
+      sessionId = undefined;
+
+      const initId = nextId;
+      nextId += 1;
+      const response = await fetch(options.url, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          'MCP-Protocol-Version': negotiatedProtocolVersion,
+          ...(await buildHeaders()),
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: initId,
+          method: 'initialize',
+          params: {
+            protocolVersion: '2025-06-18',
+            capabilities: {
+              tools: {},
+              resources: {},
+              prompts: {},
+              logging: {},
+              roots: {},
+            },
+            clientInfo: {
+              name: 'drone-agent',
+              version: '0.1.0',
+            },
+          },
+        }),
+      });
+
+      if (!response.ok) {
+        // Restore nothing: the old id is dead either way. Report the failure.
+        throw new Error(
+          `MCP HTTP ${options.serverId} session recovery failed: ` +
+            `re-initialize returned ${response.status} ${response.statusText} ` +
+            `(stale session ${deadSessionId ?? 'none'})`
+        );
+      }
+
+      const newSessionId = response.headers.get('mcp-session-id');
+      if (!newSessionId) {
+        throw new Error(
+          `MCP HTTP ${options.serverId} session recovery failed: ` +
+            're-initialize returned no mcp-session-id'
+        );
+      }
+      sessionId = newSessionId;
+      // Complete the handshake on the new session, exactly as the initial
+      // connect does. Skipping it leaves the server in a half-initialized
+      // state where some implementations refuse tool calls.
+      await postJsonResponse({
+        jsonrpc: '2.0',
+        method: 'notifications/initialized',
+      });
+      options.onStreamError(
+        `session recovered after 404 (new session ${newSessionId})`
+      );
+    })().finally(() => {
+      reinitializingPromise = null;
+    });
+
+    return reinitializingPromise;
+  }
+
   async function postJsonResponse(message: object): Promise<void> {
     try {
       await fetch(options.url, {
@@ -944,7 +1035,25 @@ function createStreamableHttpJsonRpcClient(options: {
             signal: controller.signal,
           });
 
+        // Remember which session this attempt carried: only a request that
+        // actually presented a session id can be stale, so a 404 on a
+        // session-less request is a genuine routing error and must not trigger
+        // recovery.
+        const attemptedSessionId = sessionId;
+
         let response = await sendOnce();
+        if (
+          response.status === 404 &&
+          attemptedSessionId &&
+          method !== 'initialize'
+        ) {
+          // The server no longer knows this session (restarted, or expired).
+          // Recover once, then replay the request against the fresh session.
+          // `sendOnce` re-reads the module-level `sessionId`, so the retry
+          // automatically carries the new id.
+          await reinitializeSession();
+          response = await sendOnce();
+        }
         if (response.status === 401) {
           const info = extractWWWAuthenticateParams(response);
           const refreshed =

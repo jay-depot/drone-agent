@@ -520,6 +520,113 @@ describe('Mcp-Session-Id', () => {
   });
 });
 
+describe('Mcp-Session-Id recovery after a server restart', () => {
+  // NOTE: mock.callCount() only counts requests that reached the success path,
+  // so a request answered with an injected HTTP error is NOT counted. Assert on
+  // mock.requests (every request, in order) instead.
+  const countOf = (mock: MockFetch, method: string): number =>
+    mock.requests.filter(r => r.method === method).length;
+
+  it('re-initializes and retries once when a session-bearing request 404s', async () => {
+    // A restarted MCP server answers 404 to requests carrying the old session
+    // id. Before the fix the client threw and stayed bricked for the life of
+    // the process, because nothing ever cleared the stale id.
+    const mock = createMockFetch({
+      sessionId: 'sess-abc',
+      httpErrorThenOk: { 'tools/call': { status: 404, times: 1 } },
+    });
+    installFetch(mock);
+
+    const conn = await makeConnection(mock);
+    expect(countOf(mock, 'initialize')).toBe(1);
+
+    // First callTool hits the injected 404, recovers, and retries.
+    const result = await conn.callTool('echo', { hello: 'world' });
+    expect(result).toBeDefined();
+
+    // Re-initialized exactly once, WITHOUT the dead session id...
+    expect(countOf(mock, 'initialize')).toBe(2);
+    const inits = mock.requests.filter(r => r.method === 'initialize');
+    expect(inits[0].headers['mcp-session-id']).toBeUndefined();
+    expect(inits[1].headers['mcp-session-id']).toBeUndefined();
+
+    // ...then completed the handshake on the new session...
+    expect(countOf(mock, 'notifications/initialized')).toBe(1);
+
+    // ...and retried the original call rather than surfacing the 404.
+    const calls = mock.requests.filter(r => r.method === 'tools/call');
+    expect(calls).toHaveLength(2);
+    expect(calls[0].headers['mcp-session-id']).toBe('sess-abc');
+    expect(calls[1].headers['mcp-session-id']).toBe('sess-abc');
+  });
+
+  it('does NOT re-initialize when a 404 arrives on a session-less request', async () => {
+    // Guard clause: with no session id in play a 404 is a genuine routing
+    // error, not a stale session. Recovering there would mask a real
+    // misconfiguration behind a pointless re-init loop.
+    const mock = createMockFetch({ httpErrors: { 'tools/call': 404 } });
+    installFetch(mock);
+
+    const conn = await makeConnection(mock);
+    expect(countOf(mock, 'initialize')).toBe(1);
+
+    await expect(conn.callTool('echo', {})).rejects.toThrow(/404/);
+
+    // No recovery attempted.
+    expect(countOf(mock, 'initialize')).toBe(1);
+    expect(countOf(mock, 'tools/call')).toBe(1);
+  });
+
+  it('surfaces an error when the re-initialize itself fails', async () => {
+    // A dead session AND a failing recovery must produce a diagnosable error,
+    // not a silent retry loop. The first initialize must succeed (so a
+    // connection exists); only the RECOVERY initialize fails.
+    const mock = createMockFetch({
+      sessionId: 'sess-abc',
+      httpErrors: { 'tools/call': 404 },
+    });
+    installFetch(mock);
+
+    const inner = mock.fetch;
+    let initCalls = 0;
+    globalThis.fetch = (async (input: never, init: never) => {
+      const body =
+        init && typeof (init as { body?: unknown }).body === 'string'
+          ? ((init as { body: string }).body ?? '')
+          : '';
+      if (body.includes('"initialize"')) {
+        initCalls += 1;
+        // Fail only the recovery initialize (the second one).
+        if (initCalls > 1) return nonOkResponse(503);
+      }
+      return inner(input, init);
+    }) as unknown as typeof fetch;
+
+    const conn = await makeConnection(mock);
+    expect(countOf(mock, 'initialize')).toBe(1);
+
+    await expect(conn.callTool('echo', {})).rejects.toThrow(
+      /session recovery failed/
+    );
+  });
+});
+
+/** Minimal non-ok Response stand-in for the recovery-failure test. */
+function nonOkResponse(status: number): Response {
+  return {
+    ok: false,
+    status,
+    statusText: `HTTP ${status}`,
+    headers: new Headers(),
+    async text() {
+      return '';
+    },
+    async json() {
+      return {};
+    },
+  } as unknown as Response;
+}
+
 describe('resources and prompts normalization', () => {
   it('normalizes resources with uri/name/description', async () => {
     const mock = currentMock!;
