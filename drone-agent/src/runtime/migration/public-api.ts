@@ -6,11 +6,13 @@
 
 import type { DroneAgentConfig } from 'drone-core';
 import { getConfigBeaconHost, getConfigBeaconPort } from './helpers.js';
+import { connectionFromOptions } from './beacon-client.js';
 import {
   listLocalPersonas,
   listLocalSkills,
   listLocalInsights,
   listLocalPrinciples,
+  listLocalMacros,
   listBeaconAssets,
 } from './listing.js';
 import { promoteAsset } from './promote.js';
@@ -30,9 +32,16 @@ import type {
  */
 export async function listAllAssets(
   beaconHost?: string,
-  beaconPort?: number
+  beaconPort?: number,
+  conn?: { useHttps?: boolean; fetchImpl?: typeof fetch }
 ): Promise<AssetInfo[]> {
   const all: AssetInfo[] = [];
+  const beacon = {
+    host: beaconHost,
+    port: beaconPort,
+    useHttps: conn?.useHttps,
+    fetchImpl: conn?.fetchImpl,
+  };
 
   // Local scopes
   for (const scope of ['project', 'user'] as LocalScope[]) {
@@ -40,6 +49,7 @@ export async function listAllAssets(
     all.push(...(await listLocalSkills(scope)));
     all.push(...(await listLocalInsights(scope)));
     all.push(...(await listLocalPrinciples(scope)));
+    all.push(...(await listLocalMacros(scope)));
   }
 
   // Swarm scopes (if beacon is reachable)
@@ -49,8 +59,9 @@ export async function listAllAssets(
     'insight',
     'principle',
     'wiki',
+    'macro',
   ] as AssetType[]) {
-    all.push(...(await listBeaconAssets(type, beaconHost, beaconPort)));
+    all.push(...(await listBeaconAssets(type, beacon)));
   }
 
   return all;
@@ -191,11 +202,7 @@ export async function batchMigrate(
       ];
     }
 
-    const assets = await listBeaconAssets(
-      type,
-      options.beaconHost,
-      options.beaconPort
-    );
+    const assets = await listBeaconAssets(type, connectionFromOptions(options));
     for (const asset of assets) {
       if (asset.scope !== fromScope) continue;
       const result = await demoteAsset(
@@ -249,6 +256,9 @@ export async function batchMigrate(
         break;
       case 'principle':
         localAssets = await listLocalPrinciples(fromScope);
+        break;
+      case 'macro':
+        localAssets = await listLocalMacros(fromScope);
         break;
       default:
         return [

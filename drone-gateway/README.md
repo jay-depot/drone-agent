@@ -83,7 +83,7 @@ Config lives under `~/.drone-gateway/` by default (override the file with
 
 ```jsonc
 {
-  "coordinatorUrl": "http://127.0.0.1:3456", // optional; see below
+  "coordinatorUrl": "https://127.0.0.1:3456", // coordinator swarm port; see below
   "swarmExtension": {
     // Optional tuning for the extension node.
     "id": "drone-gateway", // default
@@ -100,6 +100,14 @@ Config lives under `~/.drone-gateway/` by default (override the file with
     "port": 8090, // default
     "token": "…", // optional Bearer token; unset = trust loopback
   },
+  "loopGuard": {
+    // Per-surface bot-loop circuit breaker. Bounds consecutive bot turns in
+    // one conversation (the adapter drops only its OWN userId, so two bots in
+    // one room can drive each other). On by default.
+    "enabled": true, // default
+    "maxConsecutiveBotTurns": 4, // default; K pass, the (K+1)th is dropped
+    "extraBotIds": [], // default; extra bot ids for cross-host peers
+  },
 }
 ```
 
@@ -108,6 +116,15 @@ registers as an extension node and routes all coordinator traffic over the
 node's mTLS identity. Without it the gateway is a standalone local chat agent
 runner. `coordinatorToken` is a **removed key** — a hard error when present.
 See [ADR 256](../docs/adr/256-gateway-swarm-extension.md).
+
+Use the coordinator's swarm port for `coordinatorUrl`: 3456 by default, with the
+`https://` scheme. That is the same port a beacon uses. The gateway presents an
+mTLS client certificate on it and needs no shared secret.
+
+The gateway must hold a pinned copy of the coordinator certificate. An HTTPS
+request with no pin is refused. Run the gateway once with
+`--pre-approval-token-path <token-file>` to create the pin. Do this on every host,
+including the coordinator host.
 
 ### `adapters/<id>/adapter.json`
 
@@ -123,6 +140,12 @@ See [ADR 256](../docs/adr/256-gateway-swarm-extension.md).
   "dataPath": "~/.drone-gateway/adapters/my-matrix-bot/state.db",
   "encryption": false, // opt-in E2EE; on Node the Rust-crypto keys are memory-only
   "maxMessageChars": 20000, // optional; 0 disables splitting
+  "media": {
+    // optional; inbound image attachments (default: disabled)
+    "enabled": false, // gate the whole inbound-image path
+    "maxBytes": 20971520, // 20 MB per attachment; checked before download; 0 disables
+    "maxImages": 20, // per-turn image cap, enforced on the whole turn
+  },
 }
 ```
 
@@ -137,6 +160,16 @@ See [ADR 256](../docs/adr/256-gateway-swarm-extension.md).
   heading travels with the paragraph it introduces); the total is capped at
   100,000 characters with the tail truncated and marked. See
   [ADR 268](../docs/adr/268-gateway-outbound-message-splitting.md).
+
+- **`media`** (default `{ enabled: false, maxBytes: 20971520, maxImages: 20 }`)
+  enables inbound image attachments. When `enabled`, a user's attached image is
+  fetched by the adapter (base64 in-band, no temp files), carried on the turn,
+  and appended to the agent's user message. A caption-less image still starts a
+  turn; a `m.file` is treated as an image only when its MIME type is an image
+  type; E2EE media and oversize images are surfaced as a visible notice, never
+  silently dropped. Local spawn mode only — a coordinator-mode gateway logs one
+  warning and drops images. See
+  [ADR 326](../docs/adr/326-gateway-inbound-image-attachments.md).
 
 ### `adapters/<id>/conversations/<conv-id>.json`
 
@@ -245,3 +278,11 @@ pnpm test
 - [ADR 256](../docs/adr/256-gateway-swarm-extension.md) — gateway as a swarm
   extension.
 - [ADR 258](../docs/adr/258-pre-approval-tokens.md) — pre-approval tokens.
+
+## Native dependencies
+
+The gateway uses `better-sqlite3`. On some platforms it falls back to a source build, which needs a C/C++ toolchain. Linux users are highly recommended to have the C/C++ build tools for their distribution installed.
+
+## License
+
+MIT

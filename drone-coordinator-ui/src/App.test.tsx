@@ -120,3 +120,24 @@ describe('App extension routes', () => {
     expect(screen.getByRole('link', { name: /Board/ })).toBeInTheDocument();
   });
 });
+
+describe('App macros navigation', () => {
+  it('shows a sidebar link for the macros page', async () => {
+    window.history.pushState({}, '', '/');
+    render(<App />);
+
+    const link = await screen.findByRole('link', { name: /Macros/ });
+    expect(link).toHaveAttribute('href', '/macros');
+  });
+
+  it('renders the macros page for the /macros route', async () => {
+    window.history.pushState({}, '', '/macros');
+    render(<App />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('heading', { name: 'Macros' })
+      ).toBeInTheDocument();
+    });
+  });
+});

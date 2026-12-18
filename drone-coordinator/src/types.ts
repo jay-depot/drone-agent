@@ -2,8 +2,10 @@
 export type {
   Persona,
   Skill,
+  Macro,
   CreatePersonaRequest,
   CreateSkillRequest,
+  CreateMacroRequest,
 } from 'drone-core';
 
 // === Coordinator-specific types ===
@@ -50,7 +52,6 @@ export interface BeaconTrust {
   approvedAt: number | null;
   tlsFingerprint: string | null;
   fingerprintConfirmedAt: number | null;
-  verificationCode: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -72,8 +73,18 @@ export interface RegisterBeaconTrustRequest {
 
 export interface BeaconStatusResponse {
   status: BeaconTrustStatus;
-  verificationCode?: string; // Human-readable code for MitM verification
   fingerprintConfirmed?: boolean; // True once the beacon confirmed the coordinator fingerprint
+}
+
+/** Body of POST /api/beacons/trust/issue (ADR 317). The signature covers
+ * `${nodeId}:${timestamp}:${csrPem}` and is verified against the registered
+ * node identity before the CA signs anything.
+ */
+export interface IssueClientCertBody {
+  nodeId: string;
+  timestamp: number;
+  csrPem: string;
+  sig: string;
 }
 
 export interface BeaconSession {

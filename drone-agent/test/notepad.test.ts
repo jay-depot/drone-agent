@@ -9,18 +9,15 @@ import { notepadPlugin } from '../src/plugins/notepad.js';
 
 function createMockRegistration(): {
   registration: DronePluginRegistration;
-  tools: { name: string; execute: DroneToolDefinition['execute'] }[];
+  tools: DroneToolDefinition[];
   prompts: DronePromptFragment[];
 } {
-  const tools: { name: string; execute: DroneToolDefinition['execute'] }[] = [];
+  const tools: DroneToolDefinition[] = [];
   const prompts: DronePromptFragment[] = [];
   const registration: DronePluginRegistration = {
     logger: { info: () => {}, warn: () => {}, error: () => {} },
     getConfig: () => createDefaultAgentConfig(),
-    registerTool: (tool: {
-      name: string;
-      execute: DroneToolDefinition['execute'];
-    }) => {
+    registerTool: (tool: DroneToolDefinition) => {
       tools.push(tool);
     },
     registerPromptFragment: (fragment: DronePromptFragment) => {
@@ -111,6 +108,17 @@ describe('notepad manage tool', () => {
     expect(rendered).toContain('Session Notepad');
     expect(rendered).toContain('first note');
     expect(rendered).not.toContain('Use the `notepad__*` tools');
+  });
+
+  it('states that the notepad belongs to the agent and may be pruned', async () => {
+    const { manageTool, staticFragment } = await setup();
+    const rendered = (await staticFragment!.render()) as string;
+
+    expect(rendered).toContain('belongs to you');
+    expect(rendered).toContain('no longer relevant');
+
+    expect(manageTool.description).toContain('belongs to you');
+    expect(manageTool.description).toContain('no longer relevant');
   });
 
   it('append adds to existing contents', async () => {

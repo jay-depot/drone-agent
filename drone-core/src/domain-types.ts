@@ -56,3 +56,24 @@ export type CreateSkillRequest = {
   /** Owning persona id. Omit or `null` for a global skill. */
   personaId?: string | null;
 };
+
+/**
+ * A shared macro row: the raw `.macro` file body plus derived metadata.
+ * Macros are not persona-ownable (no `personaId`).
+ */
+export type Macro = {
+  /** Public macro id: the command name WITHOUT the leading slash. */
+  id: string;
+  /** Derived from the `#!` line of `body`. */
+  description: string;
+  /** The raw `.macro` file body. This is the source of truth. */
+  body: string;
+  scope: 'local' | 'coordinator';
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type CreateMacroRequest = {
+  id: string;
+  body: string;
+};

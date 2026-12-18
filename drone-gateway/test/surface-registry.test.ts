@@ -56,11 +56,13 @@ describe('registerBuiltInSurfaces', () => {
     const factory = registry.get('discard')!;
     const surface = factory({ type: 'discard' }, 'conv-1', {
       spawnBackend: {} as never,
+      adapterId: 'test-adapter',
       swarm: undefined,
       postMessage: vi.fn(async () => undefined),
       mode: 'active',
       catchUpIntervalMs: 900_000,
       extensionHintPrefix: 'drone-gateway',
+      maxTurnImages: 20,
     });
     await expect(
       surface.handleMessage({
@@ -70,7 +72,7 @@ describe('registerBuiltInSurfaces', () => {
         conversationKind: 'dm',
       })
     ).resolves.toEqual({ response: null, handled: true });
-    expect(surface.id).toBe('discard-conv-1');
+    expect(surface.id).toBe('discard-test-adapter-conv-1');
   });
 
   it('throws when persona-assignment has no personaId', () => {
@@ -80,11 +82,13 @@ describe('registerBuiltInSurfaces', () => {
     expect(() =>
       factory({ type: 'persona-assignment' }, 'conv-1', {
         spawnBackend: {} as never,
+        adapterId: 'test-adapter',
         swarm: undefined,
         postMessage: vi.fn(async () => undefined),
         mode: 'active',
         catchUpIntervalMs: 900_000,
         extensionHintPrefix: 'drone-gateway',
+        maxTurnImages: 20,
       })
     ).toThrow('persona-assignment control surface requires personaId');
   });
@@ -100,6 +104,7 @@ describe('registerBuiltInSurfaces', () => {
       sendMessage: vi.fn(async () => 'hello back'),
       exportContext: vi.fn(),
       importContext: vi.fn(),
+      onActivity: vi.fn(() => () => {}),
       terminateSession: vi.fn(),
       type: 'local' as const,
     };
@@ -110,11 +115,13 @@ describe('registerBuiltInSurfaces', () => {
       'conv-1',
       {
         spawnBackend,
+        adapterId: 'test-adapter',
         swarm: undefined,
         postMessage: vi.fn(async () => undefined),
         mode: 'active',
         catchUpIntervalMs: 900_000,
         extensionHintPrefix: 'drone-gateway',
+        maxTurnImages: 20,
       }
     );
     const result = await surface.handleMessage({
@@ -125,9 +132,10 @@ describe('registerBuiltInSurfaces', () => {
     });
     expect(result).toEqual({ response: 'hello back', handled: true });
     expect(spawnBackend.spawnSession).toHaveBeenCalledWith('conv-1', 'coder', {
+      adapterId: 'test-adapter',
       targetBeaconId: undefined,
       workingDir: undefined,
-      extensionHint: 'drone-gateway:conv-1',
+      extensionHint: 'drone-gateway:test-adapter:conv-1',
     });
   });
 
@@ -142,6 +150,7 @@ describe('registerBuiltInSurfaces', () => {
       sendMessage: vi.fn(async () => 'hello back'),
       exportContext: vi.fn(),
       importContext: vi.fn(),
+      onActivity: vi.fn(() => () => {}),
       terminateSession: vi.fn(),
       type: 'coordinator' as const,
     };
@@ -152,12 +161,14 @@ describe('registerBuiltInSurfaces', () => {
       'conv-1',
       {
         spawnBackend,
+        adapterId: 'test-adapter',
         swarm: undefined,
         postMessage: vi.fn(async () => undefined),
         targetBeaconId: 'beacon-9',
         mode: 'active',
         catchUpIntervalMs: 900_000,
         extensionHintPrefix: 'drone-gateway',
+        maxTurnImages: 20,
       }
     );
     await surface.handleMessage({
@@ -167,9 +178,10 @@ describe('registerBuiltInSurfaces', () => {
       conversationKind: 'dm',
     });
     expect(spawnBackend.spawnSession).toHaveBeenCalledWith('conv-1', 'coder', {
+      adapterId: 'test-adapter',
       targetBeaconId: 'beacon-9',
       workingDir: undefined,
-      extensionHint: 'drone-gateway:conv-1',
+      extensionHint: 'drone-gateway:test-adapter:conv-1',
     });
   });
 
@@ -181,6 +193,7 @@ describe('registerBuiltInSurfaces', () => {
       sendMessage: vi.fn(),
       exportContext: vi.fn(),
       importContext: vi.fn(),
+      onActivity: vi.fn(() => () => {}),
       terminateSession: vi.fn(),
       type: 'local' as const,
     };
@@ -191,11 +204,13 @@ describe('registerBuiltInSurfaces', () => {
       'conv-1',
       {
         spawnBackend,
+        adapterId: 'test-adapter',
         swarm: undefined,
         postMessage: vi.fn(async () => undefined),
         mode: 'active',
         catchUpIntervalMs: 900_000,
         extensionHintPrefix: 'drone-gateway',
+        maxTurnImages: 20,
       }
     );
     const result = await surface.handleMessage({

@@ -15,10 +15,21 @@ serves a front-end bundle to the coordinator UI.
 ## What it does
 
 1. **Registers** with the coordinator via `POST /api/beacons` (mTLS), using an
-   Ed25519 identity + TLS cert generated under the data dir. On a local host
-   the coordinator auto-approves it. The node connects to the coordinator's
-   **web port** (`http://127.0.0.1:8080`), which is unencrypted and bound to
-   loopback; registration is auto-approved because the caller is local.
+   Ed25519 identity + TLS cert generated under the data dir. The node connects
+   to the coordinator's **primary (swarm) port**, the same one a beacon uses:
+   `https://` and 3456 by default. The coordinator resolves the node by the
+   presented client certificate's leaf public key (ADR
+   [317](../docs/adr/317-swarm-ca-node-identity.md)), and the node holds a
+   pinned copy of the coordinator certificate, so there is no
+   trust-on-first-use window.
+
+   A remote node registers as pending. Pre-approve it with
+   `--pre-approval-token-path <token-file>`, which redeems a token and marks the
+   node approved (ADR [258](../docs/adr/258-pre-approval-tokens.md)). The
+   unencrypted loopback **web port** (`http://127.0.0.1:8080`) remains as the
+   older transport for a node on the coordinator host; it does not work for a
+   remote node. Set `MCP_SWARM_COORDINATOR_URL` to override the default.
+
 2. **Declares a capability catalog** over the `/ws/beacon` WebSocket:
    - `swarm.session.list` — list agent sessions (`GET /api/sessions`)
    - `swarm.wiki.read` — read a wiki page (`GET /api/wiki/:pageId`)
@@ -59,13 +70,13 @@ Register it with an MCP client (e.g. Claude Code):
 
 ### Environment
 
-| Variable                    | Default                    | Purpose                        |
-| --------------------------- | -------------------------- | ------------------------------ |
-| `MCP_SWARM_COORDINATOR_URL` | `http://127.0.0.1:8080`    | Coordinator to connect to.     |
-| `MCP_SWARM_DATA_DIR`        | `~/.drone-agent/mcp-swarm` | Identity, TLS, token storage.  |
-| `MCP_SWARM_ID`              | `mcp-swarm`                | Node id used for registration. |
-| `MCP_SWARM_HOST`            | `127.0.0.1`                | HTTP bind host.                |
-| `MCP_SWARM_PORT`            | `3460`                     | HTTP bind port.                |
+| Variable                    | Default                    | Purpose                                                                                                                                                          |
+| --------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MCP_SWARM_COORDINATOR_URL` | `http://127.0.0.1:8080`    | Coordinator to connect to. The default is the loopback web port, so it works only on the coordinator host. Set it to `https://<host>:3456` for the primary port. |
+| `MCP_SWARM_DATA_DIR`        | `~/.drone-agent/mcp-swarm` | Identity, TLS, token storage.                                                                                                                                    |
+| `MCP_SWARM_ID`              | `mcp-swarm`                | Node id used for registration.                                                                                                                                   |
+| `MCP_SWARM_HOST`            | `127.0.0.1`                | HTTP bind host.                                                                                                                                                  |
+| `MCP_SWARM_PORT`            | `3460`                     | HTTP bind port.                                                                                                                                                  |
 
 ## Pre-approval tokens
 

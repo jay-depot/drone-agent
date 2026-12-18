@@ -34,6 +34,19 @@ export class LocalSpawnBackend implements SpawnBackend {
   private sessions: Map<string, ManagedAgentSession> = new Map();
   private pending: Map<string, Promise<SpawnSession>> = new Map();
 
+  /**
+   * Backend state is keyed by adapter + conversation (BUG-010): two adapters
+   * can legitimately serve the same conversation ID (e.g. two bot surfaces on
+   * one shared Matrix room), and keying by conversation alone made them race
+   * one spawn slot. Sessions created without an `adapterId` fall back to
+   * conversation-only keying (legacy callers / tests).
+   */
+  private key(conversationId: string, opts?: SpawnSessionOptions): string {
+    return opts?.adapterId
+      ? `${opts.adapterId}::${conversationId}`
+      : conversationId;
+  }
+
   constructor(agentPath?: string) {
     this.agentPath = agentPath || 'drone-agent';
   }
@@ -43,24 +56,25 @@ export class LocalSpawnBackend implements SpawnBackend {
     personaId: string,
     opts?: SpawnSessionOptions
   ): Promise<SpawnSession> {
-    const existing = this.sessions.get(conversationId);
+    const key = this.key(conversationId, opts);
+    const existing = this.sessions.get(key);
     if (existing) {
       return existing.session;
     }
 
     // Concurrent callers for one conversation share a single in-flight spawn
     // so no two child processes are created for the same session.
-    const inFlight = this.pending.get(conversationId);
+    const inFlight = this.pending.get(key);
     if (inFlight) {
       return inFlight;
     }
 
     const promise = this.startSession(conversationId, personaId, opts);
-    this.pending.set(conversationId, promise);
+    this.pending.set(key, promise);
     try {
       return await promise;
     } finally {
-      this.pending.delete(conversationId);
+      this.pending.delete(key);
     }
   }
 
@@ -99,6 +113,7 @@ export class LocalSpawnBackend implements SpawnBackend {
 
     const session: SpawnSession = {
       conversationId,
+      adapterId: opts?.adapterId,
       personaId,
       processId: `pid-${childProcess.pid}`,
       startedAt: Date.now(),
@@ -111,9 +126,11 @@ export class LocalSpawnBackend implements SpawnBackend {
       stderrTail: [],
       reader: createLineInterface({ input: childProcess.stdout! }),
       pending: null,
+      activityListeners: new Set(),
     };
 
-    this.sessions.set(conversationId, managed);
+    const key = this.key(conversationId, opts);
+    this.sessions.set(key, managed);
 
     managed.reader.on('line', line => this.handleLine(managed, line));
     managed.reader.on('close', () => this.failPending(managed));
@@ -140,7 +157,9 @@ export class LocalSpawnBackend implements SpawnBackend {
         `Agent for conversation ${conversationId} exited: code=${code}, signal=${signal}`
       );
       this.failPending(managed);
-      this.sessions.delete(conversationId);
+      // Only remove the map entry if it still points at THIS session: a
+      // restarted session may already own the key (BUG-010 stale-child clobber).
+      if (this.sessions.get(key) === managed) this.sessions.delete(key);
     });
 
     childProcess.on('error', err => {
@@ -148,8 +167,26 @@ export class LocalSpawnBackend implements SpawnBackend {
         `Agent for conversation ${conversationId} error: ${err.message}`
       );
       this.failPending(managed);
-      this.sessions.delete(conversationId);
+      if (this.sessions.get(key) === managed) this.sessions.delete(key);
     });
+
+    // An 'error' event on a child stdio stream (e.g. EPIPE when writing to a
+    // child that died mid-handshake) is NOT an unhandledRejection and would
+    // otherwise escape as an unhandled 'error' event and kill the gateway
+    // (BUG-010). Contain it: log and fail the pending request.
+    for (const stream of [
+      childProcess.stdin,
+      childProcess.stdout,
+      childProcess.stderr,
+    ]) {
+      stream?.on('error', err => {
+        logger.warn(
+          { err, conversationId },
+          `Agent stdio stream error (contained): ${err.message}`
+        );
+        this.failPending(managed);
+      });
+    }
 
     return session;
   }
@@ -169,6 +206,14 @@ export class LocalSpawnBackend implements SpawnBackend {
     } catch {
       logger.warn(`Failed to parse NDJSON line: ${trimmed}`);
       return;
+    }
+
+    for (const cb of managed.activityListeners) {
+      try {
+        cb();
+      } catch {
+        /* listener errors are non-fatal */
+      }
     }
 
     switch (event.kind) {
@@ -274,6 +319,7 @@ export class LocalSpawnBackend implements SpawnBackend {
         ...(opts?.systemReminder
           ? { systemReminder: opts.systemReminder }
           : {}),
+        ...(opts?.images?.length ? { images: opts.images } : {}),
       }) + '\n';
     return this.request<string>(managed, 'chat', () =>
       managed.process.stdin!.write(chatEvent)
@@ -294,6 +340,15 @@ export class LocalSpawnBackend implements SpawnBackend {
     );
   }
 
+  onActivity(session: SpawnSession, cb: () => void): () => void {
+    const managed = this.sessions.get(
+      this.key(session.conversationId, { adapterId: session.adapterId })
+    );
+    if (!managed) return () => {};
+    managed.activityListeners.add(cb);
+    return () => managed.activityListeners.delete(cb);
+  }
+
   async importContext(
     session: SpawnSession,
     data: DronePortableContextExport
@@ -310,7 +365,10 @@ export class LocalSpawnBackend implements SpawnBackend {
   }
 
   async terminateSession(session: SpawnSession): Promise<void> {
-    const managed = this.sessions.get(session.conversationId);
+    const key = this.key(session.conversationId, {
+      adapterId: session.adapterId,
+    });
+    const managed = this.sessions.get(key);
     if (!managed) {
       logger.warn(
         `No active session to terminate for conversation ${session.conversationId}`
@@ -339,11 +397,13 @@ export class LocalSpawnBackend implements SpawnBackend {
       child.kill('SIGTERM');
     }
 
-    this.sessions.delete(session.conversationId);
+    if (this.sessions.get(key) === managed) this.sessions.delete(key);
   }
 
   private requireSession(session: SpawnSession): ManagedAgentSession {
-    const managed = this.sessions.get(session.conversationId);
+    const managed = this.sessions.get(
+      this.key(session.conversationId, { adapterId: session.adapterId })
+    );
     if (!managed) {
       throw new Error(
         `No active session for conversation ${session.conversationId}`
@@ -369,4 +429,6 @@ interface ManagedAgentSession {
   reader: Interface;
   /** The single in-flight request slot (callers serialize per conversation). */
   pending: PendingRequest | null;
+  /** Subscribers notified on every parsed NDJSON line (activity signal). */
+  activityListeners: Set<() => void>;
 }

@@ -1,4 +1,6 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,28 +16,29 @@ import { loadCoordinatorTrust } from '../src/coordinator-trust.js';
 const captured: {
   urls: string[];
   bodies: unknown[];
-  fingerprint: string | undefined;
+  certPem: string | undefined;
   failOn: string | null;
-} = { urls: [], bodies: [], fingerprint: undefined, failOn: null };
+  redeemResponse?: Record<string, unknown>;
+} = { urls: [], bodies: [], certPem: undefined, failOn: null };
 
 vi.mock('../src/coordinator-fetch.js', () => ({
   createCoordinatorFetch: (
     _baseUrl: string,
-    expectedCoordinatorFingerprint?: string
+    expectedCoordinatorCertPem?: string
   ) => {
-    captured.fingerprint = expectedCoordinatorFingerprint;
+    captured.certPem = expectedCoordinatorCertPem;
     return async (url: string, init?: RequestInit) => {
       captured.urls.push(url);
       if (init?.body) captured.bodies.push(JSON.parse(init.body as string));
       if (captured.failOn && url.includes(captured.failOn)) {
         return new Response('boom', { status: 503 });
       }
-      return new Response(JSON.stringify({ status: 'approved' }), {
-        status: 200,
-      });
+      return new Response(
+        JSON.stringify(captured.redeemResponse ?? { status: 'approved' }),
+        { status: 200 }
+      );
     };
   },
-  buildCheckServerIdentity: () => () => undefined,
 }));
 
 vi.mock('../src/logger.js', () => ({
@@ -45,6 +48,48 @@ vi.mock('../src/logger.js', () => ({
 const { redeemPreApprovalToken } =
   await import('../src/pre-approval-redeem.js');
 
+const execFileAsync = promisify(execFile);
+
+/** Forge a parseable (self-signed) leaf PEM for the mock issuer to return. */
+async function forgeLeafPem(): Promise<string> {
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'drone-redeem-leaf-'));
+  const keyPath = path.join(tmpDir, 'k.pem');
+  const csrPath = path.join(tmpDir, 'r.pem');
+  const leafPath = path.join(tmpDir, 'leaf.pem');
+  try {
+    await execFileAsync('openssl', [
+      'genpkey',
+      '-algorithm',
+      'ed25519',
+      '-out',
+      keyPath,
+    ]);
+    await execFileAsync('openssl', [
+      'req',
+      '-new',
+      '-key',
+      keyPath,
+      '-subj',
+      '/CN=forge',
+      '-out',
+      csrPath,
+    ]);
+    await execFileAsync('openssl', [
+      'x509',
+      '-req',
+      '-in',
+      csrPath,
+      '-signkey',
+      keyPath,
+      '-out',
+      leafPath,
+    ]);
+    return await readFile(leafPath, 'utf-8');
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true });
+  }
+}
+
 describe('redeemPreApprovalToken', () => {
   let dataDir: string;
   let tokenPath: string;
@@ -53,15 +98,17 @@ describe('redeemPreApprovalToken', () => {
   beforeEach(async () => {
     captured.urls = [];
     captured.bodies = [];
-    captured.fingerprint = undefined;
+    captured.certPem = undefined;
     captured.failOn = null;
+    captured.redeemResponse = undefined;
     dataDir = await mkdtemp(path.join(os.tmpdir(), 'drone-redeem-'));
     const coordinator = generateBurnKey();
     const burn = generateBurnKey();
     const base = {
       durableId: 'durable-1',
       pubKey: coordinator.publicKey,
-      tlsFingerprint: 'coordfingerprint',
+      tlsCertPem:
+        '-----BEGIN CERTIFICATE-----\ncoordpem\n-----END CERTIFICATE-----',
       burnKey: burn.privateKeyPem,
     };
     token = {
@@ -88,7 +135,7 @@ describe('redeemPreApprovalToken', () => {
       name: 'Node One',
       tokenPath,
     });
-    expect(captured.fingerprint).toBe('coordfingerprint');
+    expect(captured.certPem).toBe(token.tlsCertPem);
     expect(captured.urls).toHaveLength(2);
     expect(captured.urls[0]).toContain('/api/beacons');
     expect(captured.urls[1]).toContain('/api/beacons/trust/redeem');
@@ -105,7 +152,7 @@ describe('redeemPreApprovalToken', () => {
     const trust = await loadCoordinatorTrust(dataDir);
     expect(trust).toEqual({
       coordinatorUrl: 'https://10.0.0.5:3456',
-      tlsFingerprint: 'coordfingerprint',
+      tlsCertPem: token.tlsCertPem,
     });
   });
 
@@ -113,7 +160,7 @@ describe('redeemPreApprovalToken', () => {
     const { writeFile } = await import('node:fs/promises');
     await writeFile(
       tokenPath,
-      JSON.stringify({ ...token, tlsFingerprint: 'tampered' })
+      JSON.stringify({ ...token, tlsCertPem: 'tampered' })
     );
     await expect(
       redeemPreApprovalToken({
@@ -151,6 +198,26 @@ describe('redeemPreApprovalToken', () => {
         tokenPath,
       })
     ).rejects.toThrow(/Redemption failed/);
+  });
+
+  it('offers a CSR and captures the issued client cert to the cache', async () => {
+    const leafPem = await forgeLeafPem();
+    captured.redeemResponse = { status: 'approved', certPem: leafPem };
+    await redeemPreApprovalToken({
+      coordinatorUrl: 'https://10.0.0.5:3456',
+      dataDir,
+      id: 'node-1',
+      name: 'Node One',
+      tokenPath,
+    });
+    const redeemBody = captured.bodies[1] as Record<string, string>;
+    expect(redeemBody.csrPem).toContain('CERTIFICATE REQUEST');
+    const raw = await readFile(
+      path.join(dataDir, 'node-client-cert.pem'),
+      'utf-8'
+    );
+    expect(raw).toContain('BEGIN CERTIFICATE');
+    expect(raw).toContain('BEGIN PRIVATE KEY');
   });
 
   it('does not write the trust file when redemption fails', async () => {

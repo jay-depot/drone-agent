@@ -119,3 +119,9 @@ Time` on every LLM call, re-rendered each call, so the model always knows the
   current time.
 - New module constant file `drone-gateway/src/schedule/constants.ts`; new
   domain modules `catalog.ts`, `wake-prompt.ts`, `invoke.ts`, `service.ts`.
+- **The tick can overlap, so the fire takes an in-flight claim (ADR [321](321-gateway-wakeup-in-flight-claim.md)).**
+  The `void`-ed `setInterval` lets two ticks run at once, and this ADR's
+  read-then-await-then-delete ordering let a tick inside a send longer than
+  15 s fire the same row again. `fireDue` now claims a row before `runWake` and
+  the claim is released in a `finally`; a `postMessage` throw is contained
+  rather than escaping as an unhandled rejection.

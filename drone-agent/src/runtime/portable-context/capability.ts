@@ -25,6 +25,10 @@ import {
   MAX_CONTEXT_SCHEMA_VERSION,
   MIN_CONTEXT_SCHEMA_VERSION,
 } from 'drone-core';
+import {
+  SYSTEM_REMINDER_CLOSE,
+  SYSTEM_REMINDER_OPEN,
+} from '../../shared/system-reminder-envelope.js';
 
 export type PortableContextDeps = {
   sessionManager: {
@@ -64,7 +68,7 @@ function buildContinuationDisclosure(
   unregisteredTools: string[]
 ): string {
   const lines: string[] = [
-    '<system-reminder>',
+    SYSTEM_REMINDER_OPEN,
     `The preceding ${CONTINUATION_DISCLOSURE_MARKER} taken from session ${sourceSessionId} at ${createdAt}.`,
   ];
   if (unregisteredTools.length > 0) {
@@ -75,7 +79,7 @@ function buildContinuationDisclosure(
       )}.`
     );
   }
-  lines.push('</system-reminder>');
+  lines.push(SYSTEM_REMINDER_CLOSE);
   return lines.join('\n');
 }
 

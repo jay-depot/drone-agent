@@ -98,6 +98,7 @@ describe('SwarmMemoryRetriever', () => {
       getBeaconUrl: () => 'http://beacon:3457',
       registerWsHandler: () => () => {},
       getAgentId: () => 'agent-1',
+      sendWsFrame: () => true,
     };
     return new SwarmMemoryRetriever({
       capability,

@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type {
   DroneReasoningLevel,
   DroneSlashCommandSessionManager,
+  DroneImageContent,
 } from 'drone-core';
 import type { DronePluginEngine } from '../runtime/plugin-engine.js';
 
@@ -31,6 +32,36 @@ export function isMidPanelWidget(widget: unknown): widget is MidPanelWidget {
     typeof (widget as MidPanelWidget).id === 'string' &&
     typeof (widget as MidPanelWidget).label === 'string' &&
     typeof (widget as MidPanelWidget).getContent === 'function'
+  );
+}
+
+/** How prominently an alert renders. */
+export type StatusAlertSeverity = 'warning' | 'error';
+
+/** A persistent single-line warning contributed by a plugin. */
+export type StatusAlert = {
+  /** Stable id. Also the React key. */
+  id: string;
+  severity: StatusAlertSeverity;
+  /** One line. No trailing newline. */
+  text: string;
+};
+
+/** A plugin capability that can contribute a status alert. */
+export type StatusAlertProvider = {
+  getStatusAlert: () => StatusAlert | null;
+};
+
+/**
+ * Structural check that a capability can contribute a status alert. Alert
+ * discovery iterates every enabled plugin's capability, so this is the filter
+ * that keeps non-alert capabilities out of the alert bar.
+ */
+export function isStatusAlertProvider(x: unknown): x is StatusAlertProvider {
+  return (
+    typeof x === 'object' &&
+    x !== null &&
+    typeof (x as StatusAlertProvider).getStatusAlert === 'function'
   );
 }
 
@@ -121,7 +152,8 @@ export type DroneTuiOptions = {
       prompt: string,
       onEvent?: (
         event: import('../runtime/conversation-service.js').ConversationEvent
-      ) => void
+      ) => void,
+      images?: DroneImageContent[]
     ) => Promise<string>;
     clearSession: () => void;
     getEstimatedContextUsagePercent: () => Promise<number>;
@@ -174,4 +206,10 @@ export type DroneTuiOptions = {
    * events (e.g. a `--swarm.session-import` summary).
    */
   initialEntries?: ChatEntry[];
+  /**
+   * How often plugin status alerts are polled, in milliseconds. Defaults to
+   * `STATUS_ALERT_POLL_MS`. Tests inject a short value so a clearing alert is
+   * observable without a fake-timer render race.
+   */
+  alertPollMs?: number;
 };

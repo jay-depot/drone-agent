@@ -15,25 +15,36 @@ import {
 } from '../../../src/plugins/swarm/connect.js';
 import { silentLogger } from '../../helpers.js';
 
-/** Minimal fake WebSocket capturing constructed instances. */
-class FakeWebSocket {
-  static instances: FakeWebSocket[] = [];
-  static OPEN = 1;
-  static CLOSED = 3;
-  readyState = FakeWebSocket.OPEN;
-  onopen: (() => void) | null = null;
-  onmessage: ((event: { data: string }) => void) | null = null;
-  onclose: ((event: { code: number; reason: string }) => void) | null = null;
-  onerror: ((event: unknown) => void) | null = null;
+/** Minimal fake of the `ws` library, capturing constructed instances. */
+const { FakeWebSocket } = vi.hoisted(() => {
+  class FakeWebSocket {
+    static instances: FakeWebSocket[] = [];
+    static OPEN = 1;
+    static CLOSED = 3;
+    readyState = FakeWebSocket.OPEN;
+    onopen: (() => void) | null = null;
+    onmessage: ((event: { data: string }) => void) | null = null;
+    onclose: ((event: { code: number; reason: string }) => void) | null = null;
+    onerror: ((event: unknown) => void) | null = null;
 
-  constructor(public url: string) {
-    FakeWebSocket.instances.push(this);
+    constructor(
+      public url: string,
+      _options?: unknown
+    ) {
+      FakeWebSocket.instances.push(this);
+    }
+    on(_event: 'upgrade', _listener: (res: unknown) => void): this {
+      return this;
+    }
+    send(): void {}
+    close(): void {
+      this.readyState = FakeWebSocket.CLOSED;
+    }
   }
-  send(): void {}
-  close(): void {
-    this.readyState = FakeWebSocket.CLOSED;
-  }
-}
+  return { FakeWebSocket };
+});
+
+vi.mock('ws', () => ({ default: FakeWebSocket }));
 
 function makeRegistration(): DronePluginRegistration {
   return {
@@ -162,7 +173,7 @@ describe('swarm beacon connect-retry', () => {
       ].sort()
     );
     expect(capture.slashCommands.map(c => c.command).sort()).toEqual(
-      ['/swarm-memory', '/swarm-session', '/trust-coordinator'].sort()
+      ['/swarm-memory', '/swarm-session'].sort()
     );
     expect(capture.tools).toHaveLength(14);
   });

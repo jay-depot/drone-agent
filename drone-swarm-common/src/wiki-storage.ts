@@ -13,14 +13,22 @@ import { transformOutsideCodeRegions } from 'drone-common';
  */
 const DEFAULT_KB_DIR = './knowledge-base';
 
-let kbDir = DEFAULT_KB_DIR;
+/*
+ * The knowledge-base directory is process-wide state. Store it on globalThis
+ * under a registered Symbol key. Then two copies of this module in one process
+ * share one value. Without this, a second module instance keeps its own copy,
+ * and a set call on one copy does not reach the other.
+ */
+const KB_DIR_KEY = Symbol.for('drone-swarm-common.knowledgeBaseDir');
+
+const globalStore = globalThis as unknown as Record<symbol, string | undefined>;
 
 export function setKnowledgeBaseDir(dir: string): void {
-  kbDir = dir;
+  globalStore[KB_DIR_KEY] = dir;
 }
 
 function getKbDir(): string {
-  return kbDir;
+  return globalStore[KB_DIR_KEY] ?? DEFAULT_KB_DIR;
 }
 
 /**

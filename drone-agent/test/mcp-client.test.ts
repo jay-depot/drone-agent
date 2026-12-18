@@ -27,8 +27,10 @@ import {
 } from 'vitest';
 import {
   createMcpClientConnection,
+  McpAuthRequiredError,
   splitToolResultBlocks,
 } from '../src/plugins/mcp/client.js';
+import type { McpAuthHooks } from '../src/plugins/mcp/client.js';
 import { createMockFetch } from './mcp-fake-server.js';
 import type { MockFetch } from './mcp-fake-server.js';
 import type {
@@ -79,7 +81,8 @@ async function makeConnection(
     onStreamOpened?: () => void;
     onReconnected?: () => void | Promise<void>;
   } = {},
-  roots?: DroneMcpRoot[]
+  roots?: DroneMcpRoot[],
+  auth?: McpAuthHooks
 ) {
   const conn = await createMcpClientConnection({
     serverId: 'demo',
@@ -98,6 +101,7 @@ async function makeConnection(
     onReconnected: callbacks.onReconnected,
     logger: silentLogger,
     roots,
+    auth,
   });
   return conn;
 }
@@ -515,6 +519,113 @@ describe('Mcp-Session-Id', () => {
     expect(call.headers['mcp-session-id']).toBeUndefined();
   });
 });
+
+describe('Mcp-Session-Id recovery after a server restart', () => {
+  // NOTE: mock.callCount() only counts requests that reached the success path,
+  // so a request answered with an injected HTTP error is NOT counted. Assert on
+  // mock.requests (every request, in order) instead.
+  const countOf = (mock: MockFetch, method: string): number =>
+    mock.requests.filter(r => r.method === method).length;
+
+  it('re-initializes and retries once when a session-bearing request 404s', async () => {
+    // A restarted MCP server answers 404 to requests carrying the old session
+    // id. Before the fix the client threw and stayed bricked for the life of
+    // the process, because nothing ever cleared the stale id.
+    const mock = createMockFetch({
+      sessionId: 'sess-abc',
+      httpErrorThenOk: { 'tools/call': { status: 404, times: 1 } },
+    });
+    installFetch(mock);
+
+    const conn = await makeConnection(mock);
+    expect(countOf(mock, 'initialize')).toBe(1);
+
+    // First callTool hits the injected 404, recovers, and retries.
+    const result = await conn.callTool('echo', { hello: 'world' });
+    expect(result).toBeDefined();
+
+    // Re-initialized exactly once, WITHOUT the dead session id...
+    expect(countOf(mock, 'initialize')).toBe(2);
+    const inits = mock.requests.filter(r => r.method === 'initialize');
+    expect(inits[0].headers['mcp-session-id']).toBeUndefined();
+    expect(inits[1].headers['mcp-session-id']).toBeUndefined();
+
+    // ...then completed the handshake on the new session...
+    expect(countOf(mock, 'notifications/initialized')).toBe(1);
+
+    // ...and retried the original call rather than surfacing the 404.
+    const calls = mock.requests.filter(r => r.method === 'tools/call');
+    expect(calls).toHaveLength(2);
+    expect(calls[0].headers['mcp-session-id']).toBe('sess-abc');
+    expect(calls[1].headers['mcp-session-id']).toBe('sess-abc');
+  });
+
+  it('does NOT re-initialize when a 404 arrives on a session-less request', async () => {
+    // Guard clause: with no session id in play a 404 is a genuine routing
+    // error, not a stale session. Recovering there would mask a real
+    // misconfiguration behind a pointless re-init loop.
+    const mock = createMockFetch({ httpErrors: { 'tools/call': 404 } });
+    installFetch(mock);
+
+    const conn = await makeConnection(mock);
+    expect(countOf(mock, 'initialize')).toBe(1);
+
+    await expect(conn.callTool('echo', {})).rejects.toThrow(/404/);
+
+    // No recovery attempted.
+    expect(countOf(mock, 'initialize')).toBe(1);
+    expect(countOf(mock, 'tools/call')).toBe(1);
+  });
+
+  it('surfaces an error when the re-initialize itself fails', async () => {
+    // A dead session AND a failing recovery must produce a diagnosable error,
+    // not a silent retry loop. The first initialize must succeed (so a
+    // connection exists); only the RECOVERY initialize fails.
+    const mock = createMockFetch({
+      sessionId: 'sess-abc',
+      httpErrors: { 'tools/call': 404 },
+    });
+    installFetch(mock);
+
+    const inner = mock.fetch;
+    let initCalls = 0;
+    globalThis.fetch = (async (input: never, init: never) => {
+      const body =
+        init && typeof (init as { body?: unknown }).body === 'string'
+          ? ((init as { body: string }).body ?? '')
+          : '';
+      if (body.includes('"initialize"')) {
+        initCalls += 1;
+        // Fail only the recovery initialize (the second one).
+        if (initCalls > 1) return nonOkResponse(503);
+      }
+      return inner(input, init);
+    }) as unknown as typeof fetch;
+
+    const conn = await makeConnection(mock);
+    expect(countOf(mock, 'initialize')).toBe(1);
+
+    await expect(conn.callTool('echo', {})).rejects.toThrow(
+      /session recovery failed/
+    );
+  });
+});
+
+/** Minimal non-ok Response stand-in for the recovery-failure test. */
+function nonOkResponse(status: number): Response {
+  return {
+    ok: false,
+    status,
+    statusText: `HTTP ${status}`,
+    headers: new Headers(),
+    async text() {
+      return '';
+    },
+    async json() {
+      return {};
+    },
+  } as unknown as Response;
+}
 
 describe('resources and prompts normalization', () => {
   it('normalizes resources with uri/name/description', async () => {
@@ -1047,5 +1158,80 @@ describe('splitToolResultBlocks', () => {
     const result = splitToolResultBlocks({ someField: 'x' });
     expect(result.content).toBe('');
     expect(result.images).toBeUndefined();
+  });
+});
+
+describe('oauth auth hooks', () => {
+  it('calls the auth header provider on each request', async () => {
+    const mock = currentMock!;
+    let calls = 0;
+    const auth: McpAuthHooks = {
+      getAuthHeaders: async () => {
+        calls += 1;
+        return { Authorization: `Bearer tok-${calls}` };
+      },
+    };
+    await makeConnection(mock, {}, {}, {}, undefined, auth);
+    const init = mock.lastRequest('initialize');
+    expect(init!.headers['authorization']).toBe('Bearer tok-1');
+    expect(calls).toBeGreaterThanOrEqual(1);
+  });
+
+  it('lets a static Authorization header win over the OAuth header', async () => {
+    const mock = currentMock!;
+    const auth: McpAuthHooks = {
+      getAuthHeaders: async () => ({ Authorization: 'Bearer oauth' }),
+    };
+    await makeConnection(
+      mock,
+      { headers: { Authorization: 'Bearer static' } },
+      {},
+      {},
+      undefined,
+      auth
+    );
+    const init = mock.lastRequest('initialize');
+    expect(init!.headers['authorization']).toBe('Bearer static');
+  });
+
+  it('retries once after a 401 when the refresh succeeds', async () => {
+    const mock = createMockFetch({
+      httpErrorThenOk: {
+        'tools/list': { status: 401, times: 1 },
+      },
+    });
+    installFetch(mock);
+    let token = 'old';
+    const auth: McpAuthHooks = {
+      getAuthHeaders: async () => ({ Authorization: `Bearer ${token}` }),
+      onUnauthorized: async () => {
+        token = 'new';
+        return true;
+      },
+    };
+    const conn = await makeConnection(mock, {}, {}, {}, undefined, auth);
+    const tools = await conn.listTools();
+    expect(tools.length).toBeGreaterThan(0);
+    const requests = mock.requests.filter(r => r.method === 'tools/list');
+    expect(requests.length).toBe(2);
+    expect(requests.at(-1)!.headers['authorization']).toBe('Bearer new');
+  });
+
+  it('throws McpAuthRequiredError and reports when the refresh fails', async () => {
+    const mock = createMockFetch({
+      httpErrorThenOk: {
+        'tools/list': { status: 401, times: 1 },
+      },
+    });
+    installFetch(mock);
+    const onAuthRequired = vi.fn();
+    const auth: McpAuthHooks = {
+      getAuthHeaders: async () => ({ Authorization: 'Bearer old' }),
+      onUnauthorized: async () => false,
+      onAuthRequired,
+    };
+    const conn = await makeConnection(mock, {}, {}, {}, undefined, auth);
+    await expect(conn.listTools()).rejects.toBeInstanceOf(McpAuthRequiredError);
+    expect(onAuthRequired).toHaveBeenCalledWith('401 Unauthorized');
   });
 });

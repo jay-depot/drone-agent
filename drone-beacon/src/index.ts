@@ -1,7 +1,7 @@
 import fastify from 'fastify';
 import '@fastify/websocket';
+import { pathToFileURL } from 'node:url';
 import {
-  defaultEmbeddingConfig,
   defaultRankingConfig,
   defaultWikiIndexConfig,
   loadConfigFile,
@@ -14,6 +14,7 @@ import {
   type WikiIndexConfig,
 } from 'drone-swarm-common';
 import { initEmbedding, resolveEmbeddingSpec } from './embedding-init.js';
+import { defaultEmbeddingConfig } from './embedding/configure.js';
 import { SearchIndexer } from './search-indexer.js';
 import { WikiIndexer } from './wiki-indexer.js';
 import {
@@ -36,6 +37,7 @@ import {
   registerRoutes,
   setCoordinatorClient,
   setBeaconAddress,
+  setBeaconUseHttps,
   setBeaconInfo,
   triggerCoordinatorSync,
   setSearchIndexer,
@@ -48,13 +50,11 @@ import {
   setOutboxEnabled,
 } from './coordinator-client.js';
 import { createOutboxFlusher } from './outbox-flusher.js';
+import { createClientCertEnrollment } from 'drone-swarm-common';
 import { resolveDroneExecutable } from 'drone-core';
 import {
   initCoordinatorTrust,
-  setPendingCoordinatorFingerprint,
-  getTrustedCoordinatorFingerprint,
-  confirmCoordinatorFingerprint,
-  getPendingCoordinatorFingerprint,
+  getCoordinatorCertPem,
   setBeaconApproved,
   isCoordinatorTrusted,
 } from './coordinator-trust.js';
@@ -84,7 +84,14 @@ import {
   getTlsOptions,
   setTlsLogger,
 } from 'drone-swarm-common/tls';
-import { loadOrCreateIdentity } from 'drone-swarm-common';
+import {
+  loadOrCreateIdentity,
+  resolveBeaconId,
+  DEFAULT_COORDINATOR_PORT,
+  DEFAULT_COORDINATOR_USE_HTTPS,
+  DEFAULT_COORDINATOR_REQUEST_TIMEOUT_MS,
+  redeemPreApprovalToken,
+} from 'drone-swarm-common';
 import { setKnowledgeBaseDir } from 'drone-swarm-common/wiki-storage';
 
 const DEFAULT_PORT = 3457;
@@ -99,17 +106,25 @@ const DEFAULT_RATE_LIMIT_MAX = 1000;
 const DEFAULT_RATE_LIMIT_WINDOW_MS = 60000;
 const DEFAULT_COMMAND_TIMEOUT_MS = 300000;
 
+function readBoolEnv(name: string, fallback: boolean): boolean {
+  const raw = process.env[name];
+  if (raw === undefined) return fallback;
+  if (raw === 'true' || raw === '1') return true;
+  if (raw === 'false' || raw === '0') return false;
+  console.warn(`Ignoring ${name}="${raw}" (expected true or false).`);
+  return fallback;
+}
+
 interface Config {
   port: number;
   host: string;
   configDir: string;
   dbPath: string;
-  command: 'serve' | 'confirm-coordinator-fingerprint';
-  confirmFingerprint?: string;
+  preApprovalTokenPath?: string;
   coordinatorHost?: string;
   coordinatorPort?: number;
   coordinatorUseHttps: boolean;
-  beaconId: string;
+  beaconId?: string;
   beaconName: string;
   useHttps: boolean;
   spawnAgentPath: string;
@@ -125,7 +140,7 @@ interface Config {
   wikiIndex?: WikiIndexConfig;
 }
 
-async function parseArgs(): Promise<Config> {
+export async function parseArgs(): Promise<Config> {
   const args = process.argv.slice(2);
   let fileConfig: ServerConfigFile | undefined;
   const flagOverrides: { port?: number; host?: string; dbPath?: string } = {};
@@ -134,7 +149,6 @@ async function parseArgs(): Promise<Config> {
     host: DEFAULT_HOST,
     configDir: DEFAULT_CONFIG_DIR,
     dbPath: path.join(DEFAULT_CONFIG_DIR, DEFAULT_DB_FILENAME),
-    beaconId: `beacon-${Date.now()}`,
     beaconName: 'default-beacon',
     spawnAgentPath: DEFAULT_SPAWN_AGENT_PATH,
     spawnTimeoutMs: DEFAULT_SPAWN_TIMEOUT_MS,
@@ -149,9 +163,11 @@ async function parseArgs(): Promise<Config> {
     coordinatorPort: process.env.COORDINATOR_PORT
       ? parseInt(process.env.COORDINATOR_PORT, 10)
       : undefined,
-    coordinatorUseHttps: process.env.COORDINATOR_HTTPS === 'true',
+    coordinatorUseHttps: readBoolEnv(
+      'COORDINATOR_HTTPS',
+      DEFAULT_COORDINATOR_USE_HTTPS
+    ),
     useHttps: process.env.BEACON_HTTPS === 'true',
-    command: 'serve',
   };
 
   for (let i = 0; i < args.length; i++) {
@@ -183,6 +199,8 @@ async function parseArgs(): Promise<Config> {
       config.coordinatorPort = parseInt(args[++i], 10);
     } else if (arg === '--coordinator-https') {
       config.coordinatorUseHttps = true;
+    } else if (arg === '--no-coordinator-https') {
+      config.coordinatorUseHttps = false;
     } else if (arg === '--id' && i + 1 < args.length) {
       config.beaconId = args[++i];
     } else if (arg === '--name' && i + 1 < args.length) {
@@ -203,15 +221,15 @@ async function parseArgs(): Promise<Config> {
       config.rateLimitMax = parseInt(args[++i], 10);
     } else if (arg === '--rate-limit-window-ms' && i + 1 < args.length) {
       config.rateLimitWindowMs = parseInt(args[++i], 10);
-    } else if (
-      arg === '--confirm-coordinator-fingerprint' &&
-      i + 1 < args.length
-    ) {
-      config.command = 'confirm-coordinator-fingerprint';
-      config.confirmFingerprint = args[++i];
+    } else if (arg === '--pre-approval-token-path' && i + 1 < args.length) {
+      config.preApprovalTokenPath = args[++i];
+    } else if (arg.startsWith('--pre-approval-token-path=')) {
+      config.preApprovalTokenPath = arg.slice(
+        '--pre-approval-token-path='.length
+      );
     } else if (arg === '--help' || arg === '-h') {
       console.log(
-        `\ndrone-beacon [options]\n\nOptions:\n  --port <n>                   Port to listen on (default: ${DEFAULT_PORT})\n  --host <h>                   Host to bind to (default: ${DEFAULT_HOST})\n  --config-dir <dir>           Configuration directory (default: ${DEFAULT_CONFIG_DIR})\n  --db <path>                  Path to SQLite database (default: <config-dir>/${DEFAULT_DB_FILENAME})\n  --coordinator-host <h>       Host of the coordinator to connect to\n  --coordinator-port <n>       Port of the coordinator (default: ${DEFAULT_PORT + 1})\n  --coordinator-https          Use HTTPS for coordinator connection\n  --confirm-coordinator-fingerprint <fp>  Confirm the coordinator TLS fingerprint (TOFU)\n  --id <id>                    Beacon ID (auto-generated by default)\n  --name <name>                Beacon name (default: default-beacon)\n  --https                      Enable HTTPS server\n  --no-https                   Disable HTTPS server (default)\n  --spawn-agent-path <path>    Path to drone-agent binary (default: ${DEFAULT_SPAWN_AGENT_PATH})\n  --spawn-timeout-ms <n>       Timeout for agent to connect (default: ${DEFAULT_SPAWN_TIMEOUT_MS})\n  --max-concurrent-spawns <n>  Max concurrent spawned agents (default: ${DEFAULT_MAX_CONCURRENT_SPAWNS})\n  --sync-interval-minutes <n>  Interval for periodic coordinator sync (default: ${DEFAULT_SYNC_INTERVAL_MINUTES})\n\n  --config-file <path>         Load settings from a JSON config file (flags override file values)\n                               The file may set a wikiIndex block: sweepIntervalMs,\n                               pacingMs and writeReindexDebounceMs.\n  --help                       Show this help message\n      `
+        `\ndrone-beacon [options]\n\nOptions:\n  --port <n>                   Port to listen on (default: ${DEFAULT_PORT})\n  --host <h>                   Host to bind to (default: ${DEFAULT_HOST})\n  --config-dir <dir>           Configuration directory (default: ${DEFAULT_CONFIG_DIR})\n  --db <path>                  Path to SQLite database (default: <config-dir>/${DEFAULT_DB_FILENAME})\n  --coordinator-host <h>       Host of the coordinator to connect to\n  --coordinator-port <n>       Port of the coordinator (default: ${DEFAULT_COORDINATOR_PORT})\n  --coordinator-https          Use HTTPS for the coordinator connection (default)\n  --no-coordinator-https       Use plain HTTP for the coordinator connection\n  --pre-approval-token-path <path>  Redeem a coordinator pre-approval token at startup\n  --id <id>                    Beacon ID (auto-generated by default)\n  --name <name>                Beacon name (default: default-beacon)\n  --https                      Enable HTTPS server\n  --no-https                   Disable HTTPS server (default)\n  --spawn-agent-path <path>    Path to drone-agent binary (default: ${DEFAULT_SPAWN_AGENT_PATH})\n  --spawn-timeout-ms <n>       Timeout for agent to connect (default: ${DEFAULT_SPAWN_TIMEOUT_MS})\n  --max-concurrent-spawns <n>  Max concurrent spawned agents (default: ${DEFAULT_MAX_CONCURRENT_SPAWNS})\n  --sync-interval-minutes <n>  Interval for periodic coordinator sync (default: ${DEFAULT_SYNC_INTERVAL_MINUTES})\n\n  --config-file <path>         Load settings from a JSON config file (flags override file values)\n                               The file may set a wikiIndex block: sweepIntervalMs,\n                               pacingMs and writeReindexDebounceMs.\n  --help                       Show this help message\n      `
       );
       process.exit(0);
     }
@@ -257,35 +275,24 @@ async function parseArgs(): Promise<Config> {
   }
 
   if (config.coordinatorHost && !config.coordinatorPort) {
-    config.coordinatorPort = DEFAULT_PORT + 1;
+    config.coordinatorPort = DEFAULT_COORDINATOR_PORT;
   }
 
   return config;
 }
 
-async function main() {
+export async function main() {
   const config = await parseArgs();
 
-  if (config.command === 'confirm-coordinator-fingerprint') {
-    if (!config.confirmFingerprint) {
-      console.error(
-        'Error: --confirm-coordinator-fingerprint requires a fingerprint argument'
-      );
-      console.log('Usage: drone-beacon --confirm-coordinator-fingerprint <fp>');
-      process.exit(1);
-    }
-    initCoordinatorTrust(config.configDir);
-    const ok = confirmCoordinatorFingerprint(config.confirmFingerprint);
-    if (!ok) {
-      process.exit(1);
-    }
-    process.exit(0);
-  }
+  // Resolve a stable beacon id: an explicit --id wins, else reuse the id the
+  // identity file already holds, else mint one. This keeps the keypair stable
+  // across restarts (the identity file is keyed on the id).
+  const beaconId = await resolveBeaconId(config.beaconId, config.configDir);
 
   if (config.sessionEnd) {
     configureSessionEndHook({
       trigger: config.sessionEnd,
-      beaconId: config.beaconId,
+      beaconId,
       commandTimeoutMs:
         config.sessionEnd.type === 'command' &&
         config.sessionEnd.commandTimeoutMs !== undefined
@@ -313,21 +320,22 @@ async function main() {
   // Initialize database at the model's vector width.
   initDatabase(config.dbPath, embeddingSpec.dimensions);
 
-  // Build the embedding provider. Any failure is fatal: there is no fallback.
-  let embedding;
-  try {
-    embedding = await initEmbedding(
-      embeddingConfig,
-      path.join(config.configDir, 'embedding-models')
+  // Build the embedding provider. A backend failure disables search but does
+  // not stop the beacon.
+  const embedding =
+    embeddingConfig.enabled !== false
+      ? await initEmbedding(
+          embeddingConfig,
+          path.join(config.configDir, 'embedding-models')
+        )
+      : null;
+  if (embedding) {
+    logger.info(`Embedding provider ready: ${embedding.fingerprint}`);
+  } else {
+    logger.warn(
+      'Embedding provider disabled; search endpoints will return 503'
     );
-  } catch (err) {
-    console.error(`Error: ${err instanceof Error ? err.message : String(err)}`);
-    console.error(
-      'Fix the "embedding" block in the beacon config file, or set OLLAMA_HOST for the ollama backend.'
-    );
-    process.exit(1);
   }
-  logger.info(`Embedding provider ready: ${embedding.fingerprint}`);
 
   const repairedPersonas = backfillPersonaMetadata();
   if (repairedPersonas > 0) {
@@ -345,9 +353,9 @@ async function main() {
   }
   // Initialize search indexer
   const searchIndexer = new SearchIndexer(
-    embedding.provider,
+    embedding?.provider,
     5 * 60 * 1000,
-    embedding.fingerprint
+    embedding?.fingerprint ?? ''
   );
   setSearchIndexer(searchIndexer);
   searchIndexer.startPeriodicSweep();
@@ -358,9 +366,9 @@ async function main() {
   // Initialize wiki indexer over the merged (beacon + coordinator) corpus
   const wiki = config.wikiIndex ?? defaultWikiIndexConfig();
   const wikiIndexer = new WikiIndexer(
-    embedding.provider,
+    embedding?.provider,
     wiki.sweepIntervalMs,
-    embedding.fingerprint,
+    embedding?.fingerprint ?? '',
     wiki.pacingMs
   );
   setWikiIndexer(wikiIndexer);
@@ -370,10 +378,7 @@ async function main() {
   setKnowledgeBaseDir(path.join(config.configDir, 'knowledge-base'));
 
   // Load or create beacon identity (Ed25519 keypair)
-  const identity = await loadOrCreateIdentity(
-    config.beaconId,
-    config.configDir
-  );
+  const identity = await loadOrCreateIdentity(beaconId, config.configDir);
   logger.info(
     `Beacon identity loaded (public key: ${identity.publicKeyHex.slice(0, 16)}...)`
   );
@@ -396,6 +401,8 @@ async function main() {
     maxConcurrentSpawns: config.maxConcurrentSpawns,
     beaconHost: config.host === '0.0.0.0' ? 'localhost' : config.host,
     beaconPort: config.port,
+    useHttps: config.useHttps,
+    beaconCertPath: path.join(config.configDir, 'beacon-cert.pem'),
   };
   initSpawner(spawnerConfig);
   logger.info(
@@ -414,9 +421,10 @@ async function main() {
     config.host === '0.0.0.0' ? 'localhost' : config.host,
     config.port
   );
+  setBeaconUseHttps(config.useHttps);
 
   setBeaconInfo({
-    id: config.beaconId,
+    id: beaconId,
     name: config.beaconName,
     coordinatorHost: config.coordinatorHost ?? null,
     coordinatorPort: config.coordinatorPort ?? null,
@@ -424,25 +432,57 @@ async function main() {
 
   // Set up coordinator client if configured
   let coordinatorClient: CoordinatorClient | undefined;
+  let clientCertHolder: { certPem: string; keyPem: string } | undefined;
+  let clientCertEnrollment:
+    ReturnType<typeof createClientCertEnrollment> | undefined;
   if (config.coordinatorHost && config.coordinatorPort) {
-    initCoordinatorTrust(config.configDir);
-    const coordinatorTlsFingerprint = getTrustedCoordinatorFingerprint();
+    const coordinatorBase = `${config.coordinatorUseHttps ? 'https' : 'http'}://${config.coordinatorHost}:${config.coordinatorPort}`;
+
+    if (config.preApprovalTokenPath) {
+      await redeemPreApprovalToken({
+        coordinatorUrl: coordinatorBase,
+        dataDir: config.configDir,
+        id: beaconId,
+        name: config.beaconName,
+        tokenPath: config.preApprovalTokenPath,
+        identityFilename: 'beacon-identity.json',
+        tlsServiceName: 'beacon',
+        host: config.host === '0.0.0.0' ? 'localhost' : config.host,
+        port: config.port,
+      });
+      logger.info('Pre-approval token redeemed');
+    }
+
+    await initCoordinatorTrust({
+      configDir: config.configDir,
+      coordinatorUrl: coordinatorBase,
+      coordinatorHost: config.coordinatorHost,
+    });
+    const coordinatorCertPem = getCoordinatorCertPem();
+
+    // ADR 317: when the coordinator link is HTTPS, present a mutable
+    // client-cert holder as the mTLS identity. Seeded with the legacy RSA
+    // pair (D11 transition); the enrollment timer swaps in the CA-issued
+    // cert once the node holds one, and per-request readers (pinned fetch,
+    // WS reconnect) pick up the swap with no re-wiring.
+    clientCertHolder = config.coordinatorUseHttps
+      ? { certPem: tlsIdentity.certPem, keyPem: tlsIdentity.keyPem }
+      : undefined;
 
     const coordinatorClientOptions: CoordinatorClientOptions = {
       identity,
       tlsIdentity,
+      clientCert: clientCertHolder,
       useHttps: config.coordinatorUseHttps,
-      coordinatorTlsFingerprint,
-      onFirstCoordinatorFingerprint: fp => {
-        setPendingCoordinatorFingerprint(fp);
-      },
+      expectedCoordinatorCertPem: coordinatorCertPem,
+      timeoutMs: DEFAULT_COORDINATOR_REQUEST_TIMEOUT_MS,
     };
 
     coordinatorClient = createCoordinatorClient(
       {
         host: config.coordinatorHost,
         port: config.coordinatorPort,
-        beaconId: config.beaconId,
+        beaconId,
         beaconName: config.beaconName,
       },
       coordinatorClientOptions
@@ -452,8 +492,11 @@ async function main() {
 
     // Start the reverse-channel WebSocket client so the coordinator can push
     // spawn/message commands to this beacon (instead of calling it inbound).
-    const coordinatorBase = `${config.coordinatorUseHttps ? 'https' : 'http'}://${config.coordinatorHost}:${config.coordinatorPort}`;
-    startCoordinatorWsClient(coordinatorBase, tlsIdentity);
+    startCoordinatorWsClient(
+      coordinatorBase,
+      clientCertHolder ?? tlsIdentity,
+      coordinatorCertPem
+    );
 
     try {
       const result = await coordinatorClient.registerBeacon(
@@ -463,21 +506,6 @@ async function main() {
 
       if (result.status === 'approved') {
         setBeaconApproved(true);
-      }
-
-      // Test/integration opt-in: confirm the coordinator's TLS fingerprint
-      // without the compare-only human handshake. The fingerprint was
-      // observed on the very connection that performed registration, and
-      // the coordinator already verified this beacon's certificate, so the
-      // trust-on-first-use basis is the registration connection itself.
-      if (
-        process.env.BEACON_AUTO_CONFIRM_COORDINATOR_FINGERPRINT === 'true' &&
-        result.status === 'approved'
-      ) {
-        const pending = getPendingCoordinatorFingerprint();
-        if (pending) {
-          confirmCoordinatorFingerprint(pending);
-        }
       }
 
       if (result.status === 'pending') {
@@ -529,6 +557,21 @@ async function main() {
       logger.warn(
         `Failed to register with coordinator: ${err}. Running in offline mode.`
       );
+    }
+
+    // ADR 317: with an HTTPS coordinator link, keep a CA-issued client cert
+    // enrolled and renewed. Starts even when registration failed — the timer
+    // retries every 60 s until the node holds a cert.
+    if (config.coordinatorUseHttps && clientCertHolder) {
+      clientCertEnrollment = createClientCertEnrollment({
+        configDir: config.configDir,
+        nodeId: beaconId,
+        identity,
+        issue: csr => coordinatorClient!.issueClientCert(csr),
+        holder: clientCertHolder,
+      });
+      clientCertEnrollment.start();
+      logger.info('Client-cert enrollment scheduled (ADR 317)');
     }
   }
 
@@ -623,9 +666,9 @@ async function main() {
     setOutboxEnabled(true);
     outboxFlusher = createOutboxFlusher({
       getBaseUrl: () => coordinatorClient?.getBaseUrl(),
-      tlsIdentity,
-      expectedCoordinatorFingerprint: getTrustedCoordinatorFingerprint(),
-      onFirstFingerprint: fp => setPendingCoordinatorFingerprint(fp),
+      tlsIdentity: clientCertHolder ?? tlsIdentity,
+      expectedCoordinatorCertPem: getCoordinatorCertPem(),
+      timeoutMs: DEFAULT_COORDINATOR_REQUEST_TIMEOUT_MS,
       intervalMs: Math.min(config.syncIntervalMinutes * 60 * 1000, 60000),
     });
     outboxFlusher.start();
@@ -648,6 +691,7 @@ async function main() {
       clearInterval(spawnRootsRescanInterval);
     }
     outboxFlusher?.stop();
+    clientCertEnrollment?.stop();
 
     cleanupAllSpawns();
     await app.close();
@@ -673,4 +717,9 @@ async function main() {
   }
 }
 
-main();
+if (
+  process.argv[1] !== undefined &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
+  main();
+}

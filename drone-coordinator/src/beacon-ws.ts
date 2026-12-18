@@ -182,8 +182,19 @@ function forwardCommand(
   );
 }
 
-/** Forward an `inject` frame to the target session's host beacon. */
-function handleInjectFrame(beaconId: string, msg: IncomingMessage): void {
+/**
+ * Relay an `inject` frame to the target session's host beacon and, for a
+ * `tools` injection, report the beacon's verdict back to the originating node.
+ *
+ * The verdict is what makes a node's `injectTools()` honest: `applied: true`
+ * means the target agent registered the capabilities in its session, not that
+ * a socket write succeeded. Fragments and reminders carry no readiness signal,
+ * so they are fire-and-forget as before.
+ */
+async function handleInjectFrame(
+  beaconId: string,
+  msg: IncomingMessage
+): Promise<void> {
   const frame = msg as unknown as DroneInjectFrame;
   const hostBeaconId = resolveHostBeacon(frame.target);
   if (!hostBeaconId) {
@@ -197,11 +208,46 @@ function handleInjectFrame(beaconId: string, msg: IncomingMessage): void {
     hostBeaconId,
     tools: frame.tools,
   });
-  forwardCommand(hostBeaconId, 'inject', {
+
+  const payload = {
     extensionId: beaconId,
     ...frame,
     tools: resolveToolSelections(beaconId, frame.tools),
-  });
+  };
+
+  if (frame.kind !== 'tools') {
+    forwardCommand(hostBeaconId, 'inject', payload);
+    return;
+  }
+
+  let applied = false;
+  try {
+    const res = await sendBeaconCommand(hostBeaconId, 'inject', payload);
+    applied = Boolean(
+      res.ok &&
+      typeof res.body === 'object' &&
+      res.body !== null &&
+      (res.body as { applied?: unknown }).applied === true
+    );
+  } catch (err) {
+    // Best-effort transport: a beacon that never answers leaves the node to
+    // time out on its own and treat the injection as unconfirmed.
+    logger.warn(`inject: beacon ${hostBeaconId} did not confirm: ${err}`);
+  }
+
+  const conn = connections.get(beaconId);
+  if (conn) {
+    conn.ws.send(
+      JSON.stringify({ type: 'injectResult', id: frame.id, applied }),
+      (err?: Error) => {
+        if (err) {
+          logger.warn(
+            `inject: failed to report verdict to node ${beaconId}: ${err}`
+          );
+        }
+      }
+    );
+  }
 }
 
 /**
@@ -269,7 +315,9 @@ function dispatchIncoming(beaconId: string, raw: string): void {
       handleManifestFrame(beaconId, msg);
       return;
     case 'inject':
-      void handleInjectFrame(beaconId, msg);
+      void handleInjectFrame(beaconId, msg).catch(err =>
+        logger.warn(`inject: frame handling failed: ${err}`)
+      );
       return;
     case 'inject-remove':
       void handleInjectRemoveFrame(beaconId, msg);

@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { mkdtemp, writeFile, rm, chmod } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   applyAgentConfigLayer,
   deepMerge,
@@ -12,6 +15,7 @@ import {
   type DroneImageContent,
   type PartialDroneAgentConfig,
   commandExistsOnPath,
+  defaultStandardDirs,
   resolveDroneExecutable,
 } from '../src/index.js';
 
@@ -79,10 +83,13 @@ describe('createDefaultAgentConfig', () => {
     expect(config.ollama.model).toBeTruthy();
     expect(config.session.contextWindowTokens).toBeGreaterThan(0);
     expect(config.session.responseReserveTokens).toBeGreaterThan(0);
+    expect(config.session.maxToolResultTokensPercent).toBe(15);
+    expect(config.session.maxToolBatchTokensPercent).toBe(30);
     expect(config.lsp.servers).toEqual({});
     expect(config.mcp.servers).toEqual({});
     expect(config.compaction.strategy).toBe('summary-drop');
     expect(config.compaction.nudgeMarginPercent).toBe(10);
+    expect(config.file).toEqual({ globMaxResults: 500, listMaxResults: 500 });
   });
 
   it('returns a fresh object each call', () => {
@@ -128,6 +135,16 @@ describe('createDefaultAgentConfig', () => {
     ).toThrow();
   });
 
+  it('accepts swarm.beaconCertPath through the schema', () => {
+    const parsed = parseConfigWithSchema(
+      { swarm: { beaconCertPath: '/home/u/.drone-beacon/beacon-cert.pem' } },
+      'test'
+    );
+    expect(parsed.swarm?.beaconCertPath).toBe(
+      '/home/u/.drone-beacon/beacon-cert.pem'
+    );
+  });
+
   it('leaves search.paths[].ragSource undefined by default', () => {
     const config = createDefaultAgentConfig();
     expect(config.search.paths).toEqual([]);
@@ -157,6 +174,77 @@ describe('createDefaultAgentConfig', () => {
     expect(() =>
       parseConfigWithSchema(
         { search: { paths: [{ path: '/a', ragSource: 'yes' }] } },
+        'test'
+      )
+    ).toThrow();
+  });
+
+  it('accepts a streamable_http server with a valid auth block', () => {
+    const parsed = parseConfigWithSchema(
+      {
+        mcp: {
+          servers: {
+            github: {
+              transport: 'streamable_http',
+              url: 'https://example.com/mcp',
+              auth: {
+                enabled: true,
+                clientId: 'client-abc',
+                scopes: ['read', 'write'],
+                callbackPort: 38123,
+                resourceIndicator: false,
+              },
+            },
+          },
+        },
+      },
+      'test'
+    );
+    const server = parsed.mcp?.servers?.['github'];
+    expect(server?.transport).toBe('streamable_http');
+    if (server?.transport !== 'streamable_http') throw new Error('unreachable');
+    expect(server.auth).toEqual({
+      enabled: true,
+      clientId: 'client-abc',
+      scopes: ['read', 'write'],
+      callbackPort: 38123,
+      resourceIndicator: false,
+    });
+  });
+
+  it('rejects an auth block with a non-boolean enabled', () => {
+    expect(() =>
+      parseConfigWithSchema(
+        {
+          mcp: {
+            servers: {
+              github: {
+                transport: 'streamable_http',
+                url: 'https://example.com/mcp',
+                auth: { enabled: 'yes' },
+              },
+            },
+          },
+        },
+        'test'
+      )
+    ).toThrow();
+  });
+
+  it('rejects an auth block with a non-integer callbackPort', () => {
+    expect(() =>
+      parseConfigWithSchema(
+        {
+          mcp: {
+            servers: {
+              github: {
+                transport: 'streamable_http',
+                url: 'https://example.com/mcp',
+                auth: { enabled: true, callbackPort: 0 },
+              },
+            },
+          },
+        },
         'test'
       )
     ).toThrow();
@@ -275,6 +363,36 @@ describe('applyAgentConfigLayer', () => {
     expect(merged.mcp.retryCount).toBe(5);
     expect(Object.keys(merged.mcp.servers)).toEqual(['remote']);
     expect(merged.mcp.compatibilityMode).toBe(base.mcp.compatibilityMode);
+  });
+
+  it('replaces a same-name MCP server entry, dropping the base auth block', () => {
+    const userConfig = applyAgentConfigLayer(base, {
+      mcp: {
+        servers: {
+          github: {
+            transport: 'streamable_http',
+            url: 'https://user.example.com/mcp',
+            auth: { enabled: true, clientId: 'user-client' },
+          },
+        },
+      },
+    });
+    const merged = applyAgentConfigLayer(userConfig, {
+      mcp: {
+        servers: {
+          github: {
+            transport: 'streamable_http',
+            url: 'https://project.example.com/mcp',
+            auth: { enabled: true, clientId: 'project-client' },
+          },
+        },
+      },
+    });
+    const server = merged.mcp.servers['github'];
+    expect(server.transport).toBe('streamable_http');
+    if (server.transport !== 'streamable_http') throw new Error('unreachable');
+    expect(server.auth?.clientId).toBe('project-client');
+    expect(server.url).toBe('https://project.example.com/mcp');
   });
 
   it('keeps the base server map when the layer omits servers', () => {
@@ -612,5 +730,95 @@ describe('resolveDroneExecutable', () => {
         fallbackArgv1: '/also/definitely/not/real',
       })
     ).rejects.toThrow(/fallback path/);
+  });
+
+  it('resolves a bare name from a standard install directory when PATH misses it', async () => {
+    const tmpDir = await mkdtemp(join(tmpdir(), 'drone-resolve-'));
+    try {
+      const fakeExecutable = join(tmpDir, 'drone-agent-fake');
+      await writeFile(fakeExecutable, '#!/bin/sh\nexit 0\n');
+      await chmod(fakeExecutable, 0o755);
+
+      const result = await resolveDroneExecutable({
+        commandName: 'drone-agent-fake',
+        env: { PATH: '/nonexistent' },
+        standardDirs: [tmpDir],
+      });
+
+      expect(result).toBe(fakeExecutable);
+    } finally {
+      await rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('names the PATH in effect and the absolute-path config keys in the error', async () => {
+    let message = '';
+    try {
+      await resolveDroneExecutable({
+        commandName: 'no-such-binary-xyz',
+        env: { PATH: '/usr/bin:/bin' },
+        standardDirs: [],
+      });
+    } catch (err) {
+      message = (err as Error).message;
+    }
+    expect(message).toContain('/usr/bin:/bin');
+    expect(message).toContain('agentPath');
+    expect(message).toContain('spawn-agent-path');
+  });
+});
+
+describe('defaultStandardDirs', () => {
+  it('returns the Linux order', () => {
+    const dirs = defaultStandardDirs({
+      platform: 'linux',
+      homedir: '/home/x',
+      execPath: '/opt/node/bin/node',
+      env: {},
+    });
+    expect(dirs).toEqual([
+      '/opt/node/bin',
+      '/home/x/.local/bin',
+      '/home/x/.local/share/pnpm/bin',
+      '/usr/local/bin',
+    ]);
+  });
+
+  it('prefers PNPM_HOME over the platform default on Linux', () => {
+    const dirs = defaultStandardDirs({
+      platform: 'linux',
+      homedir: '/home/x',
+      execPath: '/opt/node/bin/node',
+      env: { PNPM_HOME: '/custom/pnpm' },
+    });
+    expect(dirs).toContain('/custom/pnpm/bin');
+    expect(dirs).not.toContain('/home/x/.local/share/pnpm/bin');
+  });
+
+  it('includes the macOS directories', () => {
+    const dirs = defaultStandardDirs({
+      platform: 'darwin',
+      homedir: '/Users/x',
+      execPath: '/opt/node/bin/node',
+      env: {},
+    });
+    expect(dirs).toContain('/Users/x/.local/bin');
+    expect(dirs).toContain('/Users/x/Library/pnpm/bin');
+    expect(dirs).toContain('/usr/local/bin');
+    expect(dirs).toContain('/opt/homebrew/bin');
+  });
+
+  it('includes the Windows npm and pnpm directories', () => {
+    const dirs = defaultStandardDirs({
+      platform: 'win32',
+      homedir: 'C:\\Users\\x',
+      execPath: 'C:\\Program Files\\nodejs\\node.exe',
+      env: {
+        APPDATA: 'C:\\Users\\x\\AppData\\Roaming',
+        LOCALAPPDATA: 'C:\\Users\\x\\AppData\\Local',
+      },
+    });
+    expect(dirs).toContain('C:\\Users\\x\\AppData\\Roaming\\npm');
+    expect(dirs).toContain('C:\\Users\\x\\AppData\\Local\\pnpm\\bin');
   });
 });

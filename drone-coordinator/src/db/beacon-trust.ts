@@ -1,8 +1,6 @@
 import { getDatabase } from './init.js';
-import { generateVerificationCode } from 'drone-swarm-common';
 import { logger } from '../logger.js';
 import { isAutoApproveBeacons } from '../auto-approve.js';
-import { getCoordinatorFingerprint } from '../routes/health.js';
 import type {
   BeaconTrust,
   BeaconTrustStatus,
@@ -19,7 +17,6 @@ interface BeaconTrustRow {
   approved_at: number | null;
   tls_fingerprint: string | null;
   fingerprint_confirmed_at: number | null;
-  verification_code: string | null;
   created_at: number;
   updated_at: number;
 }
@@ -35,7 +32,6 @@ function rowToBeaconTrust(row: BeaconTrustRow): BeaconTrust {
     approvedAt: row.approved_at,
     tlsFingerprint: row.tls_fingerprint,
     fingerprintConfirmedAt: row.fingerprint_confirmed_at ?? null,
-    verificationCode: row.verification_code ?? '',
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -60,15 +56,6 @@ export function registerBeaconTrust(
       );
     }
 
-    // Recompute the verification code from the same inputs used at first
-    // registration. Re-registration runs on every beacon/coordinator restart, so
-    // this keeps the persisted code fresh for beacons that predate the column
-    // or that re-registered before the code was persisted.
-    const verificationCode = generateVerificationCode(
-      req.publicKey,
-      req.tlsFingerprint ?? '',
-      getCoordinatorFingerprint() ?? ''
-    );
     const fingerprintConfirmedAt =
       req.fingerprintConfirmed && existing.fingerprintConfirmedAt === null
         ? now
@@ -78,7 +65,7 @@ export function registerBeaconTrust(
     // Update connection info but preserve status and public key
     const stmt = getDatabase().prepare(`
       UPDATE beacon_trust 
-      SET host = @host, port = @port, tls_fingerprint = @tlsFingerprint, verification_code = @verificationCode, fingerprint_confirmed_at = @fingerprintConfirmedAt, updated_at = @updatedAt
+      SET host = @host, port = @port, tls_fingerprint = @tlsFingerprint, fingerprint_confirmed_at = @fingerprintConfirmedAt, updated_at = @updatedAt
       WHERE beacon_id = @beaconId
     `);
 
@@ -87,7 +74,6 @@ export function registerBeaconTrust(
       host: req.host,
       port,
       tlsFingerprint: req.tlsFingerprint ?? null,
-      verificationCode,
       fingerprintConfirmedAt,
       updatedAt: now,
     });
@@ -102,17 +88,10 @@ export function registerBeaconTrust(
       port,
       tlsFingerprint: req.tlsFingerprint ?? null,
       fingerprintConfirmedAt,
-      verificationCode,
       updatedAt: now,
     };
   }
 
-  // Auto-approve local beacons
-  const verificationCode = generateVerificationCode(
-    req.publicKey,
-    req.tlsFingerprint ?? '',
-    getCoordinatorFingerprint() ?? ''
-  );
   const isLocal = opts.socketIsLocal === true;
 
   // Test/integration deployments opt into auto-approval (setAutoApproveBeacons
@@ -135,15 +114,14 @@ export function registerBeaconTrust(
     approvedAt,
     tlsFingerprint: req.tlsFingerprint ?? null,
     fingerprintConfirmedAt,
-    verificationCode,
     createdAt: now,
     updatedAt: now,
   };
 
   const stmt = getDatabase().prepare(`
     INSERT INTO beacon_trust 
-    (beacon_id, name, public_key, host, port, status, approved_at, tls_fingerprint, fingerprint_confirmed_at, verification_code, created_at, updated_at)
-    VALUES (@beaconId, @name, @publicKey, @host, @port, @status, @approvedAt, @tlsFingerprint, @fingerprintConfirmedAt, @verificationCode, @createdAt, @updatedAt)
+    (beacon_id, name, public_key, host, port, status, approved_at, tls_fingerprint, fingerprint_confirmed_at, created_at, updated_at)
+    VALUES (@beaconId, @name, @publicKey, @host, @port, @status, @approvedAt, @tlsFingerprint, @fingerprintConfirmedAt, @createdAt, @updatedAt)
   `);
 
   stmt.run({
@@ -156,7 +134,6 @@ export function registerBeaconTrust(
     approvedAt: trust.approvedAt,
     tlsFingerprint: trust.tlsFingerprint,
     fingerprintConfirmedAt: trust.fingerprintConfirmedAt,
-    verificationCode: trust.verificationCode,
     createdAt: trust.createdAt,
     updatedAt: trust.updatedAt,
   });

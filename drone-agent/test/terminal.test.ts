@@ -169,29 +169,29 @@ describe('TerminalSessionManager', () => {
   });
 
   describe('create', () => {
-    it('creates a session with a shell command', () => {
-      const id = manager.create('/bin/sh', '/tmp', 80, 24);
+    it('creates a session with a shell command', async () => {
+      const id = await manager.create('/bin/sh', '/tmp', 80, 24);
       expect(id).toBe('term-1');
       expect(manager.count).toBe(1);
     });
 
-    it('auto-resolves shell when command is empty', () => {
-      const id = manager.create('', '/tmp', 80, 24);
+    it('auto-resolves shell when command is empty', async () => {
+      const id = await manager.create('', '/tmp', 80, 24);
       expect(id).toBe('term-1');
       expect(manager.count).toBe(1);
     });
 
-    it('assigns sequential IDs', () => {
-      const id1 = manager.create('/bin/sh', '/tmp', 80, 24);
-      const id2 = manager.create('/bin/sh', '/tmp', 80, 24);
+    it('assigns sequential IDs', async () => {
+      const id1 = await manager.create('/bin/sh', '/tmp', 80, 24);
+      const id2 = await manager.create('/bin/sh', '/tmp', 80, 24);
       expect(id1).toBe('term-1');
       expect(id2).toBe('term-2');
     });
 
-    it('throws when at capacity', () => {
+    it('throws when at capacity', async () => {
       const small = new TerminalSessionManager(1);
-      small.create('/bin/sh', '/tmp', 80, 24);
-      expect(() => small.create('/bin/sh', '/tmp', 80, 24)).toThrow(
+      await small.create('/bin/sh', '/tmp', 80, 24);
+      await expect(small.create('/bin/sh', '/tmp', 80, 24)).rejects.toThrow(
         /Maximum terminal sessions/
       );
       small.killAll();
@@ -203,8 +203,8 @@ describe('TerminalSessionManager', () => {
       expect(manager.list()).toEqual([]);
     });
 
-    it('returns session metadata', () => {
-      const id = manager.create('/bin/sh', '/tmp', 80, 24);
+    it('returns session metadata', async () => {
+      const id = await manager.create('/bin/sh', '/tmp', 80, 24);
       const list = manager.list();
       expect(list).toHaveLength(1);
       expect(list[0].id).toBe(id);
@@ -218,7 +218,7 @@ describe('TerminalSessionManager', () => {
 
   describe('write and read', () => {
     it('writes data and reads output', async () => {
-      const id = manager.create('/bin/sh', '/tmp', 80, 24);
+      const id = await manager.create('/bin/sh', '/tmp', 80, 24);
 
       // Write a command
       manager.write(id, 'echo hello\n');
@@ -231,7 +231,7 @@ describe('TerminalSessionManager', () => {
     });
 
     it('read() drains pending output', async () => {
-      const id = manager.create('/bin/sh', '/tmp', 80, 24);
+      const id = await manager.create('/bin/sh', '/tmp', 80, 24);
 
       manager.write(id, 'echo first\n');
       await new Promise(resolve => setTimeout(resolve, 300));
@@ -246,7 +246,7 @@ describe('TerminalSessionManager', () => {
 
   describe('screenshot', () => {
     it('returns full accumulated output', async () => {
-      const id = manager.create('/bin/sh', '/tmp', 80, 24);
+      const id = await manager.create('/bin/sh', '/tmp', 80, 24);
 
       manager.write(id, 'echo alpha\n');
       await new Promise(resolve => setTimeout(resolve, 300));
@@ -263,8 +263,8 @@ describe('TerminalSessionManager', () => {
   });
 
   describe('resize', () => {
-    it('updates dimensions', () => {
-      const id = manager.create('/bin/sh', '/tmp', 80, 24);
+    it('updates dimensions', async () => {
+      const id = await manager.create('/bin/sh', '/tmp', 80, 24);
       manager.resize(id, 132, 43);
       const list = manager.list();
       expect(list[0].cols).toBe(132);
@@ -277,8 +277,8 @@ describe('TerminalSessionManager', () => {
   });
 
   describe('kill', () => {
-    it('removes a session', () => {
-      const id = manager.create('/bin/sh', '/tmp', 80, 24);
+    it('removes a session', async () => {
+      const id = await manager.create('/bin/sh', '/tmp', 80, 24);
       expect(manager.count).toBe(1);
       const killed = manager.kill(id);
       expect(killed).toBe(true);
@@ -291,10 +291,10 @@ describe('TerminalSessionManager', () => {
   });
 
   describe('killAll', () => {
-    it('kills all sessions', () => {
-      manager.create('/bin/sh', '/tmp', 80, 24);
-      manager.create('/bin/sh', '/tmp', 80, 24);
-      manager.create('/bin/sh', '/tmp', 80, 24);
+    it('kills all sessions', async () => {
+      await manager.create('/bin/sh', '/tmp', 80, 24);
+      await manager.create('/bin/sh', '/tmp', 80, 24);
+      await manager.create('/bin/sh', '/tmp', 80, 24);
       expect(manager.count).toBe(3);
       manager.killAll();
       expect(manager.count).toBe(0);
@@ -307,12 +307,12 @@ describe('TerminalSessionManager', () => {
   });
 
   describe('isFull', () => {
-    it('returns true when at capacity', () => {
+    it('returns true when at capacity', async () => {
       const small = new TerminalSessionManager(2);
       expect(small.isFull).toBe(false);
-      small.create('/bin/sh', '/tmp', 80, 24);
+      await small.create('/bin/sh', '/tmp', 80, 24);
       expect(small.isFull).toBe(false);
-      small.create('/bin/sh', '/tmp', 80, 24);
+      await small.create('/bin/sh', '/tmp', 80, 24);
       expect(small.isFull).toBe(true);
       small.killAll();
     });
@@ -466,6 +466,7 @@ describe('terminalPlugin', () => {
           enabled: false,
           paths: [],
         },
+        file: { globMaxResults: 500, listMaxResults: 500 },
         tui: {
           syntaxHighlighting: {
             colors: {

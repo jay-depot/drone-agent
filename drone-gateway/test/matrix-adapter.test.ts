@@ -1,5 +1,10 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import type { AdapterMessage } from '../src/types.js';
+import { MessageTooLargeError } from '../src/errors.js';
+import type {
+  MediaFetch,
+  MediaResponse,
+} from '../src/adapters/matrix-media.js';
 
 // Mock matrix-js-sdk
 const mockCreateClient = vi.fn();
@@ -31,6 +36,7 @@ const mockDbClose = vi.fn();
 
 vi.mock('../src/store/db.js', () => ({
   openGatewayDb: mockOpenGatewayDb,
+  migrateGatewayStateToAdapterKey: vi.fn(),
 }));
 
 vi.mock('../src/store/sqlite-sync-store.js', () => ({
@@ -430,6 +436,40 @@ describe('MatrixServiceAdapter', () => {
       expect(messages[0].conversationKind).toBe('room');
     });
 
+    it('BUG-011: stamps the conversation with the room name', async () => {
+      adapter = new MatrixServiceAdapter('matrix-1', {
+        homeserverUrl: 'https://matrix.org',
+        accessToken: 'syt_token',
+        userId: '@bot:matrix.org',
+        rooms: ['!council:matrix.org'],
+      });
+
+      const messages: AdapterMessage[] = [];
+      adapter.onMessage(msg => messages.push(msg));
+
+      await adapter.start();
+
+      const timelineHandler = mockOn.mock.calls.find(
+        call => call[0] === 'Room.timeline'
+      )?.[1];
+
+      const room = makeRoomStub({
+        roomId: '!council:matrix.org',
+        name: 'Council',
+        getJoinedMemberCount: vi.fn().mockReturnValue(2),
+        getMember: vi
+          .fn()
+          .mockReturnValue({ name: 'Alice', rawDisplayName: 'Alice' }),
+      });
+
+      const event = makeEventStub();
+
+      timelineHandler(event, room, false, false, { liveEvent: true });
+
+      expect(messages).toHaveLength(1);
+      expect(messages[0].conversationName).toBe('Council');
+    });
+
     it('drops events from non-allowlisted rooms', async () => {
       adapter = new MatrixServiceAdapter('matrix-1', {
         homeserverUrl: 'https://matrix.org',
@@ -675,7 +715,7 @@ describe('MatrixServiceAdapter', () => {
   });
 
   describe('sendMessage', () => {
-    it('sends HTML formatted message with typing and read receipt', async () => {
+    it('sends HTML formatted and leaves typing and receipts to the engine', async () => {
       adapter = new MatrixServiceAdapter('matrix-1', {
         homeserverUrl: 'https://matrix.org',
         accessToken: 'syt_token',
@@ -701,17 +741,10 @@ describe('MatrixServiceAdapter', () => {
       // Now send a message to the same room
       await adapter.sendMessage('!test:matrix.org', 'Hello **world**');
 
-      // Should send typing on
-      expect(mockSendTyping).toHaveBeenCalledWith(
-        '!test:matrix.org',
-        true,
-        5000
-      );
-
-      // Should send read receipt (with the full event object, not just the ID)
-      expect(mockSendReadReceipt).toHaveBeenCalledWith(
-        expect.objectContaining({ getId: expect.any(Function) })
-      );
+      // Typing and read receipts belong to the engine's turn boundary, not the
+      // send path: a send is not a turn and must not impersonate one.
+      expect(mockSendTyping).not.toHaveBeenCalled();
+      expect(mockSendReadReceipt).not.toHaveBeenCalled();
 
       // Should send HTML message
       expect(mockSendHtmlMessage).toHaveBeenCalledWith(
@@ -719,9 +752,6 @@ describe('MatrixServiceAdapter', () => {
         'Hello **world**',
         expect.stringContaining('<strong>world</strong>')
       );
-
-      // Should send typing off
-      expect(mockSendTyping).toHaveBeenCalledWith('!test:matrix.org', false, 0);
     });
 
     it('returns the posted event id', async () => {
@@ -768,8 +798,8 @@ describe('MatrixServiceAdapter', () => {
       // Send to a room with no prior event (no read receipt)
       await adapter.sendMessage('!test:matrix.org', 'plain text');
 
-      // Should still send typing
-      expect(mockSendTyping).toHaveBeenCalled();
+      // Still a plain send: no typing, no receipt
+      expect(mockSendTyping).not.toHaveBeenCalled();
     });
   });
 
@@ -821,13 +851,8 @@ describe('MatrixServiceAdapter', () => {
       ]);
       for (const body of bodies) expect(body.length).toBeLessThanOrEqual(20);
       expect(eventId).toBe('$sent3');
-      expect(mockSendTyping).toHaveBeenCalledTimes(2);
-      expect(mockSendTyping).toHaveBeenCalledWith(
-        '!test:matrix.org',
-        true,
-        5000
-      );
-      expect(mockSendTyping).toHaveBeenCalledWith('!test:matrix.org', false, 0);
+      // Chunked sends never touch the typing indicator: one turn, one indicator.
+      expect(mockSendTyping).not.toHaveBeenCalled();
       expect(mockSendReadReceipt).not.toHaveBeenCalled();
     });
 
@@ -862,8 +887,8 @@ describe('MatrixServiceAdapter', () => {
 
       await adapter.sendMessage('!test:matrix.org', 'x'.repeat(45));
 
-      expect(mockSendReadReceipt).toHaveBeenCalledTimes(1);
-      expect(mockSendTyping).toHaveBeenCalledTimes(2);
+      expect(mockSendReadReceipt).not.toHaveBeenCalled();
+      expect(mockSendTyping).not.toHaveBeenCalled();
     });
 
     it('sends a single message when maxMessageChars is 0', async () => {
@@ -889,7 +914,8 @@ describe('MatrixServiceAdapter', () => {
       await expect(
         adapter.sendMessage('!test:matrix.org', 'x'.repeat(45))
       ).rejects.toThrow('homeserver said no');
-      expect(mockSendTyping).toHaveBeenCalledWith('!test:matrix.org', false, 0);
+      // The error propagates unchanged; the engine's finally clears typing.
+      expect(mockSendTyping).not.toHaveBeenCalled();
     });
 
     it('splitOutbound mirrors the sendMessage chunking', async () => {
@@ -904,6 +930,75 @@ describe('MatrixServiceAdapter', () => {
     it('splitOutbound returns one chunk when splitting is disabled', async () => {
       await makeStartedAdapter({ maxMessageChars: 0 });
       expect(adapter.splitOutbound('x'.repeat(45))).toEqual(['x'.repeat(45)]);
+    });
+  });
+
+  describe('oversize rejection mapping', () => {
+    async function makeStartedAdapter(
+      config: Record<string, unknown> = {}
+    ): Promise<void> {
+      adapter = new MatrixServiceAdapter('matrix-1', {
+        homeserverUrl: 'https://matrix.org',
+        accessToken: 'syt_token',
+        userId: '@bot:matrix.org',
+        ...config,
+      });
+      await adapter.start();
+    }
+
+    it('maps a 413 rejection to MessageTooLargeError with code and message', async () => {
+      await makeStartedAdapter();
+      mockSendHtmlMessage.mockRejectedValueOnce({
+        httpStatus: 413,
+        errcode: 'M_TOO_LARGE',
+        data: { error: 'Event too large' },
+      });
+
+      const err = await adapter
+        .sendMessage('!test:matrix.org', 'hi')
+        .catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(MessageTooLargeError);
+      const typed = err as MessageTooLargeError;
+      expect(typed.adapterId).toBe('matrix-1');
+      expect(typed.conversationId).toBe('!test:matrix.org');
+      expect(typed.platformCode).toBe('M_TOO_LARGE');
+      expect(typed.platformMessage).toBe('Event too large');
+      expect(typed.message).toBe(
+        'Message too large for matrix-1/!test:matrix.org: Event too large (M_TOO_LARGE)'
+      );
+      expect(mockSendTyping).not.toHaveBeenCalled();
+    });
+
+    it('maps an errcode-only rejection (no httpStatus)', async () => {
+      await makeStartedAdapter();
+      mockSendHtmlMessage.mockRejectedValueOnce({ errcode: 'M_TOO_LARGE' });
+
+      const err = await adapter
+        .sendMessage('!test:matrix.org', 'hi')
+        .catch((e: unknown) => e);
+
+      expect(err).toBeInstanceOf(MessageTooLargeError);
+      expect((err as MessageTooLargeError).message).toBe(
+        'Message too large for matrix-1/!test:matrix.org (M_TOO_LARGE)'
+      );
+    });
+
+    it('does not map a non-size rejection', async () => {
+      await makeStartedAdapter();
+      const raw = {
+        httpStatus: 403,
+        errcode: 'M_FORBIDDEN',
+        data: { error: 'Forbidden' },
+      };
+      mockSendHtmlMessage.mockRejectedValueOnce(raw);
+
+      const err = await adapter
+        .sendMessage('!test:matrix.org', 'hi')
+        .catch((e: unknown) => e);
+
+      expect(err).not.toBeInstanceOf(MessageTooLargeError);
+      expect(err).toBe(raw);
     });
   });
 
@@ -964,6 +1059,324 @@ describe('MatrixServiceAdapter', () => {
 
       // Should close the database
       expect(mockDbClose).toHaveBeenCalled();
+    });
+  });
+
+  describe('inbound image attachments', () => {
+    function makeResponse(
+      body: Uint8Array,
+      headers: Record<string, string> = {}
+    ): MediaResponse {
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: name => headers[name.toLowerCase()] ?? null },
+        arrayBuffer: async () => {
+          const copy = new ArrayBuffer(body.byteLength);
+          new Uint8Array(copy).set(body);
+          return copy;
+        },
+      };
+    }
+
+    /** Await one macrotask so a queued media job can settle. */
+    function flush(): Promise<void> {
+      return new Promise(resolve => setImmediate(resolve));
+    }
+
+    function timelineHandlerOf(): (...args: unknown[]) => void {
+      return mockOn.mock.calls.find(call => call[0] === 'Room.timeline')?.[1];
+    }
+
+    function makeRoom() {
+      return makeRoomStub({
+        roomId: '!room:matrix.org',
+        getJoinedMemberCount: vi.fn().mockReturnValue(10),
+        getMember: vi
+          .fn()
+          .mockReturnValue({ name: 'Alice', rawDisplayName: 'Alice' }),
+      });
+    }
+
+    async function startWithMedia(
+      media: Record<string, unknown>,
+      mediaFetch: MediaFetch
+    ): Promise<AdapterMessage[]> {
+      adapter = new MatrixServiceAdapter(
+        'matrix-1',
+        {
+          homeserverUrl: 'https://matrix.org',
+          accessToken: 'syt_token',
+          userId: '@bot:matrix.org',
+          media,
+        },
+        undefined,
+        mediaFetch
+      );
+      const messages: AdapterMessage[] = [];
+      adapter.onMessage(msg => messages.push(msg));
+      await adapter.start();
+      return messages;
+    }
+
+    it('carries a caption, a marker, and the image bytes for an m.image', async () => {
+      const mediaFetch: MediaFetch = vi.fn(async () =>
+        makeResponse(new Uint8Array([1, 2, 3, 4]))
+      );
+      const messages = await startWithMedia(
+        { enabled: true, maxBytes: 1000, maxImages: 20 },
+        mediaFetch
+      );
+
+      timelineHandlerOf()(
+        makeEventStub({
+          getContent: vi.fn().mockReturnValue({
+            body: 'look at this',
+            msgtype: 'm.image',
+            url: 'mxc://server/img',
+            info: { mimetype: 'image/png', size: 4 },
+          }),
+        }),
+        makeRoom(),
+        false,
+        false,
+        { liveEvent: true }
+      );
+      await flush();
+
+      expect(messages).toHaveLength(1);
+      expect(messages[0].images).toEqual([
+        {
+          mimeType: 'image/png',
+          data: Buffer.from([1, 2, 3, 4]).toString('base64'),
+        },
+      ]);
+      expect(messages[0].text).toContain('look at this');
+      expect(messages[0].text).toContain('[image #1: image/png, 4 B]');
+    });
+
+    it('starts a turn for a caption-less image (D8)', async () => {
+      const mediaFetch: MediaFetch = vi.fn(async () =>
+        makeResponse(new Uint8Array([9]))
+      );
+      const messages = await startWithMedia(
+        { enabled: true, maxBytes: 1000, maxImages: 20 },
+        mediaFetch
+      );
+
+      timelineHandlerOf()(
+        makeEventStub({
+          getContent: vi.fn().mockReturnValue({
+            msgtype: 'm.image',
+            url: 'mxc://server/img',
+            info: { mimetype: 'image/jpeg', size: 1 },
+          }),
+        }),
+        makeRoom(),
+        false,
+        false,
+        { liveEvent: true }
+      );
+      await flush();
+
+      expect(messages).toHaveLength(1);
+      expect(messages[0].images).toHaveLength(1);
+    });
+
+    it('drops a caption-less image when media is disabled', async () => {
+      const mediaFetch: MediaFetch = vi.fn();
+      const messages = await startWithMedia(
+        { enabled: false, maxBytes: 1000, maxImages: 20 },
+        mediaFetch
+      );
+
+      timelineHandlerOf()(
+        makeEventStub({
+          getContent: vi.fn().mockReturnValue({
+            msgtype: 'm.image',
+            url: 'mxc://server/img',
+          }),
+        }),
+        makeRoom(),
+        false,
+        false,
+        { liveEvent: true }
+      );
+      await flush();
+
+      expect(messages).toHaveLength(0);
+      expect(mediaFetch).not.toHaveBeenCalled();
+    });
+
+    it('delivers a captioned image as text only when media is disabled', async () => {
+      const mediaFetch: MediaFetch = vi.fn();
+      const messages = await startWithMedia(
+        { enabled: false, maxBytes: 1000, maxImages: 20 },
+        mediaFetch
+      );
+
+      timelineHandlerOf()(
+        makeEventStub({
+          getContent: vi.fn().mockReturnValue({
+            body: 'caption',
+            msgtype: 'm.image',
+            url: 'mxc://server/img',
+          }),
+        }),
+        makeRoom(),
+        false,
+        false,
+        { liveEvent: true }
+      );
+
+      expect(messages).toHaveLength(1);
+      expect(messages[0].text).toBe('caption');
+      expect(messages[0].images).toBeUndefined();
+      expect(mediaFetch).not.toHaveBeenCalled();
+    });
+
+    it('keeps a PDF as text only even with media enabled', async () => {
+      const mediaFetch: MediaFetch = vi.fn();
+      const messages = await startWithMedia(
+        { enabled: true, maxBytes: 1000, maxImages: 20 },
+        mediaFetch
+      );
+
+      timelineHandlerOf()(
+        makeEventStub({
+          getContent: vi.fn().mockReturnValue({
+            body: 'report.pdf',
+            msgtype: 'm.file',
+            url: 'mxc://server/doc',
+            info: { mimetype: 'application/pdf', size: 10 },
+          }),
+        }),
+        makeRoom(),
+        false,
+        false,
+        { liveEvent: true }
+      );
+      await flush();
+
+      expect(messages).toHaveLength(1);
+      expect(messages[0].text).toBe('report.pdf');
+      expect(messages[0].images).toBeUndefined();
+      expect(mediaFetch).not.toHaveBeenCalled();
+    });
+
+    it('shows a notice and attaches nothing when the declared size exceeds maxBytes', async () => {
+      const mediaFetch: MediaFetch = vi.fn();
+      const messages = await startWithMedia(
+        { enabled: true, maxBytes: 2, maxImages: 20 },
+        mediaFetch
+      );
+
+      timelineHandlerOf()(
+        makeEventStub({
+          getContent: vi.fn().mockReturnValue({
+            body: 'big',
+            msgtype: 'm.image',
+            url: 'mxc://server/img',
+            info: { mimetype: 'image/png', size: 100 },
+          }),
+        }),
+        makeRoom(),
+        false,
+        false,
+        { liveEvent: true }
+      );
+      await flush();
+
+      expect(messages).toHaveLength(1);
+      expect(messages[0].images).toBeUndefined();
+      expect(messages[0].text).toContain('omitted');
+      // The declared size is checked before download, so nothing was fetched.
+      expect(mediaFetch).not.toHaveBeenCalled();
+    });
+
+    it('shows the encrypted notice for E2EE media and never drops it silently (D5)', async () => {
+      const mediaFetch: MediaFetch = vi.fn();
+      const messages = await startWithMedia(
+        { enabled: true, maxBytes: 1000, maxImages: 20 },
+        mediaFetch
+      );
+
+      timelineHandlerOf()(
+        makeEventStub({
+          getContent: vi.fn().mockReturnValue({
+            msgtype: 'm.image',
+            file: { url: 'mxc://server/enc', key: 'k' },
+          }),
+        }),
+        makeRoom(),
+        false,
+        false,
+        { liveEvent: true }
+      );
+      await flush();
+
+      expect(messages).toHaveLength(1);
+      expect(messages[0].text).toContain('encrypted');
+      expect(mediaFetch).not.toHaveBeenCalled();
+    });
+
+    it('emits two images in arrival order despite reversed download speeds (D14)', async () => {
+      let releaseFirst: (() => void) | null = null;
+      const mediaFetch = vi
+        .fn()
+        .mockImplementationOnce(async () => {
+          await new Promise<void>(resolve => {
+            releaseFirst = resolve;
+          });
+          return makeResponse(new Uint8Array([1]));
+        })
+        .mockImplementationOnce(async () => makeResponse(new Uint8Array([2])));
+      const messages = await startWithMedia(
+        { enabled: true, maxBytes: 1000, maxImages: 20 },
+        mediaFetch
+      );
+
+      const handler = timelineHandlerOf();
+      const room = makeRoom();
+      handler(
+        makeEventStub({
+          getContent: vi.fn().mockReturnValue({
+            body: 'first',
+            msgtype: 'm.image',
+            url: 'mxc://server/one',
+            info: { mimetype: 'image/png', size: 1 },
+          }),
+        }),
+        room,
+        false,
+        false,
+        { liveEvent: true }
+      );
+      handler(
+        makeEventStub({
+          getContent: vi.fn().mockReturnValue({
+            body: 'second',
+            msgtype: 'm.image',
+            url: 'mxc://server/two',
+            info: { mimetype: 'image/png', size: 1 },
+          }),
+        }),
+        room,
+        false,
+        false,
+        { liveEvent: true }
+      );
+
+      await flush();
+      // The second image's fetch has finished, but it must wait for the first.
+      expect(messages).toHaveLength(0);
+
+      releaseFirst!();
+      await flush();
+      expect(messages.map(m => m.text.split('\n')[0])).toEqual([
+        'first',
+        'second',
+      ]);
     });
   });
 });

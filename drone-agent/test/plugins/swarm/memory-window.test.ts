@@ -79,6 +79,7 @@ describe('ConversationWindowTracker', () => {
     tracker.onEvent({ kind: 'toolCall', name: 'file__read', arguments: {} });
     tracker.onEvent({
       kind: 'toolResult',
+      callId: 'call-1',
       name: 'file__read',
       content: '{"lots":"of json"}',
       arguments: {},

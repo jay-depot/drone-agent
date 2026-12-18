@@ -13,6 +13,7 @@ import type {
   DroneMcpRoot,
 } from 'drone-core';
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { extractWWWAuthenticateParams } from '@modelcontextprotocol/sdk/client/auth.js';
 
 const HEADER_SEPARATOR = '\r\n\r\n';
 
@@ -70,6 +71,25 @@ export type McpClientConnection = {
   getPrompt: (name: string, args?: Record<string, unknown>) => Promise<unknown>;
   disconnect: () => Promise<void>;
 };
+
+export type McpAuthHooks = {
+  /** Return auth headers for the current request. Called at each fetch site. */
+  getAuthHeaders?: () => Promise<Record<string, string>>;
+  /** Try one refresh. Return true when a new token is available. */
+  onUnauthorized?: (info: {
+    resourceMetadataUrl?: URL;
+    scope?: string;
+  }) => Promise<boolean>;
+  /** Report that the server needs authorization. */
+  onAuthRequired?: (message: string) => void;
+};
+
+export class McpAuthRequiredError extends Error {
+  constructor(public readonly serverId: string) {
+    super(`MCP server ${serverId} requires authorization.`);
+    this.name = 'McpAuthRequiredError';
+  }
+}
 
 function asArray(value: unknown): unknown[] {
   return Array.isArray(value) ? value : [];
@@ -612,7 +632,12 @@ async function parseSseResponse(
         `MCP SSE response exceeded maximum size of ${maxSizeBytes} bytes`
       );
     }
-    buffer += decoder.decode(value, { stream: true });
+    // Some servers frame SSE lines with CRLF (per the SSE spec, \r\n is a
+    // legal line terminator). Normalize to \n so the '\n\n' separator scan
+    // below works for both framings. Safe: control characters inside SSE
+    // data payloads are JSON-escaped, so no legitimate '\r\n' byte pair
+    // occurs inside a data line's JSON.
+    buffer += decoder.decode(value, { stream: true }).replace(/\r\n/g, '\n');
 
     // Process complete SSE events (separated by \n\n)
     let separator: number;
@@ -721,6 +746,7 @@ function createStreamableHttpJsonRpcClient(options: {
   onRequest?: (method: string, params: unknown) => Promise<unknown>;
   onStreamError: (message: string) => void;
   onStreamOpened?: () => void;
+  auth?: McpAuthHooks;
 }): JsonRpcClient {
   let nextId = 1;
   let closed = false;
@@ -728,6 +754,18 @@ function createStreamableHttpJsonRpcClient(options: {
   let sessionId: string | undefined;
   let negotiatedProtocolVersion = '2025-06-18';
   let requestTimeoutMs = options.requestTimeoutMs;
+
+  const hasAuthorization = (headers: Record<string, string>): boolean =>
+    Object.keys(headers).some(key => key.toLowerCase() === 'authorization');
+
+  async function buildHeaders(): Promise<Record<string, string>> {
+    const merged: Record<string, string> = {};
+    if (options.auth?.getAuthHeaders && !hasAuthorization(options.headers)) {
+      Object.assign(merged, await options.auth.getAuthHeaders());
+    }
+    Object.assign(merged, options.headers);
+    return merged;
+  }
 
   async function openGetStream(): Promise<void> {
     let backoffMs = 1000;
@@ -739,7 +777,7 @@ function createStreamableHttpJsonRpcClient(options: {
             accept: 'text/event-stream',
             ...(sessionId ? { 'mcp-session-id': sessionId } : {}),
             'MCP-Protocol-Version': negotiatedProtocolVersion,
-            ...options.headers,
+            ...(await buildHeaders()),
           },
           signal: streamAbort.signal,
         });
@@ -778,7 +816,12 @@ function createStreamableHttpJsonRpcClient(options: {
             break;
           }
 
-          buffer += decoder.decode(value, { stream: true });
+          // Same CRLF normalization as parseSseResponse above: some
+          // servers frame SSE with \r\n, which the '\n\n' event scan
+          // below would otherwise never recognize.
+          buffer += decoder
+            .decode(value, { stream: true })
+            .replace(/\r\n/g, '\n');
           let separator: number;
           while ((separator = buffer.indexOf('\n\n')) !== -1) {
             const rawEvent = buffer.slice(0, separator);
@@ -852,6 +895,97 @@ function createStreamableHttpJsonRpcClient(options: {
     }
   }
 
+  /**
+   * Session recovery for a restarted server.
+   *
+   * A streamable-HTTP MCP server that has restarted (or that garbage-collected
+   * the session) answers 404 to any request carrying the old `mcp-session-id`.
+   * Without this, a long-lived client is bricked for the life of the process:
+   * every call 404s and nothing ever clears the stale id.
+   *
+   * Recovery is a fresh `initialize` WITHOUT a session header, adopting the new
+   * id and replaying the `notifications/initialized` handshake. Concurrent
+   * callers share one in-flight re-initialization via `reinitializingPromise`.
+   * Throws when the server rejects the re-initialize, so the caller surfaces a
+   * real error rather than looping silently.
+   */
+  let reinitializingPromise: Promise<void> | null = null;
+
+  async function reinitializeSession(): Promise<void> {
+    if (reinitializingPromise) return reinitializingPromise;
+
+    reinitializingPromise = (async () => {
+      // Drop the dead id FIRST: the recovery request must not carry it, or the
+      // server answers 404 again and we cannot distinguish a bad session from a
+      // genuinely broken endpoint.
+      const deadSessionId = sessionId;
+      sessionId = undefined;
+
+      const initId = nextId;
+      nextId += 1;
+      const response = await fetch(options.url, {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          'MCP-Protocol-Version': negotiatedProtocolVersion,
+          ...(await buildHeaders()),
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: initId,
+          method: 'initialize',
+          params: {
+            protocolVersion: '2025-06-18',
+            capabilities: {
+              tools: {},
+              resources: {},
+              prompts: {},
+              logging: {},
+              roots: {},
+            },
+            clientInfo: {
+              name: 'drone-agent',
+              version: '0.1.0',
+            },
+          },
+        }),
+      });
+
+      if (!response.ok) {
+        // Restore nothing: the old id is dead either way. Report the failure.
+        throw new Error(
+          `MCP HTTP ${options.serverId} session recovery failed: ` +
+            `re-initialize returned ${response.status} ${response.statusText} ` +
+            `(stale session ${deadSessionId ?? 'none'})`
+        );
+      }
+
+      const newSessionId = response.headers.get('mcp-session-id');
+      if (!newSessionId) {
+        throw new Error(
+          `MCP HTTP ${options.serverId} session recovery failed: ` +
+            're-initialize returned no mcp-session-id'
+        );
+      }
+      sessionId = newSessionId;
+      // Complete the handshake on the new session, exactly as the initial
+      // connect does. Skipping it leaves the server in a half-initialized
+      // state where some implementations refuse tool calls.
+      await postJsonResponse({
+        jsonrpc: '2.0',
+        method: 'notifications/initialized',
+      });
+      options.onStreamError(
+        `session recovered after 404 (new session ${newSessionId})`
+      );
+    })().finally(() => {
+      reinitializingPromise = null;
+    });
+
+    return reinitializingPromise;
+  }
+
   async function postJsonResponse(message: object): Promise<void> {
     try {
       await fetch(options.url, {
@@ -861,7 +995,7 @@ function createStreamableHttpJsonRpcClient(options: {
           accept: 'application/json, text/event-stream',
           'MCP-Protocol-Version': negotiatedProtocolVersion,
           ...(sessionId ? { 'mcp-session-id': sessionId } : {}),
-          ...options.headers,
+          ...(await buildHeaders()),
         },
         body: JSON.stringify(message),
       });
@@ -882,23 +1016,55 @@ function createStreamableHttpJsonRpcClient(options: {
       const timer = setTimeout(() => controller.abort(), requestTimeoutMs);
 
       try {
-        const response = await fetch(options.url, {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            accept: 'application/json, text/event-stream',
-            'MCP-Protocol-Version': negotiatedProtocolVersion,
-            ...(sessionId ? { 'mcp-session-id': sessionId } : {}),
-            ...options.headers,
-          },
-          body: JSON.stringify({
-            jsonrpc: '2.0',
-            id,
-            method,
-            params,
-          }),
-          signal: controller.signal,
-        });
+        const sendOnce = async (): Promise<Response> =>
+          fetch(options.url, {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              accept: 'application/json, text/event-stream',
+              'MCP-Protocol-Version': negotiatedProtocolVersion,
+              ...(sessionId ? { 'mcp-session-id': sessionId } : {}),
+              ...(await buildHeaders()),
+            },
+            body: JSON.stringify({
+              jsonrpc: '2.0',
+              id,
+              method,
+              params,
+            }),
+            signal: controller.signal,
+          });
+
+        // Remember which session this attempt carried: only a request that
+        // actually presented a session id can be stale, so a 404 on a
+        // session-less request is a genuine routing error and must not trigger
+        // recovery.
+        const attemptedSessionId = sessionId;
+
+        let response = await sendOnce();
+        if (
+          response.status === 404 &&
+          attemptedSessionId &&
+          method !== 'initialize'
+        ) {
+          // The server no longer knows this session (restarted, or expired).
+          // Recover once, then replay the request against the fresh session.
+          // `sendOnce` re-reads the module-level `sessionId`, so the retry
+          // automatically carries the new id.
+          await reinitializeSession();
+          response = await sendOnce();
+        }
+        if (response.status === 401) {
+          const info = extractWWWAuthenticateParams(response);
+          const refreshed =
+            (await options.auth?.onUnauthorized?.(info)) ?? false;
+          if (refreshed) {
+            response = await sendOnce();
+          } else {
+            options.auth?.onAuthRequired?.('401 Unauthorized');
+            throw new McpAuthRequiredError(options.serverId);
+          }
+        }
 
         if (!response.ok) {
           throw new Error(
@@ -978,14 +1144,15 @@ function createStreamableHttpJsonRpcClient(options: {
       // Best-effort DELETE to terminate the session server-side. Non-blocking
       // so disconnect() keeps its synchronous signature; failures are logged
       // via onStreamError but never throw.
-      void fetch(options.url, {
-        method: 'DELETE',
-        headers: {
-          'MCP-Protocol-Version': negotiatedProtocolVersion,
-          ...(sessionId ? { 'mcp-session-id': sessionId } : {}),
-          ...options.headers,
-        },
-      })
+      void (async () =>
+        fetch(options.url, {
+          method: 'DELETE',
+          headers: {
+            'MCP-Protocol-Version': negotiatedProtocolVersion,
+            ...(sessionId ? { 'mcp-session-id': sessionId } : {}),
+            ...(await buildHeaders()),
+          },
+        }))()
         .then(response => {
           if (!response.ok) {
             options.onStreamError(
@@ -1174,6 +1341,8 @@ export async function createMcpClientConnection(options: {
   onStreamOpened?: () => void;
   /** Roots to advertise via the roots/list client capability. */
   roots?: DroneMcpRoot[];
+  /** OAuth auth hooks for streamable_http servers. */
+  auth?: McpAuthHooks;
 }): Promise<McpClientConnection> {
   const effectiveRequestTimeoutMs =
     options.config.requestTimeoutMs ?? options.defaultRequestTimeoutMs;
@@ -1249,6 +1418,7 @@ export async function createMcpClientConnection(options: {
       onRequest: handleServerRequest,
       onStreamError: options.onStreamError,
       onStreamOpened: options.onStreamOpened,
+      auth: options.auth,
     });
   } else {
     const stdioConfig = options.config as DroneMcpStdioServerConfig;

@@ -1,10 +1,11 @@
 import type { DroneEmbeddingModelSpec } from 'drone-core';
 import { getEmbeddingModel } from 'drone-core';
+import type { EmbeddingConfig } from 'drone-swarm-common';
+
 import {
   createConfiguredEmbeddingProvider,
   type ConfiguredEmbedding,
-  type EmbeddingConfig,
-} from 'drone-swarm-common';
+} from './embedding/index.js';
 
 import {
   getEmbeddingMeta,
@@ -38,8 +39,10 @@ export function resolveEmbeddingSpec(
 /**
  * Build the embedding provider and reconcile the stored embedding identity.
  *
- * Fails hard: an unknown model id or a backend that cannot start throws, and
- * the caller exits. There is no fallback backend.
+ * Degrades gracefully: when the configured backend cannot start, this logs a
+ * warning and returns null so the beacon still boots. Search stays disabled
+ * while no provider is available. An unknown model id still throws from
+ * resolveEmbeddingSpec — a bad id is a configuration error, not a runtime one.
  *
  * When the stored dimensions differ from the new identity, every vector table
  * is rebuilt at the new width and all indexed content is dropped so the next
@@ -49,19 +52,19 @@ export async function initEmbedding(
   config: EmbeddingConfig,
   cacheDir: string,
   createProvider: EmbeddingFactory = createConfiguredEmbeddingProvider
-): Promise<ConfiguredEmbedding> {
+): Promise<ConfiguredEmbedding | null> {
   resolveEmbeddingSpec(config);
 
   let embedding: ConfiguredEmbedding;
   try {
     embedding = await createProvider(config, cacheDir);
   } catch (err) {
-    throw new Error(
-      `Embedding provider "${config.backend}" for model "${config.model}" failed to start: ${
-        err instanceof Error ? err.message : String(err)
-      }`,
-      { cause: err }
+    logger.warn(
+      `Embedding provider "${config.backend}" for model "${config.model}" ` +
+        `failed to start: ${err instanceof Error ? err.message : String(err)}. ` +
+        'Search is disabled. Set "embedding.enabled" to false to hide this warning.'
     );
+    return null;
   }
 
   const storedMeta = getEmbeddingMeta();

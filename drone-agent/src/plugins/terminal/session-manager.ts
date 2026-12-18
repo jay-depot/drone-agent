@@ -1,5 +1,4 @@
 import type { IPty } from 'node-pty';
-import * as pty from 'node-pty';
 import process from 'node:process';
 import {
   MAX_READ_BUFFER_BYTES,
@@ -90,7 +89,12 @@ export class TerminalSessionManager {
    * @returns The session ID string.
    * @throws Error if at capacity.
    */
-  create(command: string, cwd: string, cols: number, rows: number): string {
+  async create(
+    command: string,
+    cwd: string,
+    cols: number,
+    rows: number
+  ): Promise<string> {
     if (this.isFull) {
       throw new Error(
         `Maximum terminal sessions reached (${this.maxSessions}). ` +
@@ -107,6 +111,17 @@ export class TerminalSessionManager {
       cwd && cwd.trim().length > 0 ? cwd.trim() : process.cwd();
 
     const sessionId = `term-${this.nextId++}`;
+
+    let pty: typeof import('node-pty');
+    try {
+      pty = await import('node-pty');
+    } catch {
+      throw new Error(
+        'The terminal plugin needs the optional dependency "node-pty". ' +
+          'Install it with "npm install node-pty". On Linux, install your ' +
+          "distribution's C/C++ build tools first."
+      );
+    }
 
     const child = pty.spawn(resolvedCommand, [], {
       name: 'xterm-256color',

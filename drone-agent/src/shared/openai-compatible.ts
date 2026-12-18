@@ -5,6 +5,8 @@ import type {
   DroneToolDescriptor,
 } from 'drone-core';
 import { toDroneLlmUsage } from 'drone-core';
+import type { DroneStreamDelta } from 'drone-core';
+import { parseSseStream } from './sse.js';
 export type OpenAiContentPart =
   | { type: 'text'; text: string }
   | {
@@ -204,4 +206,98 @@ export function fromOpenAiResponse(
   }
 
   return result;
+}
+
+type OpenAiStreamChunk = {
+  id?: string;
+  choices?: Array<{
+    delta?: {
+      content?: string | null;
+      reasoning?: string | null;
+      reasoning_content?: string | null;
+      tool_calls?: Array<{
+        index: number;
+        id?: string;
+        function?: { name?: string; arguments?: string };
+      }>;
+    };
+    finish_reason?: string | null;
+  }>;
+  usage?: OpenAiUsage;
+};
+
+/**
+ * Rebuild one OpenAiChatResponse from an SSE stream, forwarding content and
+ * reasoning increments to `onDelta`. Tool-call arguments are accumulated (not
+ * emitted). `usage` arrives only in the final chunk when the request sets
+ * `stream_options: { include_usage: true }`; it is captured here so the
+ * beancounter ledger stays populated.
+ */
+export async function accumulateOpenAiStream(
+  body: ReadableStream<Uint8Array>,
+  onDelta: (delta: DroneStreamDelta) => void
+): Promise<OpenAiChatResponse> {
+  let id = '';
+  let content = '';
+  let reasoning = '';
+  let finishReason = 'stop';
+  let usage: OpenAiUsage | undefined;
+  const toolCalls: Array<{
+    id?: string;
+    name: string;
+    arguments: string;
+  }> = [];
+
+  for await (const event of parseSseStream(body)) {
+    if (event.data === '[DONE]') break;
+    let chunk: OpenAiStreamChunk;
+    try {
+      chunk = JSON.parse(event.data) as OpenAiStreamChunk;
+    } catch {
+      continue;
+    }
+    if (chunk.id) id = chunk.id;
+    if (chunk.usage) usage = chunk.usage;
+    const choice = chunk.choices?.[0];
+    if (!choice) continue;
+    if (choice.finish_reason) finishReason = choice.finish_reason;
+    const delta = choice.delta;
+    if (!delta) continue;
+    if (typeof delta.content === 'string' && delta.content.length > 0) {
+      content += delta.content;
+      onDelta({ channel: 'content', text: delta.content });
+    }
+    const reasoningText = delta.reasoning ?? delta.reasoning_content;
+    if (typeof reasoningText === 'string' && reasoningText.length > 0) {
+      reasoning += reasoningText;
+      onDelta({ channel: 'reasoning', text: reasoningText });
+    }
+    for (const toolCall of delta.tool_calls ?? []) {
+      const slot = (toolCalls[toolCall.index] ??= {
+        name: '',
+        arguments: '',
+      });
+      if (toolCall.id) slot.id = toolCall.id;
+      if (toolCall.function?.name) slot.name += toolCall.function.name;
+      if (toolCall.function?.arguments) {
+        slot.arguments += toolCall.function.arguments;
+      }
+    }
+  }
+
+  const message: OpenAiMessage = { role: 'assistant', content };
+  if (reasoning) message.reasoning = reasoning;
+  if (toolCalls.length > 0) {
+    message.tool_calls = toolCalls.map(toolCall => ({
+      id: toolCall.id ?? `call_${Math.random().toString(36).slice(2, 10)}`,
+      type: 'function' as const,
+      function: { name: toolCall.name, arguments: toolCall.arguments },
+    }));
+  }
+
+  return {
+    id,
+    choices: [{ message, finish_reason: finishReason }],
+    usage,
+  };
 }

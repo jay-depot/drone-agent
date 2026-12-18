@@ -216,24 +216,13 @@ export default function BeaconDetailPage() {
           directly with the real coordinator produces matching codes. */}
       <div className="mb-4 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-900">
         Do not approve beacons you did not start or do not expect. Verify the
-        beacon's identity (name/id/host) and that the verification code matches
-        the one shown on the beacon's side before approving.
+        beacon's identity (name/id/host) before approving.
       </div>
 
       {/* Beacon Info */}
       <Card className="mb-6">
         <CardHeader>
           <CardTitle className="text-base">Beacon Information</CardTitle>
-          {beacon.verificationCode && (
-            <p className="text-xs text-muted-foreground mt-1">
-              This is the coordinator's copy of the bidirectional verification
-              code. Transcribe it into the beacon's agent with{' '}
-              <code className="bg-muted px-1 rounded">
-                /trust-coordinator {beacon.verificationCode}
-              </code>{' '}
-              to confirm no MitM attack occurred during key exchange.
-            </p>
-          )}
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-2 gap-4 text-sm">
@@ -289,33 +278,6 @@ export default function BeaconDetailPage() {
                       awaiting confirmation
                     </Badge>
                   )}
-                </p>
-                {beacon.fingerprintConfirmed !== true && (
-                  <ol className="text-xs text-muted-foreground mt-1 list-decimal">
-                    <li>
-                      On the beacon's agent run{' '}
-                      <code className="bg-muted px-1 rounded">
-                        /trust-coordinator {beacon.verificationCode}
-                      </code>
-                    </li>
-                    <li>Return here — Approve is now enabled.</li>
-                  </ol>
-                )}
-              </div>
-            )}
-            {beacon.verificationCode && (
-              <div className="col-span-2">
-                <span className="text-muted-foreground">Verification Code</span>
-                <p className="font-mono text-base mt-0.5 font-bold text-primary">
-                  {beacon.verificationCode}
-                </p>
-                <p className="text-xs text-muted-foreground mt-1">
-                  Enter this code into an instance of drone-agent running on the
-                  beacon's host with{' '}
-                  <code className="bg-muted px-1 rounded">
-                    /trust-coordinator {beacon.verificationCode}
-                  </code>
-                  .
                 </p>
               </div>
             )}

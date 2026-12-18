@@ -1,9 +1,9 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
+import { workspaceAliases } from './vitest.shared.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const rootDir = __dirname;
 
 export default defineConfig({
   esbuild: {
@@ -11,28 +11,7 @@ export default defineConfig({
     jsxImportSource: 'react',
   },
   resolve: {
-    alias: {
-      // Tests import the workspace package by name. Resolve to source so we
-      // don't need a pre-build step before running tests.
-      'drone-core': path.join(rootDir, 'drone-core/src/index.ts'),
-      'drone-common': path.join(rootDir, 'drone-common/src/index.ts'),
-      'drone-swarm-common': path.join(
-        rootDir,
-        'drone-swarm-common/src/index.ts'
-      ),
-      'drone-swarm-common/tls': path.join(
-        rootDir,
-        'drone-swarm-common/src/tls.ts'
-      ),
-      'drone-swarm-common/wiki-storage': path.join(
-        rootDir,
-        'drone-swarm-common/src/wiki-storage.ts'
-      ),
-      'drone-swarm-common/spawner': path.join(
-        rootDir,
-        'drone-swarm-common/src/spawner.ts'
-      ),
-    },
+    alias: workspaceAliases,
   },
   test: {
     include: [

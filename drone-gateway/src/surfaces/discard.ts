@@ -9,9 +9,10 @@ import type { SurfaceFactory } from './types.js';
  */
 export const createDiscardSurface: SurfaceFactory = (
   _spec,
-  conversationId
+  conversationId,
+  ctx
 ) => ({
-  id: `discard-${conversationId}`,
+  id: `discard-${ctx.adapterId}-${conversationId}`,
   type: 'discard',
   handleMessage: async (_msg: AdapterMessage) => {
     logger.debug(

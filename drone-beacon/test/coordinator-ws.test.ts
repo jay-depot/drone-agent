@@ -33,11 +33,15 @@ vi.mock('../src/routes/context.js', async () => {
 class FakeWebSocket extends EventEmitter {
   static instances: FakeWebSocket[] = [];
   static OPEN = 1;
+  static lastOptions: Record<string, unknown> | undefined;
   sent: string[] = [];
   readyState = FakeWebSocket.OPEN;
+  options: Record<string, unknown> | undefined;
 
-  constructor() {
+  constructor(_url?: string, options?: Record<string, unknown>) {
     super();
+    this.options = options;
+    FakeWebSocket.lastOptions = options;
     FakeWebSocket.instances.push(this);
   }
 
@@ -59,6 +63,7 @@ const { startCoordinatorWsClient, resetCoordinatorWsClient } =
   await import('../src/coordinator-ws.js');
 const { logger } = await import('../src/logger.js');
 const { triggerCoordinatorSync } = await import('../src/routes/context.js');
+const { getBeaconInfo, setBeaconInfo } = await import('../src/beacon-info.js');
 
 type SpawnResults = Awaited<ReturnType<typeof handleSpawnAgent>>;
 
@@ -66,6 +71,14 @@ describe('beacon reverse-channel client', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     FakeWebSocket.instances = [];
+    // setBeaconInfo resets coordinatorLink to its default, so each test
+    // starts from "no coordinator observed yet".
+    setBeaconInfo({
+      id: 'unknown',
+      name: 'unknown',
+      coordinatorHost: null,
+      coordinatorPort: null,
+    });
   });
 
   afterEach(() => {
@@ -210,9 +223,6 @@ describe('beacon reverse-channel client', () => {
 
   it('logs a present client certificate when an identity is supplied', () => {
     startCoordinatorWsClient('https://coord.test:3456', {
-      certPath: '/tmp/cert.pem',
-      keyPath: '/tmp/key.pem',
-      fingerprint: 'fp',
       certPem: 'cert',
       keyPem: 'key',
     });
@@ -220,6 +230,17 @@ describe('beacon reverse-channel client', () => {
       .map(call => String(call[0]))
       .find(msg => msg.includes('Connecting to coordinator reverse channel'));
     expect(connectLog).toContain('(client certificate: present)');
+  });
+
+  it('pins the coordinator certificate PEM as ca with no rejectUnauthorized write', () => {
+    const pem =
+      '-----BEGIN CERTIFICATE-----\ncoordinator\n-----END CERTIFICATE-----';
+    startCoordinatorWsClient('https://coord.test:3456', undefined, pem);
+    expect(FakeWebSocket.lastOptions).toMatchObject({ ca: pem });
+    expect(FakeWebSocket.lastOptions).not.toHaveProperty('rejectUnauthorized');
+    expect(FakeWebSocket.lastOptions?.checkServerIdentity).toBeInstanceOf(
+      Function
+    );
   });
 
   it('resets reconnect backoff after a successful open', async () => {
@@ -265,5 +286,46 @@ describe('beacon reverse-channel client', () => {
     expect(response.ok).toBe(true);
     expect(response.status).toBe(200);
     expect(triggerCoordinatorSync).toHaveBeenCalledTimes(1);
+  });
+
+  // The three coordinator-link tests below fail when the matching
+  // `publishLinkState()` call site is reverted: the state would then stay at
+  // its default across the open/close/stop transitions each one asserts.
+  it('reports the coordinator link as connected while the socket is open', () => {
+    startClient('https://coord.test:3456');
+    const ws = FakeWebSocket.instances.at(-1);
+    if (!ws) throw new Error('no WebSocket constructed');
+
+    // Configured the moment the client starts, but not connected while the
+    // socket is still being constructed.
+    expect(getBeaconInfo().coordinatorLink).toEqual({
+      configured: true,
+      connected: false,
+    });
+
+    ws.emit('open');
+    expect(getBeaconInfo().coordinatorLink).toEqual({
+      configured: true,
+      connected: true,
+    });
+  });
+
+  it('reports the coordinator link as disconnected after close', () => {
+    const ws = startClient('https://coord.test:3456');
+    ws.emit('open');
+    expect(getBeaconInfo().coordinatorLink.connected).toBe(true);
+
+    ws.emit('close');
+    expect(getBeaconInfo().coordinatorLink.connected).toBe(false);
+  });
+
+  it('reports the coordinator link as disconnected after stop', () => {
+    const ws = startClient('https://coord.test:3456');
+    ws.emit('open');
+    expect(getBeaconInfo().coordinatorLink.connected).toBe(true);
+
+    resetCoordinatorWsClient();
+    expect(getBeaconInfo().coordinatorLink.configured).toBe(true);
+    expect(getBeaconInfo().coordinatorLink.connected).toBe(false);
   });
 });

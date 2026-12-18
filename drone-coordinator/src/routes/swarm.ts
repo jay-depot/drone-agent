@@ -35,6 +35,17 @@ function markDeprecated(
   }
 }
 
+function resolveSessionExclude(query: {
+  status?: string;
+  exclude?: string;
+  includeArchived?: string;
+}): string | undefined {
+  if (query.exclude) return query.exclude;
+  if (query.status) return undefined;
+  if (query.includeArchived) return undefined;
+  return 'archived';
+}
+
 export default function swarmRoutes(app: FastifyInstance) {
   // === Swarm Session Routes ===
 
@@ -340,21 +351,22 @@ export default function swarmRoutes(app: FastifyInstance) {
     Querystring: {
       status?: string;
       exclude?: string;
+      includeArchived?: string;
       sortBy?: 'createdAt' | 'updatedAt';
       sortDirection?: 'ASC' | 'DESC';
       limit?: string;
       offset?: string;
     };
   }>('/sessions', async (request, reply) => {
-    const { status, exclude, sortBy, sortDirection, limit, offset } =
-      request.query;
+    const { status, sortBy, sortDirection, limit, offset } = request.query;
+    const exclude = resolveSessionExclude(request.query);
     const sessions = db.listSwarmSessions({
       status,
       exclude,
       sortBy,
       sortDirection,
-      limit: limit ? Number(limit) : undefined,
-      offset: offset ? Number(offset) : undefined,
+      limit: limit !== undefined ? Number(limit) : undefined,
+      offset: offset !== undefined ? Number(offset) : undefined,
     });
     const totalCount = db.countSwarmSessions({ status, exclude });
     return reply.send({ sessions, count: totalCount });

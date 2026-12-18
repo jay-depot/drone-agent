@@ -1,6 +1,24 @@
 // ── Provider types for skill/persona/llm broker architecture ───────
 
 import type { DroneReasoningLevel } from './config-types.js';
+import type { DroneMacroDefinition } from './macro-types.js';
+
+/**
+ * A provider of macros registered with the macros broker plugin.
+ * Providers are sorted by precedence (ascending); lower number = higher priority.
+ */
+export type DroneMacroProvider = {
+  /** Unique id for this provider (e.g. 'macro-provider-project'). */
+  id: string;
+  /** Precedence value. Lower number = higher priority. */
+  precedence: number;
+  /** Get all macros from this provider. */
+  getMacros: () => DroneMacroDefinition[];
+  /** Get a single macro by command (with leading slash), or undefined. */
+  getMacro: (command: string) => DroneMacroDefinition | undefined;
+  /** Reload macros from source (disk, network, etc.). */
+  reloadMacros: () => Promise<void>;
+};
 
 /**
  * A writer for personas, registered by persona provider plugins.
@@ -127,7 +145,22 @@ export type DroneChatRequest = {
   maxOutputTokens?: number;
   /** Resolved vision capability for this model. */
   hasVision?: boolean;
+  /**
+   * Abort signal for the in-flight request. Optional and additive.
+   * The conversation service aborts it when the host cancels the turn.
+   */
+  signal?: AbortSignal;
+  /**
+   * Incremental stream sink. Optional and additive. A driver calls it for
+   * each reasoning or content increment. A driver that does not stream
+   * simply never calls it.
+   */
+  onDelta?: (delta: DroneStreamDelta) => void;
 };
+
+/** One incremental stream item from a provider driver. */
+export type DroneStreamDelta =
+  { channel: 'reasoning'; text: string } | { channel: 'content'; text: string };
 
 export type DroneLlmProvider = {
   chat: (input: DroneChatRequest) => Promise<DroneChatResponse>;

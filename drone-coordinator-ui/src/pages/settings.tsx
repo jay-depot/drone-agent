@@ -7,8 +7,8 @@ import ConfigPage from '@/pages/config';
 import { Skeleton } from '@/components/ui/skeleton';
 
 interface CoordinatorSettings {
-  fingerprint?: string;
-  webPort?: number;
+  status?: string;
+  tlsFingerprint?: string;
 }
 
 /**
@@ -63,17 +63,13 @@ export default function SettingsPage() {
           <div className="rounded-md border p-4 text-sm space-y-1">
             <div className="flex justify-between">
               <span className="text-muted-foreground">Status</span>
-              <span>ok</span>
+              <span>{health?.status ?? '—'}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">TLS fingerprint</span>
               <span className="font-mono text-xs">
-                {health?.fingerprint ?? '(HTTPS disabled)'}
+                {health?.tlsFingerprint ?? '(HTTPS disabled)'}
               </span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Web UI port</span>
-              <span>{health?.webPort ?? '—'}</span>
             </div>
           </div>
         )}

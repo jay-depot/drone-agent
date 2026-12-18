@@ -112,9 +112,18 @@ export class ExtensionNodeHandle {
     this.node?.injectFragment(input);
   }
 
-  /** Select capabilities as tools for a target session. No-op when absent. */
-  injectTools(input: { target: string; capabilities: string[] }): void {
-    this.node?.injectTools(input);
+  /**
+   * Select capabilities as tools for a target session.
+   *
+   * Resolves `applied: false` when the node is absent, so a caller waiting on
+   * the confirmation degrades to "unconfirmed" rather than hanging.
+   */
+  async injectTools(input: {
+    target: string;
+    capabilities: string[];
+  }): Promise<{ applied: boolean }> {
+    if (!this.node) return { applied: false };
+    return this.node.injectTools(input);
   }
 
   /** Remove a prior injection. No-op when absent. */

@@ -133,4 +133,28 @@ body
       expect(skills[0].remark).toBeUndefined();
     });
   });
+
+  it('does not capture a whitespace-only bullet as a recall item', async () => {
+    await withSkillsDir(async dir => {
+      await writeSkillFile(
+        dir,
+        'gapped',
+        "---\nname: gapped\ndescription: 'x'\nrecall:\n  - condition one\n  -  \n---\nbody\n"
+      );
+      const skills = await loadSkillsFromDir(dir, 'project');
+      expect(skills[0].recall).toEqual(['condition one']);
+    });
+  });
+
+  it('preserves inner spaces in a value', async () => {
+    await withSkillsDir(async dir => {
+      await writeSkillFile(
+        dir,
+        'spaced',
+        "---\nname: spaced\ndescription: 'a  b  '\n---\nbody\n"
+      );
+      const skills = await loadSkillsFromDir(dir, 'project');
+      expect(skills[0].description).toBe('a  b  ');
+    });
+  });
 });

@@ -5,6 +5,7 @@ import type {
   DroneToolCall,
   DroneToolJsonSchema,
   DroneToolResult,
+  DroneImageContent,
 } from './session-types.js';
 import type { DroneAgentConfig } from './config-types.js';
 
@@ -43,6 +44,12 @@ export type DroneToolDefinition = {
    * reads this flag.
    */
   preventUnmount?: boolean;
+  /**
+   * If true, the engine mounts this tool at start, and the tool is always
+   * visible to the model. A default-mounted tool is a fixture that the model
+   * always needs. Do not combine this field with `defaultHidden`.
+   */
+  defaultMounted?: boolean;
   /** Optional custom React component for rendering in the TUI tail region. */
   renderComponent?: (
     state: import('./session-types.js').ToolRenderState
@@ -183,6 +190,10 @@ export type DronePluginRegistration = {
    * from enabled plugins are dispatched.
    */
   registerSlashCommand: (command: DroneSlashCommand) => void;
+  /** Unregister one slash command of this plugin. Returns true when removed. */
+  unregisterSlashCommand?: (command: string) => boolean;
+  /** List every registered slash command (built-in and plugin). */
+  listSlashCommands?: () => DroneSlashCommand[];
   hooks: DronePluginHooks;
   /**
    * Emit a conversation event into the engine's shared event stream — the same
@@ -522,7 +533,8 @@ export type DroneSlashCommandContext = {
     setReasoningLevel: (level: DroneReasoningLevel | undefined) => void;
     sendUserMessage: (
       prompt: string,
-      onEvent?: (event: unknown) => void
+      onEvent?: (event: unknown) => void,
+      images?: DroneImageContent[]
     ) => Promise<string>;
     /** Clear the session (for /clear). */
     clearSession?: () => void;

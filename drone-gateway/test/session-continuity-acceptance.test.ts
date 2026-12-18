@@ -138,6 +138,7 @@ function makeFakeBackend() {
         pluginData: {},
       } satisfies DronePortableContextExport;
     }),
+    onActivity: vi.fn(() => () => {}),
     terminateSession: vi.fn(async () => undefined),
   };
 

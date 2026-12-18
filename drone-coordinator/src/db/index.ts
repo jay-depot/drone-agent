@@ -36,6 +36,13 @@ export {
 } from './skills.js';
 export type { CreateSkillOptions } from './skills.js';
 export {
+  createMacro,
+  getMacro,
+  listMacros,
+  updateMacro,
+  deleteMacro,
+} from './macros.js';
+export {
   registerBeacon,
   getBeacon,
   listBeacons,

@@ -10,11 +10,13 @@ import type { SwarmFragmentStore } from './fragment-store.js';
 import { createSwarmFragmentStore } from './fragment-store.js';
 import type { SwarmInfoStore } from './swarm-info.js';
 import { createSwarmInfoStore } from './swarm-info.js';
+import type WebSocket from 'ws';
 import type {
   DronePersonaDefinition,
   DronePluginRegistration,
   DroneSkillDefinition,
 } from 'drone-core';
+import type { DroneMacroDefinition, DroneMacrosCapability } from 'drone-core';
 
 /** A single buffered conversation event awaiting push to the coordinator. */
 export interface BufferedEvent {
@@ -53,10 +55,18 @@ export interface SwarmContext {
   baseUrl: string;
   sessionId: string;
   registration: DronePluginRegistration;
+  /** Pinned fetch for the beacon (TLS certificate verified). */
+  fetch: typeof fetch;
+  /** Pinned beacon certificate PEM, when the link uses HTTPS. */
+  expectedCertPem?: string;
   beaconPersonas: Map<string, DronePersonaDefinition>;
   coordinatorPersonas: Map<string, DronePersonaDefinition>;
   beaconSkills: Map<string, DroneSkillDefinition>;
   coordinatorSkills: Map<string, DroneSkillDefinition>;
+  beaconMacros: Map<string, DroneMacroDefinition>;
+  coordinatorMacros: Map<string, DroneMacroDefinition>;
+  /** The macros broker capability, when the macros plugin is enabled. */
+  macrosCap?: DroneMacrosCapability;
   eventBuffer: BufferedEvent[];
   currentCorrelationId: string | null;
   ws: WebSocket | null;
@@ -101,16 +111,22 @@ export function createSwarmContext(
   sessionId: string,
   registration: DronePluginRegistration,
   wsUrl: string,
-  localAddress: string
+  localAddress: string,
+  fetchImpl: typeof fetch = fetch,
+  expectedCertPem?: string
 ): SwarmContext {
   return {
     baseUrl,
     sessionId,
     registration,
+    fetch: fetchImpl,
+    expectedCertPem,
     beaconPersonas: new Map(),
     coordinatorPersonas: new Map(),
     beaconSkills: new Map(),
     coordinatorSkills: new Map(),
+    beaconMacros: new Map(),
+    coordinatorMacros: new Map(),
     eventBuffer: [],
     currentCorrelationId: null,
     ws: null,

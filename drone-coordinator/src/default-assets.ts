@@ -256,27 +256,17 @@ tools:
   - startup__*
   - persona__*
   - skills__*
-  - wiki_read
-  - wiki_search
-  - wiki_list
-  - wiki_lint
-  - session_list
-  - session_get_log
+  - swarm__wiki_read
+  - swarm__wiki_search
+  - swarm__wiki_list
+  - swarm__wiki_lint
   - memory__*
   - search__*
   - file__read
   - file__list
   - file__glob
-  - !exec.*
-  - !file.write
-  - !file.apply_diff
-  - !git.*
-  - !self-improvement.*
-  - !swarm__wiki_write
-  - !swarm__wiki_edit
-  - !swarm__wiki_delete
-  - !session_mark_processed
 toolCallLimit: 30
+---
 
 # Coordinator Admin
 

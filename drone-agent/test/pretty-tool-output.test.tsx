@@ -229,29 +229,58 @@ describe('FileReadBlock', () => {
     expect(lastFrame()).toContain('✓');
     expect(lastFrame()).toContain('file__read /tmp/test.ts');
     expect(lastFrame()).toContain('1–10 of 10 lines');
-    expect(lastFrame()).toContain('===');
+    expect(lastFrame()).toContain('line6');
   });
 
-  it('shows at most 10 preview lines', () => {
+  it('shows every line when the content has 21 lines or fewer', () => {
+    const content = Array.from({ length: 21 }, (_, i) => `line${i + 1}`).join(
+      '\n'
+    );
     const state = makeState({
       name: 'file__read',
       arguments: { path: '/tmp/test.ts' },
       status: 'done',
       result: JSON.stringify({
         path: '/tmp/test.ts',
-        totalLines: 20,
+        totalLines: 21,
         startLine: 1,
-        endLine: 20,
-        content: Array.from({ length: 20 }, (_, i) => `line${i + 1}`).join(
-          '\n'
-        ),
+        endLine: 21,
+        content,
       }),
     });
     const { lastFrame } = render(<FileReadBlock state={state} />);
     expect(lastFrame()).toContain('line1');
+    expect(lastFrame()).toContain('line11');
+    expect(lastFrame()).toContain('line21');
+    expect(lastFrame()).not.toContain('...');
+  });
+
+  it('elides the middle when the content has 22 lines or more', () => {
+    const content = Array.from({ length: 22 }, (_, i) => `line${i + 1}`).join(
+      '\n'
+    );
+    const state = makeState({
+      name: 'file__read',
+      arguments: { path: '/tmp/test.ts' },
+      status: 'done',
+      result: JSON.stringify({
+        path: '/tmp/test.ts',
+        totalLines: 22,
+        startLine: 1,
+        endLine: 22,
+        content,
+      }),
+    });
+    const { lastFrame } = render(<FileReadBlock state={state} />);
+    // Head: the first 10 lines.
     expect(lastFrame()).toContain('line10');
-    // line11 should not appear in the preview
+    // Tail: the last 10 lines.
+    expect(lastFrame()).toContain('line13');
+    expect(lastFrame()).toContain('line22');
+    // The ellipsis marker replaces the elided middle.
+    expect(lastFrame()).toContain('...');
     expect(lastFrame()).not.toContain('line11');
+    expect(lastFrame()).not.toContain('line12');
   });
 
   it('shows error state', () => {
@@ -336,6 +365,110 @@ describe('FileApplyDiffBlock', () => {
     expect(lastFrame()).toContain('+5');
     expect(lastFrame()).toContain('-3');
     expect(lastFrame()).toContain('2 hunks');
+  });
+
+  it('renders a line-numbered red/green diff snippet', () => {
+    const patch = [
+      '@@ -1,3 +1,4 @@',
+      ' line one',
+      '-line two',
+      '+line two changed',
+      '+line 2b',
+      ' line three',
+    ].join('\n');
+    const state = makeState({
+      name: 'file__apply_diff',
+      arguments: { path: '/tmp/test.ts', patch },
+      status: 'done',
+      scheme: {
+        ...DEFAULT_GRAYSCALE_SCHEME,
+        success: 'green',
+        error: 'red',
+        info: 'cyan',
+      } as unknown,
+      result: JSON.stringify({
+        path: '/tmp/test.ts',
+        patched: true,
+        summary: { hunks: 1, additions: 2, deletions: 1 },
+        diff: 'ignored',
+      }),
+    });
+    const { lastFrame } = render(<FileApplyDiffBlock state={state} />);
+    const frame = lastFrame() ?? '';
+    // The hunk header is kept.
+    expect(frame).toContain('@@ -1,3 +1,4 @@');
+    // Context, removal, and addition lines render with line numbers.
+    expect(frame).toContain('1  line one');
+    expect(frame).toContain('2 -line two');
+    expect(frame).toContain('2 +line two changed');
+    expect(frame).toContain('3 +line 2b');
+    expect(frame).toContain('3  line three');
+    // Removals are red, additions are green (SGR 31 / 32).
+    expect(frame).toContain('\u001b[31m2 -line two\u001b[39m');
+    expect(frame).toContain('\u001b[32m2 +line two changed\u001b[39m');
+    // The diffstat line is still present.
+    expect(frame).toContain('+2');
+    expect(frame).toContain('-1');
+    expect(frame).toContain('across 1 hunk');
+  });
+
+  it('numbers each hunk from its own @@ header', () => {
+    const patch = [
+      '@@ -1,2 +1,2 @@',
+      ' a',
+      '-b',
+      '+B',
+      '@@ -10,2 +10,2 @@',
+      ' c',
+      '-d',
+      '+D',
+    ].join('\n');
+    const state = makeState({
+      name: 'file__apply_diff',
+      arguments: { path: '/tmp/test.ts', patch },
+      status: 'done',
+      result: JSON.stringify({
+        path: '/tmp/test.ts',
+        patched: true,
+        summary: { hunks: 2, additions: 2, deletions: 2 },
+        diff: 'ignored',
+      }),
+    });
+    const { lastFrame } = render(<FileApplyDiffBlock state={state} />);
+    const frame = lastFrame() ?? '';
+    // Second hunk restarts numbering from its header's start line (10):
+    // the context line is old/new line 10, so the change is line 11.
+    expect(frame).toContain('10  c');
+    expect(frame).toContain('11 -d');
+    expect(frame).toContain('11 +D');
+  });
+
+  it('parses a headerless patch and skips the no-newline marker', () => {
+    const patch = [
+      ' before',
+      '-old',
+      '+new',
+      ' after',
+      '\\ No newline at end of file',
+    ].join('\n');
+    const state = makeState({
+      name: 'file__apply_diff',
+      arguments: { path: '/tmp/test.ts', patch },
+      status: 'done',
+      result: JSON.stringify({
+        path: '/tmp/test.ts',
+        patched: true,
+        summary: { hunks: 1, additions: 1, deletions: 1 },
+        diff: 'ignored',
+      }),
+    });
+    const { lastFrame } = render(<FileApplyDiffBlock state={state} />);
+    const frame = lastFrame() ?? '';
+    expect(frame).toContain('1  before');
+    expect(frame).toContain('2 -old');
+    expect(frame).toContain('2 +new');
+    expect(frame).toContain('3  after');
+    expect(frame).not.toContain('No newline');
   });
 
   it('shows error state', () => {

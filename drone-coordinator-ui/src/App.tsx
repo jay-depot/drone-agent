@@ -30,6 +30,9 @@ import PersonaSkillEditorPage from '@/pages/persona-skill-editor';
 import SkillsPage from '@/pages/skills';
 import SkillDetailPage from '@/pages/skill-detail';
 import SkillEditorPage from '@/pages/skill-editor';
+import MacrosPage from '@/pages/macros';
+import MacroDetailPage from '@/pages/macro-detail';
+import MacroEditorPage from '@/pages/macro-editor';
 import WikiPage from '@/pages/wiki';
 import WikiDetailPage from '@/pages/wiki-detail';
 import WikiEditorPage from '@/pages/wiki-editor';
@@ -44,6 +47,7 @@ const navItems = [
   { to: '/sessions', label: 'Sessions', icon: '◎' },
   { to: '/personas', label: 'Personas', icon: '◌' },
   { to: '/skills', label: 'Skills', icon: '⚙' },
+  { to: '/macros', label: 'Macros', icon: '⌘' },
   { to: '/wiki', label: 'Wiki', icon: '◈' },
   { to: '/settings', label: 'Settings', icon: '▤' },
   { to: '/identity', label: 'Identity', icon: '◆' },
@@ -181,6 +185,10 @@ function AppLayout() {
             <Route path="/skills/new" element={<SkillEditorPage />} />
             <Route path="/skills/:id" element={<SkillDetailPage />} />
             <Route path="/skills/:id/edit" element={<SkillEditorPage />} />
+            <Route path="/macros" element={<MacrosPage />} />
+            <Route path="/macros/new" element={<MacroEditorPage />} />
+            <Route path="/macros/:id" element={<MacroDetailPage />} />
+            <Route path="/macros/:id/edit" element={<MacroEditorPage />} />
             <Route path="/wiki" element={<WikiPage />} />
             <Route path="/wiki/new" element={<WikiEditorPage />} />
             <Route path="/wiki/tag/:tag" element={<WikiTagPage />} />

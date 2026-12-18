@@ -48,6 +48,16 @@ export type DroneSwarmCapability = {
     type: string,
     handler: (payload: unknown, raw: unknown) => void
   ): () => void;
+  /**
+   * Send a raw frame to the beacon over the agent WebSocket.
+   *
+   * The outbound counterpart to {@link registerWsHandler}: lets a plugin
+   * answer a push the swarm plugin does not itself understand (e.g. the
+   * `extensions` plugin acknowledging an `injection` frame). Returns `false`
+   * when the socket is not open, so a caller can treat an ack as
+   * best-effort rather than throwing into a handler.
+   */
+  sendWsFrame(type: string, payload: unknown): boolean;
 };
 
 /**
@@ -102,7 +112,9 @@ import type {
   DroneOwnedSkillWriter,
   DroneLlmProvider,
   DroneLlmProviderRegistration,
+  DroneMacroProvider,
 } from './provider-types.js';
+import type { DroneMacroDefinition } from './macro-types.js';
 import type { LlmProtocolDriver } from './provider-config-types.js';
 import type { DroneImageContent, DroneLlmUsage } from './session-types.js';
 
@@ -150,6 +162,13 @@ export type DroneConfigCapability = {
    * Returns the merged config.
    */
   rebuild: () => Promise<DroneAgentConfig>;
+  /**
+   * Apply a partial config to the LIVE shared config object in place — the
+   * same allowlisted sections rebuild() touches (providers, llm, compaction,
+   * session) — then fire onLayersChanged subscribers so the llm broker and
+   * budget service observe it immediately. Reads and writes no disk.
+   */
+  applyLive: (partial: PartialDroneAgentConfig) => void;
   /**
    * Subscribe to config-layer changes. The callback fires at the end of
    * every rebuild(); subscribers decide for themselves whether the new
@@ -247,6 +266,8 @@ export type DroneLlmCapability = {
   activateProvider: (providerId: string) => void;
   /** Get the currently selected model name. */
   getModel: () => string;
+  /** Full canonical identity of the active selection: `<providerId>/<modelLocalId>`. */
+  getActiveModelFullId: () => string;
   /** Set the currently selected model name. */
   setModel: (model: string) => void;
   /** Get the current reasoning level, or undefined for provider default. */
@@ -407,4 +428,39 @@ export type DroneSelfImprovementCapability = {
     targetType: string,
     targetId: string
   ) => Promise<DronePrincipleEntry[]>;
+};
+
+// ── Macros capability ───────────────────────────────────────────────
+
+/**
+ * Capability offered by the macros broker plugin. Lets other plugins
+ * register macro providers (e.g. the swarm plugin) and reload them.
+ */
+export type DroneMacrosCapability = {
+  getMacros: () => DroneMacroDefinition[];
+  getMacro: (command: string) => DroneMacroDefinition | undefined;
+  /** Reload every provider, then re-register the slash commands. */
+  reloadMacros: () => Promise<void>;
+  registerProvider: (provider: DroneMacroProvider) => void;
+  unregisterProvider: (providerId: string) => void;
+};
+
+// ── Cron capability ─────────────────────────────────────────────────
+
+/**
+ * One crontab entry, keyed by a marker comment line. The marker makes the
+ * entry idempotent: a repeated ensure replaces the line under the marker
+ * instead of appending a duplicate.
+ */
+export type DroneCronEntry = { marker: string; line: string };
+
+/**
+ * Capability offered by the cron plugin. Lets other plugins read and edit
+ * the current user's crontab without a shell.
+ */
+export type DroneCronCapability = {
+  readCrontab: () => Promise<string[]>;
+  hasEntry: (marker: string) => Promise<boolean>;
+  ensureEntry: (entry: DroneCronEntry) => Promise<void>;
+  removeEntry: (marker: string) => Promise<void>;
 };

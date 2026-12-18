@@ -118,7 +118,7 @@ export default function skillRoutes(app: FastifyInstance) {
   }
 
   function pushDeleteOnCoordinator(existing: Skill | undefined): void {
-    if (!existing || existing.personaId || existing.scope !== 'local') return;
+    if (!existing || existing.personaId) return;
     const client = getCoordinatorClient();
     if (client) {
       client.deleteSkill(existing.id).catch(err => {

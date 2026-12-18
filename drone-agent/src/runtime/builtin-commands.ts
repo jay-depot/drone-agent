@@ -167,7 +167,7 @@ const systemPromptCommand: DroneSlashCommand = {
       lines.push(msg.content);
     }
     lines.push('');
-    lines.push('Footer System Messages:');
+    lines.push('Footer Messages:');
     for (const msg of footerMessages) {
       lines.push('────────────────────────────────────────');
       lines.push(msg.content);

@@ -320,6 +320,28 @@ describe('personaCreateWorkflow — validation failures', () => {
     });
   });
 
+  it('throws when LLM output opens a frontmatter fence but never closes it', async () => {
+    await withProjectDir(async projectDir => {
+      const provider = makeProvider(
+        '---\nname: reviewer\ndescription: reviews code\n\n# Body with no closing fence\n'
+      );
+      await expect(
+        runWizard(
+          {
+            scope: 'project',
+            id: 'reviewer',
+            description: 'reviews code',
+          },
+          makeContext({
+            projectDir,
+            elicit: scriptedElicit([]),
+            provider: provider.provider,
+          })
+        )
+      ).rejects.toThrow(/broken frontmatter/);
+    });
+  });
+
   it('throws when LLM "name" field slugifies to a different id', async () => {
     await withProjectDir(async projectDir => {
       const provider = makeProvider(PERSONA_MD('wrong-id', 'Wrong'));

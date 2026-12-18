@@ -158,12 +158,12 @@ export type DronePluginEngine = {
   getRuntimeFlags: () => RuntimeFlagRegistry;
   /** Build header system messages from the host-provided override, if any. */
   buildSystemMessages?: () => Promise<DroneChatMessage[]>;
-  /** Build footer system messages from the host-provided override, if any. */
+  /** Build footer messages from the host-provided override, if any. */
   buildFooterMessages?: () => Promise<DroneChatMessage[]>;
   /**
    * Drain queued one-shot system reminders for inclusion in the next LLM
-   * call as non-persisted system messages. The conversation service calls
-   * this when assembling outgoing messages.
+   * call as non-persisted content in a single trailing user message. The
+   * conversation service calls this when assembling outgoing messages.
    */
   drainSystemReminders: () => string[];
   /**
@@ -902,6 +902,19 @@ export function createDronePluginEngine({
         existing.push(command);
         slashCommands.set(plugin.metadata.id, existing);
       },
+      unregisterSlashCommand: (command: string) => {
+        const existing = slashCommands.get(plugin.metadata.id);
+        if (!existing) return false;
+        const idx = existing.findIndex(cmd => cmd.command === command);
+        if (idx === -1) return false;
+        existing.splice(idx, 1);
+        if (existing.length === 0) slashCommands.delete(plugin.metadata.id);
+        return true;
+      },
+      listSlashCommands: () => [
+        ...[...slashCommands.values()].flat(),
+        ...builtInSlashCommands,
+      ],
       hooks: {
         onPluginsLoaded: callback => hookBuckets.onPluginsLoaded.push(callback),
         onSessionStart: callback => hookBuckets.onSessionStart.push(callback),
@@ -1005,6 +1018,18 @@ export function createDronePluginEngine({
           }
         }
       }
+    }
+  }
+
+  /**
+   * Mount every tool whose definition sets `defaultMounted`. These are fixtures
+   * the model always needs (for example `subagent__return`).
+   */
+  function mountDefaultMountedTools(): void {
+    for (const tool of toolRegistry.listAll()) {
+      if (!tool.defaultMounted) continue;
+      if (toolRegistry.isMounted(tool.name)) continue;
+      mountTracked(tool.name);
     }
   }
 
@@ -1307,6 +1332,7 @@ export function createDronePluginEngine({
 
       // Register runtime meta-tools (always available)
       registerRuntimeMetaTools();
+      mountDefaultMountedTools();
 
       // Register the engine-owned tool-availability disclosure fragment last.
       registerUnavailableToolsFragment();

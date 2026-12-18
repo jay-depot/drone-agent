@@ -91,15 +91,19 @@ search routes call `embedQuery`.
 
 ## Code layout
 
-| Path                                                 | Role                                            |
-| ---------------------------------------------------- | ----------------------------------------------- |
-| `drone-core/src/embedding-models.ts`                 | The registry and the spec type                  |
-| `drone-swarm-common/src/embedding/types.ts`          | The `EmbeddingBackend` seam                     |
-| `drone-swarm-common/src/embedding/backend-onnx.ts`   | The in-process ONNX backend                     |
-| `drone-swarm-common/src/embedding/backend-ollama.ts` | The Ollama backend                              |
-| `drone-swarm-common/src/embedding/provider.ts`       | Wraps a backend in the provider shape           |
-| `drone-swarm-common/src/embedding/fingerprint.ts`    | The index fingerprint                           |
-| `drone-swarm-common/src/embedding/configure.ts`      | Resolves the spec and builds the provider       |
-| `drone-beacon/src/embedding-init.ts`                 | Startup wiring + the `embedding_meta` reconcile |
+| Path                                           | Role                                            |
+| ---------------------------------------------- | ----------------------------------------------- |
+| `drone-core/src/embedding-models.ts`           | The registry and the spec type                  |
+| `drone-beacon/src/embedding/types.ts`          | The `EmbeddingBackend` seam                     |
+| `drone-beacon/src/embedding/backend-onnx.ts`   | The in-process ONNX backend                     |
+| `drone-beacon/src/embedding/backend-ollama.ts` | The Ollama backend                              |
+| `drone-beacon/src/embedding/provider.ts`       | Wraps a backend in the provider shape           |
+| `drone-beacon/src/embedding/fingerprint.ts`    | The index fingerprint                           |
+| `drone-beacon/src/embedding/configure.ts`      | Resolves the spec and builds the provider       |
+| `drone-beacon/src/embedding-init.ts`           | Startup wiring + the `embedding_meta` reconcile |
+
+The embedding module lives in `drone-beacon`, because the beacon is its only
+consumer. `EmbeddingConfig` stays in `drone-swarm-common/src/config-file.ts`,
+because `ServerConfigFile` uses it and the coordinator imports that type.
 
 See ADR 259 for the decision record.

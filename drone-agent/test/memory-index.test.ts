@@ -14,6 +14,11 @@ import {
 } from 'drone-core';
 import { memoryPlugin } from '../src/plugins/memory/index.js';
 import type { DroneMemoryCapability } from '../src/plugins/memory/types.js';
+import {
+  createMemoryEntry,
+  resolveMemoryDir,
+  writeMemoryEntry,
+} from '../src/plugins/memory/store.js';
 
 /**
  * Map each hook name to an array of its registration callback type, so a
@@ -442,5 +447,42 @@ describe('memoryPlugin', () => {
     expect(order).toEqual(['a', 'b']);
     const recalled = await cap.recall('counter');
     expect(recalled!.value).toBe('0ab');
+  });
+
+  it('reads a disk change made by another writer instead of a stale copy', async () => {
+    const { registration, captured } = createMockRegistration();
+    await memoryPlugin.register(registration);
+
+    const cap = captured.capabilities.get('memory') as DroneMemoryCapability;
+    await cap.store('drift', 'first body');
+
+    const memoryDir = resolveMemoryDir(process.cwd());
+    await writeMemoryEntry(
+      memoryDir,
+      createMemoryEntry('drift', 'second body')
+    );
+
+    const recalled = await cap.recall('drift');
+    expect(recalled!.value).toBe('second body');
+  });
+
+  it('edits the on-disk body, not a copy held from an earlier read', async () => {
+    const { registration, captured } = createMockRegistration();
+    await memoryPlugin.register(registration);
+
+    const cap = captured.capabilities.get('memory') as DroneMemoryCapability;
+    await cap.store('drift', 'first body');
+    await cap.recall('drift');
+
+    const memoryDir = resolveMemoryDir(process.cwd());
+    await writeMemoryEntry(
+      memoryDir,
+      createMemoryEntry('drift', 'second body')
+    );
+
+    const edited = await cap.edit('drift', entry => ({
+      value: `${entry.value}!`,
+    }));
+    expect(edited!.value).toBe('second body!');
   });
 });

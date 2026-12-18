@@ -53,5 +53,13 @@
     "timestamp": "2026-10-08T05:59:37.775Z",
     "insight": "drone-gateway spawn backend is now PER-CONTROL-SURFACE (ADR 238, 2026-10-08). Mode is inferred from the presence/absence of `controlSurfaces[].config.targetBeaconId` (present => coordinator on that beacon; absent => local). `GatewayConfig.spawnBackend` and the gateway-wide `targetBeaconId` are REMOVED; a `config.json` still carrying either is a hard load error. New `SpawnBackendRegistry` (mirrors `SurfaceRegistry`); `GatewayEngine` ctor is now `(config, backends, swarm?)`; `ctx.spawnBackend` stays required and receives the inferred backend. New `src/surfaces/requirements.ts` owns `SPAWNING_SURFACES` (persona-assignment), `SURFACES_REQUIRING_COORDINATOR` (swarm-console), and `resolveSurfaceSpawnMode(spec)`. `coordinatorUrl` is required iff any loaded surface is a coordinator-mode spawner or a swarm-console; one shared `CoordinatorClient` is injected into both `ctx.swarm` and `CoordinatorSpawnBackend`; `createSpawnBackends(config, client?)` replaces `createSpawnBackend`.",
     "lastExamined": "2026-11-13T19:48:31.442Z"
+  },
+  {
+    "timestamp": "2026-12-09T23:18:57.880Z",
+    "insight": "A new config block whose default is \"on\" should be typed as optional on the config interface (e.g. `GatewayConfig.loopGuard?: LoopGuardConfig`) so the engine applies the defaults at construction, not the loader. Consequence for planning: the many existing engine tests build configs without the new key and keep passing untouched, and the defaults live in exactly one place (the engine factory), not duplicated in the loader. Corollary seen while planning BUG-007: `config/load.ts` now passes the 750-line soft split threshold — record that drift in the ADR rather than smuggling a file split into a bug-fix change."
+  },
+  {
+    "timestamp": "2026-12-09T23:28:24.240Z",
+    "insight": "BUG-007 fixed: per-surface bot-loop circuit breaker shipped in drone-gateway (commit 7eadd012, ADR 309). New src/loop-guard.ts (LoopGuard), LoopGuardConfig + config.loopGuard, parseLoopGuard, and a guard as the FIRST statement of GatewayEngine.handleMessage (above the batch path). Default ON, K=4, keyed (adapterId, conversationId), resets on any non-bot inbound. Out of scope and still open: gating wake/postMessage/injectMessage; a cross-process guard for bots not configured as adapters (extraBotIds is the seam); persisting the counter; splitting config/load.ts (now >750 lines)."
   }
 ]

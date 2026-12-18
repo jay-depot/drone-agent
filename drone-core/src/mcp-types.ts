@@ -25,6 +25,16 @@ export type DroneMcpServerState = {
   lastStreamError?: string;
   /** Number of times the connection has reconnected (SSE stream or stdio child). */
   reconnectCount?: number;
+  /** OAuth state for this server. Absent for stdio servers and for servers with no auth block. */
+  authStatus?: 'none' | 'authorized' | 'auth_required' | 'expired' | 'error';
+  /** True when the server needs an authorize call. */
+  authRequired?: boolean;
+  /** Issuer of the stored credential. */
+  authIssuer?: string;
+  /** Access-token expiry, in epoch milliseconds. */
+  tokenExpiresAt?: number;
+  /** Last auth error text. */
+  authError?: string;
 };
 
 export type DroneMcpMountedToolMeta = {

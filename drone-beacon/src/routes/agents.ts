@@ -6,8 +6,6 @@ import { removeAgent } from '../agent-removal.js';
 import type { AgentSession } from '../types.js';
 import { BROADCAST_TARGET } from 'drone-core';
 import {
-  getPendingCoordinatorFingerprint,
-  getBeaconVerificationCode,
   isBeaconApproved,
   isCoordinatorTrusted,
 } from '../coordinator-trust.js';
@@ -69,8 +67,6 @@ export default function agentRoutes(app: FastifyInstance) {
         coordinatorTrust: {
           fingerprintTrusted: isCoordinatorTrusted(),
           beaconApproved: isBeaconApproved(),
-          pendingFingerprint: getPendingCoordinatorFingerprint() ?? null,
-          verificationCode: getBeaconVerificationCode() ?? null,
         },
       });
     }

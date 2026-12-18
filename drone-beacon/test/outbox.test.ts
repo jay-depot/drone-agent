@@ -18,6 +18,7 @@ import {
 import { MAX_OUTBOX_BODY_BYTES } from '../src/db/outbox.js';
 import { createOutboxFlusher } from '../src/outbox-flusher.js';
 import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 
 /** Narrow an enqueueOutbox result so tests can use the entry directly. */
 function expectEnqueued(entry: OutboxEntry | undefined): OutboxEntry {
@@ -329,5 +330,38 @@ describe('outbox flusher drain-on-reconnect', () => {
     expect(second.attempted).toBe(0);
     expect(second.dropped).toBe(0);
     expect(countPendingOutbox(true)).toBe(1);
+  });
+
+  it('fails fast when the coordinator stalls past timeoutMs', async () => {
+    const slowServer = createServer((_req, res) => {
+      setTimeout(() => {
+        res.writeHead(201);
+        res.end('{}');
+      }, 400);
+    });
+    await new Promise<void>(resolve =>
+      slowServer.listen(0, '127.0.0.1', resolve)
+    );
+    const slowPort = (slowServer.address() as AddressInfo).port;
+
+    try {
+      enqueueOutbox({
+        kind: 'pushEvents',
+        endpoint: '/api/sync/events/push',
+        method: 'POST',
+        body: { events: [] },
+      });
+      const flusher = createOutboxFlusher({
+        getBaseUrl: () => `http://127.0.0.1:${slowPort}`,
+        intervalMs: 3600000,
+        timeoutMs: 120,
+      });
+      const result = await flusher.flushOnce();
+      expect(result.failed).toBe(1);
+      expect(result.delivered).toBe(0);
+    } finally {
+      slowServer.closeAllConnections();
+      await new Promise<void>(resolve => slowServer.close(() => resolve()));
+    }
   });
 });

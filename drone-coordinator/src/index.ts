@@ -6,7 +6,12 @@ import '@fastify/websocket';
 import {
   loadConfigFile,
   mergeConfig,
+  loadOrCreateCaIdentity,
   loadOrCreateIdentity,
+  DEFAULT_COORDINATOR_PORT,
+  DEFAULT_COORDINATOR_USE_HTTPS,
+  defaultCaConfig,
+  type CaConfig,
   type ServerConfigFile,
   type SessionEndTrigger,
 } from 'drone-swarm-common';
@@ -38,12 +43,14 @@ import {
 } from './db/index.js';
 import { initStorage } from './storage.js';
 import { registerRoutes } from './routes/index.js';
-import { setCoordinatorFingerprint } from './routes/health.js';
+import { setCoordinatorTls } from './coordinator-tls.js';
+import { setSwarmCa, setClientCertTtlHours } from './ca.js';
 import { setSigningIdentity } from './signing-identity.js';
 import { logger } from './logger.js';
 import {
   loadOrCreateTlsIdentity,
   getTlsOptions,
+  fingerprintCertPem,
   setTlsLogger,
 } from 'drone-swarm-common/tls';
 import { setKnowledgeBaseDir } from 'drone-swarm-common/wiki-storage';
@@ -75,7 +82,7 @@ import { setAutoApproveBeacons } from './auto-approve.js';
 import { initExtensionBundleStorage } from './extension-bundles.js';
 import { registerBundleServingRoutes } from './routes/bundle-serving.js';
 
-const DEFAULT_PORT = 3456;
+const DEFAULT_PORT = DEFAULT_COORDINATOR_PORT;
 const DEFAULT_HOST = '0.0.0.0';
 const DEFAULT_WEB_PORT = 8080;
 const DEFAULT_WEB_HOST = '127.0.0.1';
@@ -96,6 +103,7 @@ interface Config {
   rateLimitWindowMs: number;
   sessionEnd?: SessionEndTrigger;
   autoApproveBeacons?: boolean;
+  ca?: CaConfig;
   command:
     | 'serve'
     | 'approve-beacon'
@@ -123,7 +131,7 @@ async function parseArgs(): Promise<Config> {
     webHost: DEFAULT_WEB_HOST,
     configDir: DEFAULT_CONFIG_DIR,
     dbPath: path.join(DEFAULT_CONFIG_DIR, DEFAULT_DB_FILENAME),
-    useHttps: true,
+    useHttps: DEFAULT_COORDINATOR_USE_HTTPS,
     rateLimitMax: DEFAULT_RATE_LIMIT_MAX,
     rateLimitWindowMs: DEFAULT_RATE_LIMIT_WINDOW_MS,
     command: 'serve',
@@ -181,7 +189,7 @@ async function parseArgs(): Promise<Config> {
       config.command = 'show-fingerprint';
     } else if (arg === '--help' || arg === '-h') {
       console.log(
-        `\ndrone-coordinator [options]\n\nCommands:\n  serve                Start the coordinator server (default)\n  approve-beacon <id>  Approve a pending beacon by its ID\n  list-beacons         List all registered beacons and their trust status\n  --show-web-token     Print the current web UI access token\n  --generate-web-token Generate a new web UI access token\n  --show-fingerprint   Print the coordinator's TLS certificate fingerprint\n\nOptions:\n  --port <n>           Port to listen on (default: ${DEFAULT_PORT})\n  --host <h>           Host to bind to (default: ${DEFAULT_HOST})\n  --web-port <n>       HTTP port for web UI (default: ${DEFAULT_WEB_PORT})\n  --web-host <h>       Host for web UI port (default: ${DEFAULT_WEB_HOST})\n\n  --config-file <path> Load settings from a JSON config file (flags override file values)\n  --config-dir <dir>   Configuration directory (default: ${DEFAULT_CONFIG_DIR})\n  --db <path>          Path to SQLite database (default: <config-dir>/${DEFAULT_DB_FILENAME})\n  --https              Enable HTTPS on the primary port (ON unless --no-https; COORDINATOR_HTTPS env is not read — use --no-https to disable)\n  --no-https           Disable HTTPS\n  --help               Show this help message\n      `
+        `\ndrone-coordinator [options]\n\nCommands:\n  serve                Start the coordinator server (default)\n  approve-beacon <id>  Approve a pending beacon by its ID\n  list-beacons         List all registered beacons and their trust status\n  --show-web-token     Print the current web UI access token\n  --generate-web-token Generate a new web UI access token\n  --show-fingerprint   Print the coordinator's TLS certificate fingerprint\n\nOptions:\n  --port <n>           Port to listen on (default: ${DEFAULT_PORT})\n  --host <h>           Host to bind to (default: ${DEFAULT_HOST})\n  --web-port <n>       HTTP port for web UI (default: ${DEFAULT_WEB_PORT})\n  --web-host <h>       Host for web UI port (default: ${DEFAULT_WEB_HOST})\n\n  --config-file <path> Load settings from a JSON config file (flags override file values)\n  --config-dir <dir>   Configuration directory (default: ${DEFAULT_CONFIG_DIR})\n  --db <path>          Path to SQLite database (default: <config-dir>/${DEFAULT_DB_FILENAME})\n  --https              Enable HTTPS on the primary port (default; HTTPS is on unless you pass --no-https)\n  --no-https           Disable HTTPS\n  --help               Show this help message\n      `
       );
       process.exit(0);
     }
@@ -199,6 +207,9 @@ async function parseArgs(): Promise<Config> {
     }
     if (merged.autoApproveBeacons !== undefined) {
       config.autoApproveBeacons = merged.autoApproveBeacons as boolean;
+    }
+    if (merged.ca !== undefined) {
+      config.ca = merged.ca as CaConfig;
     }
   }
 
@@ -234,7 +245,7 @@ async function handleApproveBeacon(config: Config) {
     if (existing.fingerprintConfirmedAt === null) {
       console.error(
         'Error: Beacon has not confirmed the coordinator fingerprint yet. ' +
-          'Run /trust-coordinator <code> on the beacon first.'
+          'The beacon must pin the coordinator certificate first.'
       );
       closeDatabase();
       process.exit(1);
@@ -324,6 +335,10 @@ async function handleGenerateWebToken(config: Config) {
 }
 
 function resolveUiDistPath(): string {
+  const bundledPath = path.join(__dirname, 'ui');
+  if (existsSync(bundledPath)) {
+    return bundledPath;
+  }
   const monorepoPath = path.resolve(
     __dirname,
     '../../drone-coordinator-ui/dist'
@@ -355,6 +370,7 @@ export async function buildApp(opts?: {
   https?: {
     cert: Buffer;
     key: Buffer;
+    ca?: Buffer[];
     requestCert?: boolean;
     rejectUnauthorized?: boolean;
   };
@@ -620,9 +636,21 @@ export async function main() {
       'coordinator'
     );
     tlsOptions = getTlsOptions(tlsIdentity);
-    setCoordinatorFingerprint(tlsIdentity.fingerprint);
+    setCoordinatorTls({
+      fingerprint: tlsIdentity.fingerprint,
+      certPem: tlsIdentity.certPem,
+    });
     logger.info(`TLS certificate fingerprint: ${tlsIdentity.fingerprint}`);
   }
+
+  const swarmCa = await loadOrCreateCaIdentity(config.configDir);
+  setSwarmCa(swarmCa);
+  setClientCertTtlHours(
+    config.ca?.clientCertTtlHours ?? defaultCaConfig().clientCertTtlHours ?? 24
+  );
+  logger.info(
+    `Swarm CA ready (cert fingerprint: ${fingerprintCertPem(swarmCa.certs[0] ?? '')})`
+  );
 
   const signingIdentity = await loadOrCreateIdentity(
     'coordinator',
@@ -637,7 +665,18 @@ export async function main() {
 
   // Primary server (with TLS if configured)
   const app = await buildApp({
-    ...(tlsOptions ? { https: tlsOptions } : {}),
+    ...(tlsOptions
+      ? {
+          https: {
+            ...tlsOptions,
+            // Trust the swarm CA for client-cert verification. Permissive:
+            // rejectUnauthorized stays false, so unverified clients still
+            // connect; `socket.authorized` becomes the chain proof the
+            // registration route checks for CA-issued certs (ADR 317).
+            ca: swarmCa.certs.map(cert => Buffer.from(cert)),
+          },
+        }
+      : {}),
     enableMtls: true,
     rateLimitMax: config.rateLimitMax,
     rateLimitWindowMs: config.rateLimitWindowMs,

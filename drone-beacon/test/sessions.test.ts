@@ -87,6 +87,22 @@ describe('GET /sessions (beacon proxy)', () => {
       limit: '10',
     });
   });
+
+  it('forwards includeArchived to the coordinator', async () => {
+    const getSessions = vi.fn().mockResolvedValue({
+      sessions: [{ id: 's1', personaId: null, status: 'archived' }],
+      count: 1,
+    });
+    setCoordinatorClient(
+      makeFakeClient({ getSessions } as unknown as CoordinatorClient)
+    );
+    const res = await app.inject({
+      method: 'GET',
+      url: '/sessions?includeArchived=1',
+    });
+    expect(res.statusCode).toBe(200);
+    expect(getSessions).toHaveBeenCalledWith({ includeArchived: '1' });
+  });
 });
 
 describe('GET /sessions/:id/transcript (beacon proxy)', () => {

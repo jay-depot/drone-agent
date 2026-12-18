@@ -56,7 +56,7 @@ function parseSkillMd(
   const arrayValues: string[] = [];
 
   for (const line of lines) {
-    const arrayItemMatch = line.match(/^\s+-\s+(.+)$/);
+    const arrayItemMatch = line.match(/^\s+-\s+(\S.*)$/);
     if (arrayItemMatch && currentArrayKey) {
       arrayValues.push(arrayItemMatch[1]);
       continue;
@@ -71,7 +71,7 @@ function parseSkillMd(
       arrayValues.length = 0;
     }
 
-    const kvMatch = line.match(/^(\w+(?:-\w+)*):\s*(.*)$/);
+    const kvMatch = line.match(/^(\w+(?:-\w+)*):(.*)$/);
     if (!kvMatch) continue;
 
     const key = kvMatch[1];

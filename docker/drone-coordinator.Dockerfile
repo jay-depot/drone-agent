@@ -42,6 +42,14 @@ COPY --from=builder /app/drone-common ./drone-common
 COPY --from=builder /app/drone-swarm-common ./drone-swarm-common
 COPY --from=builder /app/node_modules ./node_modules
 
+# The coordinator serves its web UI from the bundled drone-coordinator/dist/ui
+# directory (written by scripts/copy-ui.mjs in the build stage). The
+# drone-coordinator-ui package is not published and is not copied into this
+# stage, so drop the dangling workspace symlink the wholesale coordinator copy
+# carries from the builder's pnpm install.
+RUN rm -rf /app/drone-coordinator/node_modules/drone-coordinator-ui \
+    /app/node_modules/.pnpm/node_modules/drone-coordinator-ui
+
 # Create config directory and set ownership
 RUN mkdir -p /config && chown -R node:node /config
 

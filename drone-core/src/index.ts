@@ -86,6 +86,7 @@ export type {
   DroneLspConfig,
   DroneMcpStdioServerConfig,
   DroneMcpStreamableHttpServerConfig,
+  DroneMcpOAuthConfig,
   DroneMcpServerConfig,
   DroneMcpRoot,
   DroneMcpConfig,
@@ -134,9 +135,15 @@ export type {
   DroneConversationEvent,
   SessionStatus,
   ToolRenderState,
+  StreamDeltaKind,
 } from './session-types.js';
 
-export { SESSION_STATUSES, toDroneLlmUsage } from './session-types.js';
+export {
+  SESSION_STATUSES,
+  toDroneLlmUsage,
+  STREAM_DELTA_KINDS,
+  isStreamDeltaKind,
+} from './session-types.js';
 
 // ── Skill types ────────────────────────────────────────────────────
 
@@ -156,8 +163,20 @@ export type {
   Skill,
   CreatePersonaRequest,
   CreateSkillRequest,
+  Macro,
+  CreateMacroRequest,
 } from './domain-types.js';
 export { skillStorageKey } from './skill-key.js';
+
+// ── Macro types ─────────────────────────────────────────────────────
+
+export type { DroneMacroStep, DroneMacroDefinition } from './macro-types.js';
+export {
+  RESERVED_MACRO_COMMANDS,
+  macroCommandName,
+  macroId,
+} from './macro-types.js';
+export { parseMacroFile, substituteMacroArgs } from './macro-parser.js';
 
 // ── LSP types ───────────────────────────────────────────────────────
 
@@ -173,7 +192,9 @@ export type { DroneLspPlatformKey, DroneLspPlatformSpec } from './lsp-types.js';
 export {
   commandExistsOnPath,
   resolveDroneExecutable,
+  defaultStandardDirs,
   type ResolveDroneExecutableOptions,
+  type DefaultStandardDirsOptions,
 } from './utils.js';
 
 // ── MCP types ───────────────────────────────────────────────────────
@@ -197,8 +218,10 @@ export type {
   DronePersonaWriter,
   DroneSkillWriter,
   DroneOwnedSkillWriter,
+  DroneMacroProvider,
   DroneLlmProvider,
   DroneChatRequest,
+  DroneStreamDelta,
   DroneLlmProviderRegistration,
 } from './provider-types.js';
 export { DroneLlmError } from './provider-types.js';
@@ -248,6 +271,9 @@ export type {
   DroneSwarmCapability,
   DroneSessionImportCapability,
   DroneCheckpointCapability,
+  DroneMacrosCapability,
+  DroneCronEntry,
+  DroneCronCapability,
 } from './capabilities.js';
 
 // ── Embedding model registry ─────────────────────────────────────────
