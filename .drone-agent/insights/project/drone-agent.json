@@ -1992,5 +1992,13 @@
   {
     "timestamp": "2026-12-18T20:42:48.475Z",
     "insight": "pnpm run lint (eslint --fix + prettier --write .) reformats the ENTIRE repo, so it re-dirties checked-in .drone-agent memory/insight files (prettier table-alignment + trailing newline) that are unrelated to the change. In this session it dirtied .drone-agent/memory/plan-changeset-gap-and-0-1-1-release-notes.md and .drone-agent/insights/project/drone-agent.json. After a lint run, git status must be re-checked and unrelated reformat-only changes reverted with git checkout -- before committing, so the commit stays focused. This is a recurring trap; the roadmap/AGENTS notes already warn about prettier reformatting files, but not specifically about the .drone-agent JSON/MD noise."
+  },
+  {
+    "timestamp": "2026-12-18T22:38:53.238Z",
+    "insight": "The swarm wiki page `drone-agent-env-file-loader-facts-2026-12` states \"No call site of `rebuild()` exists anywhere in `drone-agent/src`\". That is stale — `plugins/swarm/hooks.ts:312` calls `configCap.rebuild()` from the swarm `onSessionStart` hook (the swarm config underlay, landed after the page was written). Live grep must win over a wiki page's negative claim (\"X does not exist\"), because such a claim is falsified by a single grep and the page has no way to notice. Prefer positive claims from pages; re-verify negative ones against the tree."
+  },
+  {
+    "timestamp": "2026-12-18T22:38:53.246Z",
+    "insight": "Registry duplication: `DroneConfigCapability` exists in BOTH `drone-core/src/capabilities.ts` and `drone-agent/src/plugins/config/index.ts` (the plugin's local copy has more members — getConfig/getLayers/setValue; the core copy has only injector/rebuild/onLayersChanged). Plugins import the CORE one (e.g. `plugins/llm/index.ts:8` imports `type DroneConfigCapability` from drone-core), while the plugin-offered object satisfies the LOCAL richer type. So adding a method to the capability requires editing BOTH — and the core one is the contract plugins see. Worth flagging to whoever plans a capability change; a reader who finds only one definition will miss the other."
   }
 ]
