@@ -1980,5 +1980,9 @@
   {
     "timestamp": "2026-12-18T17:25:39.667Z",
     "insight": "Changesets 0.x bump semantics verified in this repo (changesets v3.1.0, no 0.x special-case): patch → 0.1.2, minor → 0.2.0, major → 1.0.0. `changeset status` also lists packages with NO changeset file against them — dependency-propagation bumps for private/unpublished dependents (here drone-swarm 1.0.1→1.0.2, drone-swarm-project and mcp-swarm 0.1.1→0.1.2). Do not read those extra entries as missing-or-extra changeset files; run `changeset status --verbose` to see which file drives each bump."
+  },
+  {
+    "timestamp": "2026-12-18T20:33:03.545Z",
+    "insight": "drone-agent config env-template resolution has two postures today: the disk-config path hard-throws on an unset ${VAR} (drone-core/src/config-schema.ts transformEnvVars), while the swarm-underlay path soft-drops the row with a warning (drone-agent/src/plugins/swarm/config.ts). The first-run env-file plan (plan-first-run-api-key-persistence-env-file) adds a file-backed env source that feeds the disk path, which keeps the hard throw as the last resort. Open design question to revisit: should the disk path also degrade softly (warn + leave the template literal) instead of bricking startup? Not addressed by that plan."
   }
 ]
