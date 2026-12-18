@@ -2008,5 +2008,9 @@
   {
     "timestamp": "2026-12-18T23:10:35.202Z",
     "insight": "Adding a required method (`getActiveModelFullId`) to `DroneLlmCapability` in drone-core broke ~20 test files at once (every `makeLlmCapability`-style double across conversation-service, anthropic/openai/openrouter, echo, compaction, session-command, persona, etc.). The compiler (tsc -p tsconfig.test.json) is the only gate that sees them — `pnpm run build` and vitest do not type-check test files. Cheap sweep: `grep -rln \"getActiveProviderId:\" test` and add the sibling member next to each. Watch for mocks that build the id from a VARIABLE (e.g. `() => activeProviderId`) — a literal-string regex misses them; cross-check the per-file count of old vs new member."
+  },
+  {
+    "timestamp": "2026-12-18T23:29:22.910Z",
+    "insight": "CodeQL js/unvalidated-dynamic-method-call (CWE-754) fires on `map.get(taintedKey)?.()` even when the map is a real `Map<string, Fn>` whose only producer is internal. The query's model (UnvalidatedDynamicMethodCallQuery.qll) treats `Map.get(onyx-tainted-arg)` as a \"maybeNonFunction\" value and sinks on any invocation of a callee that isn't a DotExpr (so `?.()` and `x[key]()` both sink; `foo.bar()` is excluded as noise). Its recognized sanitizer is a `typeof x === 'function'` guard (class FunctionCheck) on the looked-up value — NOT `Map.has`. So reworking `if (key) map.get(key)?.(arg)` into `const fn = key ? map.get(key) : undefined; if (typeof fn === 'function') fn(arg)` clears the alert while preserving behaviour (get returns only Fn|undefined anyway). This is a static hardening, not a runtime bug, so no unit test can discriminate it — the only real evidence is the next default-branch Security-tab run."
   }
 ]
