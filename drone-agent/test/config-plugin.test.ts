@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createDefaultAgentConfig, toToolResultContent } from 'drone-core';
 
-import { configPlugin } from '../src/plugins/config/index.js';
+import { createConfigPlugin } from '../src/plugins/config/index.js';
 import type { DroneConfigCapability } from '../src/plugins/config/index.js';
 import { BeaconConfigInjector } from '../src/plugins/swarm/config.js';
 import { deepSet } from '../src/plugins/config/helpers.js';
@@ -53,12 +53,12 @@ beforeEach(() => {
 
 describe('config plugin', () => {
   it('is default-enabled', () => {
-    expect(configPlugin.metadata.defaultEnabled).toBe(true);
+    expect(createConfigPlugin().metadata.defaultEnabled).toBe(true);
   });
 
   it('registers config.get, config.set, and config.list_layers tools', async () => {
     const engine = createTestEngine({
-      plugins: [configPlugin],
+      plugins: [createConfigPlugin()],
       config: createDefaultAgentConfig(),
       logger: silentLogger(),
     });
@@ -77,7 +77,7 @@ describe('config plugin', () => {
 
   it('offers DroneConfigCapability', async () => {
     const engine = createTestEngine({
-      plugins: [configPlugin],
+      plugins: [createConfigPlugin()],
       config: createDefaultAgentConfig(),
       logger: silentLogger(),
     });
@@ -123,7 +123,7 @@ describe('config plugin', () => {
       process.chdir(projectDir);
 
       const engine = createTestEngine({
-        plugins: [configPlugin],
+        plugins: [createConfigPlugin()],
         config: createDefaultAgentConfig(),
         logger: silentLogger(),
       });
@@ -144,7 +144,7 @@ describe('config plugin', () => {
       process.chdir(projectDir);
 
       const engine = createTestEngine({
-        plugins: [configPlugin],
+        plugins: [createConfigPlugin()],
         config: createDefaultAgentConfig(),
         logger: silentLogger(),
       });
@@ -171,7 +171,7 @@ describe('config plugin', () => {
       });
 
       const engine = createTestEngine({
-        plugins: [configPlugin],
+        plugins: [createConfigPlugin()],
         config: createDefaultAgentConfig(),
         logger: silentLogger(),
       });
@@ -191,7 +191,7 @@ describe('config plugin', () => {
   describe('onLayersChanged', () => {
     function createEngine(): ReturnType<typeof createTestEngine> {
       const engine = createTestEngine({
-        plugins: [configPlugin],
+        plugins: [createConfigPlugin()],
         config: createDefaultAgentConfig(),
         logger: silentLogger(),
       });
@@ -267,7 +267,7 @@ describe('config plugin', () => {
       process.chdir(projectDir);
 
       const engine = createTestEngine({
-        plugins: [configPlugin],
+        plugins: [createConfigPlugin()],
         config: createDefaultAgentConfig(),
         logger: silentLogger(),
       });
@@ -296,7 +296,7 @@ describe('config plugin', () => {
       process.chdir(projectDir);
 
       const engine = createTestEngine({
-        plugins: [configPlugin],
+        plugins: [createConfigPlugin()],
         config: createDefaultAgentConfig(),
         logger: silentLogger(),
       });
@@ -325,7 +325,7 @@ describe('config plugin', () => {
       process.chdir(projectDir);
 
       const engine = createTestEngine({
-        plugins: [configPlugin],
+        plugins: [createConfigPlugin()],
         config: createDefaultAgentConfig(),
         logger: silentLogger(),
       });
@@ -345,7 +345,7 @@ describe('config plugin', () => {
       process.chdir(projectDir);
 
       const engine = createTestEngine({
-        plugins: [configPlugin],
+        plugins: [createConfigPlugin()],
         config: createDefaultAgentConfig(),
         logger: silentLogger(),
       });
@@ -366,7 +366,7 @@ describe('config plugin', () => {
       process.chdir(projectDir);
 
       const engine = createTestEngine({
-        plugins: [configPlugin],
+        plugins: [createConfigPlugin()],
         config: createDefaultAgentConfig(),
         logger: silentLogger(),
       });
@@ -391,7 +391,7 @@ describe('config plugin', () => {
       process.chdir(projectDir);
 
       const engine = createTestEngine({
-        plugins: [configPlugin],
+        plugins: [createConfigPlugin()],
         config: createDefaultAgentConfig(),
         logger: silentLogger(),
       });
@@ -411,7 +411,7 @@ describe('config plugin', () => {
       process.chdir(projectDir);
 
       const engine = createTestEngine({
-        plugins: [configPlugin],
+        plugins: [createConfigPlugin()],
         config: createDefaultAgentConfig(),
         logger: silentLogger(),
       });
@@ -432,7 +432,7 @@ describe('config plugin', () => {
       process.chdir(projectDir);
 
       const engine = createTestEngine({
-        plugins: [configPlugin],
+        plugins: [createConfigPlugin()],
         config: createDefaultAgentConfig(),
         logger: silentLogger(),
       });
@@ -465,7 +465,7 @@ describe('config plugin', () => {
       process.chdir(homeDir);
 
       const engine = createTestEngine({
-        plugins: [configPlugin],
+        plugins: [createConfigPlugin()],
         config: createDefaultAgentConfig(),
         logger: silentLogger(),
       });
@@ -488,7 +488,7 @@ describe('config plugin', () => {
       process.chdir(projectDir);
 
       const engine = createTestEngine({
-        plugins: [configPlugin],
+        plugins: [createConfigPlugin()],
         config: createDefaultAgentConfig(),
         logger: silentLogger(),
       });
@@ -522,7 +522,7 @@ describe('config plugin', () => {
       });
 
       const engine = createTestEngine({
-        plugins: [configPlugin],
+        plugins: [createConfigPlugin()],
         config: createDefaultAgentConfig(),
         logger: silentLogger(),
       });
@@ -558,7 +558,7 @@ describe('config plugin', () => {
       process.chdir(projectDir);
 
       const engine = createTestEngine({
-        plugins: [configPlugin],
+        plugins: [createConfigPlugin()],
         config: createDefaultAgentConfig(),
         logger: silentLogger(),
       });
@@ -575,7 +575,7 @@ describe('config plugin', () => {
       process.chdir(projectDir);
 
       const engine = createTestEngine({
-        plugins: [configPlugin],
+        plugins: [createConfigPlugin()],
         config: createDefaultAgentConfig(),
         logger: silentLogger(),
       });
@@ -593,7 +593,7 @@ describe('config plugin', () => {
       process.chdir(projectDir);
 
       const engine = createTestEngine({
-        plugins: [configPlugin],
+        plugins: [createConfigPlugin()],
         config: createDefaultAgentConfig(),
         logger: silentLogger(),
       });
@@ -618,7 +618,7 @@ describe('config plugin', () => {
       process.chdir(projectDir);
 
       const engine = createTestEngine({
-        plugins: [configPlugin],
+        plugins: [createConfigPlugin()],
         config: createDefaultAgentConfig(),
         logger: silentLogger(),
       });
@@ -694,7 +694,7 @@ describe('config plugin', () => {
       process.env.TEST_API_KEY = 'sk-test-1234';
 
       const engine = createTestEngine({
-        plugins: [configPlugin],
+        plugins: [createConfigPlugin()],
         config: createDefaultAgentConfig(),
         logger: silentLogger(),
       });
@@ -732,7 +732,7 @@ describe('config plugin', () => {
       });
 
       const engine = createTestEngine({
-        plugins: [configPlugin],
+        plugins: [createConfigPlugin()],
         config: createDefaultAgentConfig(),
         logger: silentLogger(),
       });
@@ -768,7 +768,7 @@ describe('config plugin', () => {
       process.env.DRONE_TEST_UNDERLAY_KEY = 'sk-swarm-literal-5678';
 
       const engine = createTestEngine({
-        plugins: [configPlugin],
+        plugins: [createConfigPlugin()],
         config: createDefaultAgentConfig(),
         logger: silentLogger(),
       });
@@ -823,7 +823,7 @@ describe('config plugin', () => {
       process.env.TEST_API_KEY = 'sk-test-1234';
 
       const engine = createTestEngine({
-        plugins: [configPlugin],
+        plugins: [createConfigPlugin()],
         config: createDefaultAgentConfig(),
         logger: silentLogger(),
       });

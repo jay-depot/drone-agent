@@ -37,6 +37,7 @@ function makeLlm(): DroneLlmCapability {
     describeImages: async images => images,
     getUsageLedger: () => [],
     getActiveProviderId: () => 'test',
+    getActiveModelFullId: () => 'test/fake',
     getAvailableProviders: () => [],
     activateProvider: () => {},
     getModel: () => 'model-x',

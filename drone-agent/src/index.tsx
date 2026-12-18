@@ -6,6 +6,8 @@ import {
   type DroneLlmProvider,
 } from 'drone-core';
 import { stdout as output } from 'node:process';
+import os from 'node:os';
+import path from 'node:path';
 import { createBuiltInPlugins } from './plugins/index.js';
 import { runStartupSessionImport } from './startup-import.js';
 import { runStartupCheckpointRestore } from './startup-checkpoint.js';
@@ -17,6 +19,10 @@ import { createTui } from './tui/index.js';
 import { createConversationService } from './runtime/conversation-service.js';
 import { createContextBudgetService } from './runtime/context-budget-service.js';
 import { loadAgentConfig } from './runtime/config.js';
+import {
+  CONFIG_DIRECTORY_NAME,
+  CONFIG_FILE_NAME,
+} from './runtime/config.js';
 import { createReferenceCapability } from './runtime/reference-expansion/index.js';
 import { createDronePluginEngine } from './runtime/plugin-engine.js';
 import { createSessionManager } from './runtime/session-manager.js';
@@ -128,6 +134,11 @@ async function main(): Promise<void> {
     ...createLlmGetters(engineRef),
     resolveContextWindow: () => budgetService.resolveContextWindow(),
     runHooks: hookName => getEngine().runHooks(hookName),
+    userConfigPath: path.join(
+      invocation.options.configDir ?? os.homedir(),
+      CONFIG_DIRECTORY_NAME,
+      CONFIG_FILE_NAME
+    ),
     herdrDeps: {
       modelOverride: invocation.options.modelOverride,
       beaconHost: invocation.options.beaconHost,
@@ -470,7 +481,9 @@ async function main(): Promise<void> {
     }
   }
 
-  const activeModel = conversation.getModel();
+  const activeModel =
+    getLlmCapability(engine)?.getActiveModelFullId() ??
+    conversation.getModel();
   const activeProviderId =
     getLlmCapability(engine)?.getActiveProviderId() ?? 'unknown';
   logger.info(`registered plugins: ${registeredPlugins.length}`);

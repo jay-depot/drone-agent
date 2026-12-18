@@ -136,6 +136,7 @@ async function captureRegistration(
     ? {
         getActiveProvider: () => provider,
         getActiveProviderId: () => 'test-provider',
+        getActiveModelFullId: () => 'test-provider/fake',
         getModel: () => 'fake',
         getAvailableProviders: () => [],
         activateProvider: () => {},

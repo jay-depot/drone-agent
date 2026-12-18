@@ -163,6 +163,13 @@ export type DroneConfigCapability = {
    */
   rebuild: () => Promise<DroneAgentConfig>;
   /**
+   * Apply a partial config to the LIVE shared config object in place — the
+   * same allowlisted sections rebuild() touches (providers, llm, compaction,
+   * session) — then fire onLayersChanged subscribers so the llm broker and
+   * budget service observe it immediately. Reads and writes no disk.
+   */
+  applyLive: (partial: PartialDroneAgentConfig) => void;
+  /**
    * Subscribe to config-layer changes. The callback fires at the end of
    * every rebuild(); subscribers decide for themselves whether the new
    * layers differ from what they last saw (e.g. a fingerprint check), so
@@ -259,6 +266,8 @@ export type DroneLlmCapability = {
   activateProvider: (providerId: string) => void;
   /** Get the currently selected model name. */
   getModel: () => string;
+  /** Full canonical identity of the active selection: `<providerId>/<modelLocalId>`. */
+  getActiveModelFullId: () => string;
   /** Set the currently selected model name. */
   setModel: (model: string) => void;
   /** Get the current reasoning level, or undefined for provider default. */

@@ -70,6 +70,7 @@ function makeLlmCapability(provider: DroneLlmProvider): DroneLlmCapability {
       model: 'fake',
     }),
     getActiveProviderId: () => 'test-provider',
+    getActiveModelFullId: () => 'test-provider/fake',
     getAvailableProviders: () => [{ id: 'test-provider', precedence: 1000 }],
     activateProvider: () => {},
     getModel: () => 'fake',
@@ -129,6 +130,7 @@ it('uses the newly active provider on the next loop iteration', async () => {
       model,
     }),
     getActiveProviderId: () => activeProviderId,
+    getActiveModelFullId: () => `${activeProviderId}/${model}`,
     getAvailableProviders: () => [
       { id: 'provider-a', precedence: 1000 },
       { id: 'provider-b', precedence: 1000 },

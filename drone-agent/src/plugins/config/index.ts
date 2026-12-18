@@ -13,6 +13,7 @@ import {
   type DroneConfigLayer,
   type DronePlugin,
   type DroneToolJsonSchema,
+  type PartialDroneAgentConfig,
 } from 'drone-core';
 import {
   CONFIG_DIRECTORY_NAME,
@@ -59,6 +60,12 @@ export type DroneConfigCapability = {
    * the fully merged config.
    */
   rebuild: () => Promise<DroneAgentConfig>;
+  /**
+   * Apply a partial config to the LIVE shared config object in place (the
+   * allowlisted sections providers/llm/compaction/session), then fire
+   * onLayersChanged subscribers. Reads and writes no disk.
+   */
+  applyLive: (partial: PartialDroneAgentConfig) => void;
   onLayersChanged: (cb: () => void) => () => void;
 };
 
@@ -140,8 +147,11 @@ function validateConfigKey(key: string): void {
 /**
  * Resolve the user-level config file path.
  */
-function resolveUserConfigPath(): string {
-  return path.join(os.homedir(), CONFIG_DIRECTORY_NAME, CONFIG_FILE_NAME);
+function resolveUserConfigPath(userConfigPath?: string): string {
+  return (
+    userConfigPath ??
+    path.join(os.homedir(), CONFIG_DIRECTORY_NAME, CONFIG_FILE_NAME)
+  );
 }
 
 /**
@@ -205,10 +215,11 @@ async function upsertConfigFile(
 async function writeConfigValue(
   scope: 'project' | 'user',
   key: string,
-  value: unknown
+  value: unknown,
+  userConfigPath?: string
 ): Promise<string> {
   if (scope === 'user') {
-    return upsertConfigFile(resolveUserConfigPath(), key, value);
+    return upsertConfigFile(resolveUserConfigPath(userConfigPath), key, value);
   }
 
   const resolution = await resolveProjectConfig(process.cwd());
@@ -228,7 +239,7 @@ async function writeConfigValue(
  * Re-discover config layers (default, user, project) for provenance
  * and listing purposes.
  */
-async function discoverLayers(): Promise<DroneConfigLayer[]> {
+async function discoverLayers(userConfigPath?: string): Promise<DroneConfigLayer[]> {
   const layers: DroneConfigLayer[] = [
     {
       scope: 'default',
@@ -236,8 +247,10 @@ async function discoverLayers(): Promise<DroneConfigLayer[]> {
     },
   ];
 
-  const userConfigPath = resolveUserConfigPath();
-  const userLayer = await loadConfigLayer('user', userConfigPath);
+  const userLayer = await loadConfigLayer(
+    'user',
+    resolveUserConfigPath(userConfigPath)
+  );
   if (userLayer) {
     layers.push(userLayer);
   }
@@ -267,6 +280,23 @@ function mergeLayers(layers: DroneConfigLayer[]): DroneAgentConfig {
     merged = applyAgentConfigLayer(merged, layer.config);
   }
   return merged;
+}
+
+/**
+ * Apply the allowlisted sections onto the shared config object in place.
+ * The engine's getConfig(), the conversation service, and the budget
+ * service all share the SAME config object, so consumers that read it at
+ * call time observe the refreshed values without an engine refresh path.
+ * Used by both rebuild() (disk + injectors) and applyLive() (in-memory).
+ */
+function applyLiveSectionsInto(
+  shared: DroneAgentConfig,
+  merged: DroneAgentConfig
+): void {
+  shared.providers = merged.providers;
+  shared.llm = merged.llm;
+  shared.compaction = merged.compaction;
+  shared.session = merged.session;
 }
 
 // ---------------------------------------------------------------------------
@@ -341,16 +371,27 @@ const configMergeSchema: DroneToolJsonSchema = {
 // Plugin
 // ---------------------------------------------------------------------------
 
-export const configPlugin: DronePlugin = {
-  metadata: {
-    id: 'config',
-    name: 'Config',
-    version: '0.1.0',
-    description:
-      'Read and update drone-agent configuration. Exposes tools for viewing config with layer provenance and writing config values.',
-    defaultEnabled: true,
-  },
-  register: async registration => {
+export type ConfigPluginOptions = {
+  /**
+   * Explicit user-level config file path. Honours `--config-dir`; falls back
+   * to `~/.drone-agent/config.json` when omitted.
+   */
+  userConfigPath?: string;
+};
+
+export function createConfigPlugin(
+  options: ConfigPluginOptions = {}
+): DronePlugin {
+  return {
+    metadata: {
+      id: 'config',
+      name: 'Config',
+      version: '0.1.0',
+      description:
+        'Read and update drone-agent configuration. Exposes tools for viewing config with layer provenance and writing config values.',
+      defaultEnabled: true,
+    },
+    register: async registration => {
     // ── State ──────────────────────────────────────────────────────
     // Cache the layers so we don't re-discover on every tool call.
     // Re-discovered lazily on first use.
@@ -378,7 +419,7 @@ export const configPlugin: DronePlugin = {
 
     async function getLayers(): Promise<DroneConfigLayer[]> {
       if (!cachedLayers) {
-        cachedLayers = await discoverLayers();
+        cachedLayers = await discoverLayers(options.userConfigPath);
       }
       return cachedLayers;
     }
@@ -486,7 +527,12 @@ export const configPlugin: DronePlugin = {
         validateConfigKey(key);
 
         const value = input.value;
-        const filePath = await writeConfigValue(scope, key, value);
+        const filePath = await writeConfigValue(
+          scope,
+          key,
+          value,
+          options.userConfigPath
+        );
 
         // Invalidate the layer cache so subsequent reads pick up the change
         cachedLayers = null;
@@ -573,7 +619,7 @@ export const configPlugin: DronePlugin = {
       },
       setValue: async (scope, key, value) => {
         validateConfigKey(key);
-        await writeConfigValue(scope, key, value);
+        await writeConfigValue(scope, key, value, options.userConfigPath);
         cachedLayers = null;
       },
       registerInjector: injector => {
@@ -603,7 +649,7 @@ export const configPlugin: DronePlugin = {
         for (const injector of getInjectors()) {
           rebuilt = applyAgentConfigLayer(rebuilt, await injector.inject());
         }
-        for (const layer of await discoverLayers()) {
+        for (const layer of await discoverLayers(options.userConfigPath)) {
           if (layer.scope === 'default') {
             continue;
           }
@@ -615,16 +661,20 @@ export const configPlugin: DronePlugin = {
         // call time, so apply the allowlisted underlay sections in place and
         // every consumer observes the refreshed values without an engine
         // refresh path.
-        const shared = registration.getConfig();
-        shared.providers = rebuilt.providers;
-        shared.llm = rebuilt.llm;
-        shared.compaction = rebuilt.compaction;
-        shared.session = rebuilt.session;
+        applyLiveSectionsInto(registration.getConfig(), rebuilt);
         // Layers just changed — wake subscribers (llm broker, budget
         // service, …) AFTER the shared mutation so they observe the new
         // values the moment they run. Subscriber errors are non-fatal.
         fireLayerChangeCallbacks();
         return rebuilt;
+      },
+      applyLive: partial => {
+        const shared = registration.getConfig();
+        applyLiveSectionsInto(
+          shared,
+          applyAgentConfigLayer(shared, partial)
+        );
+        fireLayerChangeCallbacks();
       },
     };
     registration.offer(capability);
@@ -636,4 +686,5 @@ export const configPlugin: DronePlugin = {
       );
     });
   },
-};
+  };
+}

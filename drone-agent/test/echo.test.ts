@@ -21,6 +21,7 @@ function createMockRegistration(): {
       throw new Error('not used in test');
     },
     getActiveProviderId: () => 'echo',
+    getActiveModelFullId: () => 'echo/fake',
     getAvailableProviders: () => [],
     activateProvider: () => {},
     getModel: () => 'echo-model',

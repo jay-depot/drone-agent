@@ -58,6 +58,7 @@ function createRegistrationCapture() {
       model: 'gpt-4o',
     }),
     getActiveProviderId: () => 'openai',
+    getActiveModelFullId: () => 'openai/fake',
     getAvailableProviders: () => [{ id: 'openai', precedence: 1000 }],
     activateProvider: () => {},
     getModel: () => 'gpt-4o',
