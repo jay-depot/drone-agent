@@ -1984,5 +1984,13 @@
   {
     "timestamp": "2026-12-18T20:33:03.545Z",
     "insight": "drone-agent config env-template resolution has two postures today: the disk-config path hard-throws on an unset ${VAR} (drone-core/src/config-schema.ts transformEnvVars), while the swarm-underlay path soft-drops the row with a warning (drone-agent/src/plugins/swarm/config.ts). The first-run env-file plan (plan-first-run-api-key-persistence-env-file) adds a file-backed env source that feeds the disk path, which keeps the hard throw as the last resort. Open design question to revisit: should the disk path also degrade softly (warn + leave the template literal) instead of bricking startup? Not addressed by that plan."
+  },
+  {
+    "timestamp": "2026-12-18T20:42:48.455Z",
+    "insight": "file__apply_diff can silently mis-anchor even when it reports success. In this session a hunk aimed at appending a describe block to drone-agent/test/env-file.test.ts \"succeeded\" but spliced the new block into the import section, leaving an unterminated it( and a describe nested in the imports — the file no longer parsed. The reliable fix was a full file__write of the whole (small) file. Lesson: after any apply_diff into a test file or near generic anchors (it(...){...});, re-read the file and confirm the structure, not just that the tool said \"patched\". Consider full rewrites for files under ~300 lines rather than fighting anchors."
+  },
+  {
+    "timestamp": "2026-12-18T20:42:48.475Z",
+    "insight": "pnpm run lint (eslint --fix + prettier --write .) reformats the ENTIRE repo, so it re-dirties checked-in .drone-agent memory/insight files (prettier table-alignment + trailing newline) that are unrelated to the change. In this session it dirtied .drone-agent/memory/plan-changeset-gap-and-0-1-1-release-notes.md and .drone-agent/insights/project/drone-agent.json. After a lint run, git status must be re-checked and unrelated reformat-only changes reverted with git checkout -- before committing, so the commit stays focused. This is a recurring trap; the roadmap/AGENTS notes already warn about prettier reformatting files, but not specifically about the .drone-agent JSON/MD noise."
   }
 ]
