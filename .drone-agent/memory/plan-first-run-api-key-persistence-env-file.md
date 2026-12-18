@@ -124,3 +124,38 @@ Defect 2: after first-run the CURRENT process cannot use the new provider. Engin
 - User-scope plaintext apiKey already sanctioned (runtime/provider-scope-policy.ts:59-72).
 - First-run branches today: openai first-run.tsx:288-315, anthropic :362-392, openrouter :206-239.
 - Revisit later: whether first-run should skip the env-file write when the variable is already exported (decision was: always write).
+
+## Completion Summary (2026-12-18, branch rc/beta-1)
+
+Status: COMPLETE. All 9 steps executed; all 11 validation criteria pass.
+
+### What changed
+
+- New `drone-agent/src/runtime/env-file.ts`: `parseEnvFile`, `resolveEnvFilePath`, `loadEnvFile`, `upsertEnvVar`. Loader sets a variable ONLY when `process.env[key]` is undefined; missing file is a no-op; a malformed line is skipped with one warning.
+- New `drone-agent/src/shared/atomic-write.ts`: `writeFileAtomic(filePath, contents, {mode?})` — mkdir + tmp + rename.
+- `drone-agent/src/cli.ts`: `envFile?: string` on `CliOptions`, a help line in both HELP_MAIN and HELP_MIGRATE, and a parse branch in `parseCliArgs` and `parseMigrateSubcommand`.
+- `drone-agent/src/index.tsx`: `resolveEnvFilePath(...)` then `await loadEnvFile(...)` after the logger and before `loadAgentConfig` (covers the `migrate` subcommand too). The first-run call now passes `{ configDir: invocation.options.configDir }`.
+- `drone-agent/src/first-run.tsx`: the three cloud branches collapse into `CLOUD_PROVIDERS` (table) + `buildProviderConfig` + `setupCloudProvider`. Writes config atomically (template preserved), writes the key to the env file (0600, atomic, merging), sets `process.env[spec.envVar]`, logs both paths, and wraps `conversation.setModel` in try/catch so an inactive provider does not crash the wizard. Ollama branch keeps its behaviour but writes atomically and uses the resolved config file path. `runFirstRunSetup` gained `options: { configDir?: string } = {}`.
+- Bootstrap content (4 items): `knowledge/configuration.md` (new "The env file" section), `knowledge/providers-and-models.md`, `playbooks/standalone-agent.md` (wizard writes the env file; no manual export; credential-error note), `knowledge/troubleshooting.md` (new "An unset environment variable at startup" entry). NO manifest item added — count stays 18.
+- Docs: `docs/agents/provider-model-config.md` "Secrets" section; `AGENTS.md` "Config System" section; new `docs/adr/327-first-run-env-file.md`; a row in `docs/adr/index.md`; wiki `flows/startup.md` (env-file load step + flag + related link) and wiki `decisions/327-first-run-env-file.md` stub.
+- New `.changeset/first-run-env-file.md` (`drone-agent: patch`).
+- Tests: new `test/env-file.test.ts` (20 — parse/path/load/upsert + an end-to-end env-file→config case), new `test/atomic-write.test.ts` (4), rewritten `test/first-run.test.ts` (7 — real temp dir, no fs mock).
+
+### Verification results
+
+1. LSP clean (hints only, all pre-existing).
+2. `pnpm -r run build` exit 0 (18 bootstrap items copied).
+3. `pnpm run typecheck` and `tsc -p tsconfig.test.json` exit 0.
+4. `pnpm run lint` exit 0. NOTE: lint reformatted the whole repo — it re-dirtied two unrelated `.drone-agent` files with a prettier table-alignment + trailing-newline change; both were reverted with `git checkout --`.
+5. `pnpm run test`: 419 files / 5344 tests passed, 19 skipped.
+6. `test/config.test.ts` 33/33 — the hard-throw contract is unchanged (`loadAgentConfig` untouched).
+7. Discriminating proofs (all bit): (A) removing `upsertEnvVar` from first-run fails 7/7 first-run tests; (B) a real built-CLI run through `index.tsx` — with the env file the `${VAR}` resolves and startup succeeds, without it the exact `references unset environment variable` error returns; (C) forcing `loadEnvFile` to overwrite fails the "does not overwrite" test (`received "from-file"`).
+8. E2E test in `env-file.test.ts` covers the same positive+negative pair at the unit level.
+9. Search: `~/.drone-agent/env` and `--env-file` present in the four bootstrap items and the docs; the old `Set …_API_KEY in your environment …` log line is gone (0 hits).
+
+### Deviations / notes
+
+- The plan said "STEP 1 (code) — export CONFIG_DIRECTORY_NAME if not exported". It was ALREADY exported (`config.ts:22`), so no change was needed there.
+- Proof B was strengthened beyond the plan's sketch: instead of an in-process test, a real subprocess run of `dist/index.js` with an `echo` provider proved both halves of the startup wiring.
+- Prettier (via `pnpm run lint`) reformatted the new/edited files; all were re-read before any later edit.
+- Defect 2 (the current session cannot use the newly written provider) is untouched by design and needs its own plan; the try/catch added here prevents the OpenRouter branch from crashing the wizard.

@@ -96,7 +96,7 @@ Providers are sorted by precedence (lower number = higher priority). Duplicate I
 
 ### Config System
 
-Config files live in `.drone-agent/config.json` at each scope; the loader (`runtime/config.ts`) walks up the directory tree, so project config overrides user config. The `enabledPlugins` override map, the `mergeMaps` rule, and the `search.paths[].ragSource` option are in `docs/agents/config-system.md` (ADR 251, ADR 245). The swarm config underlay (coordinator → beacon → agent, including secrets and reactivity) is in `docs/agents/swarm-plugin.md`.
+Config files live in `.drone-agent/config.json` at each scope; the loader (`runtime/config.ts`) walks up the directory tree, so project config overrides user config. The `enabledPlugins` override map, the `mergeMaps` rule, and the `search.paths[].ragSource` option are in `docs/agents/config-system.md` (ADR 251, ADR 245). The swarm config underlay (coordinator → beacon → agent, including secrets and reactivity) is in `docs/agents/swarm-plugin.md`. Before the config is parsed, the agent loads an env file (`~/.drone-agent/env` by default; `--env-file <path>` overrides) into the process environment (ADR 327).
 
 ### TUI Architecture
 

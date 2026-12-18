@@ -1,4 +1,11 @@
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -51,7 +58,11 @@ function makeLogger(): MinimalLogger {
 
 describe('runFirstRunSetup', () => {
   const tempDirs: string[] = [];
-  const touchedVars = ['OPENAI_API_KEY', 'OPENROUTER_API_KEY', 'ANTHROPIC_API_KEY'];
+  const touchedVars = [
+    'OPENAI_API_KEY',
+    'OPENROUTER_API_KEY',
+    'ANTHROPIC_API_KEY',
+  ];
 
   async function makeConfigDir(): Promise<string> {
     const dir = await mkdtemp(path.join(tmpdir(), 'drone-first-run-'));
@@ -67,7 +78,9 @@ describe('runFirstRunSetup', () => {
     return path.join(configDir, '.drone-agent', 'env');
   }
 
-  async function readConfig(configDir: string): Promise<Record<string, unknown>> {
+  async function readConfig(
+    configDir: string
+  ): Promise<Record<string, unknown>> {
     return JSON.parse(await readFile(configPath(configDir), 'utf8')) as Record<
       string,
       unknown
@@ -109,9 +122,9 @@ describe('runFirstRunSetup', () => {
     const written = await readConfig(configDir);
     expect(written['enabledPlugins']).toEqual({ openai: true });
     expect((written['llm'] as { active: string }).active).toBe('openai/gpt-4o');
-    const provider = (written['providers'] as Record<string, { apiKey: string }>)[
-      'openai'
-    ];
+    const provider = (
+      written['providers'] as Record<string, { apiKey: string }>
+    )['openai'];
     expect(provider.apiKey).toBe('${OPENAI_API_KEY}');
 
     const envContents = await readFile(envPath(configDir), 'utf8');

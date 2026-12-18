@@ -1,4 +1,11 @@
-import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +15,7 @@ import {
   resolveEnvFilePath,
   upsertEnvVar,
 } from '../src/runtime/env-file.js';
+import { loadAgentConfig } from '../src/runtime/config.js';
 
 describe('parseEnvFile', () => {
   it('parses a plain KEY=VALUE line', () => {
@@ -209,5 +217,54 @@ describe('upsertEnvVar', () => {
     await upsertEnvVar(file, 'A', '9');
 
     expect(await readFile(file, 'utf8')).toBe('# keys\nA=9\nB=2\n');
+  });
+});
+
+describe('env file → config end to end', () => {
+  const tempDirs: string[] = [];
+
+  async function makeTempDir(): Promise<string> {
+    const dir = await mkdtemp(path.join(tmpdir(), 'drone-env-e2e-'));
+    tempDirs.push(dir);
+    return dir;
+  }
+
+  afterEach(async () => {
+    delete process.env['DRONE_E2E_OPENAI_KEY'];
+    await Promise.all(
+      tempDirs.map(dir => rm(dir, { recursive: true, force: true }))
+    );
+    tempDirs.length = 0;
+  });
+
+  it('resolves a ${VAR} template from a loaded env file, and throws without it', async () => {
+    delete process.env['DRONE_E2E_OPENAI_KEY'];
+    const configDir = await makeTempDir();
+    const dotDir = path.join(configDir, '.drone-agent');
+    await mkdir(dotDir, { recursive: true });
+    await writeFile(
+      path.join(dotDir, 'config.json'),
+      JSON.stringify({
+        providers: {
+          openai: {
+            protocol: 'openai',
+            apiKey: '${DRONE_E2E_OPENAI_KEY}',
+            models: { 'gpt-4o': {} },
+          },
+        },
+      })
+    );
+    const envFile = path.join(dotDir, 'env');
+    await writeFile(envFile, 'DRONE_E2E_OPENAI_KEY=sk-e2e\n');
+    const cwd = await makeTempDir();
+
+    await loadEnvFile(envFile, { warn: () => {} });
+    const resolved = await loadAgentConfig(cwd, { configDir });
+    expect(resolved.config.providers['openai']?.apiKey).toBe('sk-e2e');
+
+    delete process.env['DRONE_E2E_OPENAI_KEY'];
+    await expect(loadAgentConfig(cwd, { configDir })).rejects.toThrow(
+      /unset environment variable DRONE_E2E_OPENAI_KEY/
+    );
   });
 });

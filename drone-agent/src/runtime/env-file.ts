@@ -108,7 +108,9 @@ export async function loadEnvFile(
 
   const { entries, badLines } = parseEnvFile(contents);
   for (const lineNumber of badLines) {
-    logger.warn(`Ignoring malformed line ${lineNumber} in env file ${filePath}.`);
+    logger.warn(
+      `Ignoring malformed line ${lineNumber} in env file ${filePath}.`
+    );
   }
 
   const loaded: string[] = [];

@@ -14,7 +14,9 @@ describe('writeFileAtomic', () => {
   }
 
   afterEach(async () => {
-    await Promise.all(tempDirs.map(dir => rm(dir, { recursive: true, force: true })));
+    await Promise.all(
+      tempDirs.map(dir => rm(dir, { recursive: true, force: true }))
+    );
     tempDirs.length = 0;
   });
 
