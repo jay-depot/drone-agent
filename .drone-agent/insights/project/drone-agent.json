@@ -1968,5 +1968,13 @@
   {
     "timestamp": "2026-12-14T23:40:16.822Z",
     "insight": "`pnpm run lint` runs `prettier --write .` over the whole repo whenever eslint succeeds, so it reformats files far outside the change set (in this session it touched 4 unrelated files with latent drift from a prior commit). When committing, `git commit --all` will then sweep those cosmetic edits into the feature commit. Either run prettier early and review `git status` before staging, or accept and note the normalization in the commit message. Do not assume \"modified files I never touched\" means someone else edited them."
+  },
+  {
+    "timestamp": "2026-12-18T17:16:54.413Z",
+    "insight": "I asserted \"four public exports removed\" and the number was two. The overcount came from grepping for symbols that vanished from the tree (pinWsUpgrade, UpgradeResponse) without first checking whether they were ever exported at the baseline. \"Gone from the repo\" is not \"removed from the public API.\" The fix is to diff the exported-name set at the baseline against HEAD, not to search for absent symbols: absence in the current tree is a fact about the tree, not about the API surface. Measured 2026-12-14 while planning the drone-agent changeset gap; the wiki page drone-agent-changeset-gap-2026-12-14 inherited the same error and needs correcting."
+  },
+  {
+    "timestamp": "2026-12-18T17:16:54.423Z",
+    "insight": "A diff harness that resolves re-exports needs its path arithmetic tested on a known-positive case before its output is trusted. A script that computed `src/index.ts` instead of `<pkg>/src/index.ts` reported \"REMOVED: (none)\" for every package - a clean false negative that reads exactly like a verified result. The tell was that the same script also reported \"(none)\" for a package I had already confirmed had removals (I had verified the two symbols by hand with git grep). Lesson: when a measurement returns the null result you were half-expecting, run it once against an input whose answer you know before you report it. Measured 2026-12-14, drone-agent changeset-gap planning."
   }
 ]
