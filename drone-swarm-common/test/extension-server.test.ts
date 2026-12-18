@@ -507,6 +507,54 @@ describe('createExtensionNode', () => {
     await node.stop();
   });
 
+  it('drains the pending tools ack when the coordinator confirms injection', async () => {
+    const node = await createExtensionNode({ ...baseOpts, dataDir });
+    const ws = FakeWebSocket.instances[0];
+    ws.emit('open');
+    ws.sent = [];
+
+    const pending = node.injectTools({ target: 's1', capabilities: ['echo'] });
+    const frame = ws
+      .frames()
+      .find(f => f.type === 'inject' && f.kind === 'tools');
+    expect(frame).toBeDefined();
+
+    ws.emit(
+      'message',
+      Buffer.from(
+        JSON.stringify({
+          type: 'injectResult',
+          payload: { id: frame!.id, applied: true },
+        })
+      )
+    );
+
+    await expect(pending).resolves.toEqual({ applied: true });
+    await node.stop();
+  });
+
+  it('ignores an injectResult whose id was never registered', async () => {
+    const node = await createExtensionNode({ ...baseOpts, dataDir });
+    const ws = FakeWebSocket.instances[0];
+    ws.emit('open');
+
+    for (const id of ['tools:unknown', 'hasOwnProperty', '__proto__']) {
+      expect(() =>
+        ws.emit(
+          'message',
+          Buffer.from(
+            JSON.stringify({
+              type: 'injectResult',
+              payload: { id, applied: true },
+            })
+          )
+        )
+      ).not.toThrow();
+    }
+    await new Promise(r => setImmediate(r));
+    await node.stop();
+  });
+
   it('uploads a bundle over HTTP', async () => {
     const node = await createExtensionNode({ ...baseOpts, dataDir });
     const result = await node.uploadBundle({
