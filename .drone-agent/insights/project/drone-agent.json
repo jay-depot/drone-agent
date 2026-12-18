@@ -2000,5 +2000,13 @@
   {
     "timestamp": "2026-12-18T22:38:53.246Z",
     "insight": "Registry duplication: `DroneConfigCapability` exists in BOTH `drone-core/src/capabilities.ts` and `drone-agent/src/plugins/config/index.ts` (the plugin's local copy has more members — getConfig/getLayers/setValue; the core copy has only injector/rebuild/onLayersChanged). Plugins import the CORE one (e.g. `plugins/llm/index.ts:8` imports `type DroneConfigCapability` from drone-core), while the plugin-offered object satisfies the LOCAL richer type. So adding a method to the capability requires editing BOTH — and the core one is the contract plugins see. Worth flagging to whoever plans a capability change; a reader who finds only one definition will miss the other."
+  },
+  {
+    "timestamp": "2026-12-18T23:10:35.193Z",
+    "insight": "Plan-first-run-cloud-model-discovery-and-activation (executed 2026-12-18): the plan's \"verified facts\" claimed `mapDiscoveredModel` (openai-driver.ts) fills contextWindow/maxOutputTokens/hasVision. It does — and ONLY those. It never set `supportsTools`, yet the plan's D2 default-highlight rule keys on `supportsTools === true`. So D2's primary signal was inert for OpenAI/OpenRouter, and the live E2E against the OpenRouter catalog (477 models) showed the default highlight degenerating to index 0 = `~google/gemini-helium-latest`, a `~` alias the rule explicitly excludes. Fix: map OpenRouter's `supported_parameters` array (contains 'tools' for 419/477 models) into `supportsTools`. Lesson: a plan's \"verified facts\" can be right about what a function DOES and wrong about what it DOESN'T do; when a decision rule depends on a signal, grep the producer to confirm the signal is ever populated, do not trust the plan's summary of it."
+  },
+  {
+    "timestamp": "2026-12-18T23:10:35.202Z",
+    "insight": "Adding a required method (`getActiveModelFullId`) to `DroneLlmCapability` in drone-core broke ~20 test files at once (every `makeLlmCapability`-style double across conversation-service, anthropic/openai/openrouter, echo, compaction, session-command, persona, etc.). The compiler (tsc -p tsconfig.test.json) is the only gate that sees them — `pnpm run build` and vitest do not type-check test files. Cheap sweep: `grep -rln \"getActiveProviderId:\" test` and add the sibling member next to each. Watch for mocks that build the id from a VARIABLE (e.g. `() => activeProviderId`) — a literal-string regex misses them; cross-check the per-file count of old vs new member."
   }
 ]

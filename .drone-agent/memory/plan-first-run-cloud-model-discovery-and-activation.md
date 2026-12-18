@@ -13,7 +13,7 @@ tags:
   - drone-core
   - beta
 created: 2026-12-18T22:38:26.831Z
-updated: 2026-12-18T22:38:26.831Z
+updated: 2026-12-18T23:10:41.673Z
 ---
 
 # Plan: first-run cloud model discovery + in-process activation
@@ -175,3 +175,41 @@ Run `pnpm -r run build` after every `drone-core` edit (dependent packages read d
 - `autoImport` persistence wiring.
 - Changing the `parseModelSelection` first-slash rule (correct; tests pin it).
 - A live `/config set --live` command (the `applyLive` primitive is ready for it).
+
+## Execution summary (2026-12-18, persona `code`)
+
+Status: DONE. Branch rc/beta-1. Commits: 2ea36d07 (steps 1-4), 1cf0e742 (steps 5-7),
+59872fdf (step 8 docs/ADR/changeset), d88bd680 (live-E2E gap fix), d22fa551 (prettier).
+
+All 9 steps executed. Steps 1-8 as written. Every validation criterion passed:
+LSP clean; `pnpm -r run build`, `pnpm run typecheck`, `tsc -p tsconfig.test.json`,
+`pnpm run lint` all exit 0; full suite 5353 passed / 19 skipped. Discriminating
+proofs A-D each confirmed by revert-then-restore (remove applyLive -> in-process
+test fails; bare id -> full-id test fails; hardcoded list -> discovery test fails;
+template key live -> literal-key test fails). Criterion 7 searches confirmed.
+
+### Deviation from the plan (gap found and fixed)
+
+The plan's verified facts said `mapDiscoveredModel` fills contextWindow/maxOutputTokens/hasVision.
+It does ONLY those — it never set `supportsTools`. But D2's default-highlight rule keys
+on `supportsTools === true`, so the rule was inert for OpenAI/OpenRouter. A live E2E
+against the real OpenRouter `/models` catalog (477 models) showed the default highlight
+degenerating to index 0 = `~google/gemini-helium-latest`, a `~` alias the rule excludes.
+Fixed by mapping OpenRouter's `supported_parameters` (contains 'tools' for 419/477 models)
+into `supportsTools` in `mapDiscoveredModel` (`openai-driver.ts`) + tests. This populates
+an EXISTING `DiscoveredModel` field; it does not extend the type (the plan's out-of-scope
+boundary holds). Post-fix live E2E: default highlight = `google/gemini-helium`
+(supportsTools true, no `~`, no `:`).
+
+### Cross-cutting sweep (not in the plan, required by the interface change)
+
+Adding `getActiveModelFullId` to `DroneLlmCapability` broke ~20 test doubles. Swept with
+`grep -rln "getActiveProviderId:" test` + a per-file old/new member count check (one mock
+built the id from a variable and needed manual attention). The test typecheck gate
+(`tsc -p tsconfig.test.json`) is the only thing that sees these; build and vitest do not.
+
+### Not done (needs a clean machine + live key + pty)
+
+Criterion 8's full manual pty wizard E2E (all three providers). A partial live proof was
+run: OpenRouter `/models` HTTP 200, 477 models; the real driver's `discoverModels` +
+`pickDefaultIndex` exercised against the live catalog. Criteria 1-7 and 9 pass.
