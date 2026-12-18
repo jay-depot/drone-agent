@@ -4,6 +4,7 @@
 
 ### Patch Changes
 
+- Runtime changes: the `swarm.beaconCertPath` key; the streaming-delta fix for the coordinator chat feed; executable resolution from standard install directories; the `--help` support; and the tool-result size-guard types (ADR 310).
 - Release 0.1.1 — bumps every publishable package on the 0.1.x release line from
   0.1.0.
 
@@ -25,8 +26,6 @@
   - `docs/agents/swarm-extensions.md` and `mcp-swarm`'s README are corrected: an
     extension reaches a remote coordinator over the primary port with mTLS, a
     pinned certificate, and a pre-approval token.
-
-  No runtime behaviour changes: this release is documentation, content, and tests.
 
 - c6fd1c7: drone-agent: close the holes in the tool-result size guard (ADR 310). The TUI now receives the capped result (the per-call event fires after the cap). A new `session.maxToolBatchTokensPercent` (default 30) caps one batch of parallel results. The cap is now unconditional (errors included) and applies on every append path. `file__glob` and `file__list` return relative paths, exclude `node_modules` and build output by default, and cap the list (`file.globMaxResults`, default 500). The render blocks now show summaries.
 

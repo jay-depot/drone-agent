@@ -4,6 +4,7 @@
 
 ### Patch Changes
 
+- No runtime changes. This package received a version bump only.
 - Release 0.1.1 — bumps every publishable package on the 0.1.x release line from
   0.1.0.
 
@@ -25,5 +26,3 @@
   - `docs/agents/swarm-extensions.md` and `mcp-swarm`'s README are corrected: an
     extension reaches a remote coordinator over the primary port with mTLS, a
     pinned certificate, and a pre-approval token.
-
-  No runtime behaviour changes: this release is documentation, content, and tests.

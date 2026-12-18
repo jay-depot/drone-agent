@@ -4,6 +4,7 @@
 
 ### Patch Changes
 
+- Runtime changes: Swarm CA node identity and the `POST /api/beacons/trust/issue` endpoint (ADR 317); persona-frontmatter refusal (BUG-008); and the coordinator-admin seed fix.
 - 85c81f4: drone-gateway: the swarm-console list commands now page by default (50 rows) and refuse a reply larger than 20,000 characters. `swarm.session.list` hides archived sessions unless `--include-archived` is given.
   drone-coordinator: `GET /api/sessions` hides archived sessions by default. Use `?includeArchived=1` to include them. A `limit` of 0 now returns no rows.
 - Release 0.1.1 — bumps every publishable package on the 0.1.x release line from
@@ -27,8 +28,6 @@
   - `docs/agents/swarm-extensions.md` and `mcp-swarm`'s README are corrected: an
     extension reaches a remote coordinator over the primary port with mTLS, a
     pinned certificate, and a pre-approval token.
-
-  No runtime behaviour changes: this release is documentation, content, and tests.
 
 - Updated dependencies [0f310da]
 - Updated dependencies

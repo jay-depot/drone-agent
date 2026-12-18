@@ -11,7 +11,7 @@ tags:
   - 0-1-1
   - documentation
 created: 2026-12-18T17:16:22.280Z
-updated: 2026-12-18T17:16:22.280Z
+updated: 2026-12-18T17:25:24.508Z
 ---
 
 # Plan: correct the 0.1.1 release notes and add the five missing changeset files
@@ -47,16 +47,16 @@ Out of scope:
 
 ## Facts (measured against the tree on `rc/beta-1`, 2026-12-14)
 
-| Fact | Value |
-| --- | --- |
-| Published version on npm | `0.1.0` only, `beta` dist-tag |
-| In-tree version | `0.1.1` (bump commit `504b061b`, 2026-12-11) |
-| The 0.1.1 version bump commit | `504b061b` |
-| The Swarm CA merge (removal) | `1415996a` (PR #178, 2026-12-10) — **before** the bump, so it is inside 0.1.1 |
-| Removed public exports | Exactly two, both `drone-swarm-common`: `generateVerificationCode`, `buildCheckServerIdentity` |
-| Not removed | `createCoordinatorFetch` (still exported at `coordinator-fetch.ts:108`); `pinWsUpgrade` and `UpgradeResponse` were never exported at 0.1.0 |
-| The false claim | `No runtime behaviour changes: this release is documentation, content, and tests.` — two leading spaces, in 8 files |
-| Changesets 0.x bump rule | No special case: `patch`→`0.1.2`, `minor`→`0.2.0`, `major`→`1.0.0` |
+| Fact                          | Value                                                                                                                                      |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Published version on npm      | `0.1.0` only, `beta` dist-tag                                                                                                              |
+| In-tree version               | `0.1.1` (bump commit `504b061b`, 2026-12-11)                                                                                               |
+| The 0.1.1 version bump commit | `504b061b`                                                                                                                                 |
+| The Swarm CA merge (removal)  | `1415996a` (PR #178, 2026-12-10) — **before** the bump, so it is inside 0.1.1                                                              |
+| Removed public exports        | Exactly two, both `drone-swarm-common`: `generateVerificationCode`, `buildCheckServerIdentity`                                             |
+| Not removed                   | `createCoordinatorFetch` (still exported at `coordinator-fetch.ts:108`); `pinWsUpgrade` and `UpgradeResponse` were never exported at 0.1.0 |
+| The false claim               | `No runtime behaviour changes: this release is documentation, content, and tests.` — two leading spaces, in 8 files                        |
+| Changesets 0.x bump rule      | No special case: `patch`→`0.1.2`, `minor`→`0.2.0`, `major`→`1.0.0`                                                                         |
 
 The eight files are: `drone-agent`, `drone-beacon`, `drone-common`, `drone-coordinator`, `drone-core`, `drone-extension-ui-types`, `drone-gateway`, `drone-swarm-common`.
 
@@ -88,24 +88,31 @@ Add a new bullet at the top of the `### Patch Changes` list, above the `Release 
 Add a bullet at the top of the `### Patch Changes` list in each file. Use the text below. Keep the existing `Release 0.1.1 —` bullet and its ADR 320 content.
 
 `drone-agent/CHANGELOG.md`:
+
 - Runtime changes: the WS5 beacon TLS work (pinned fetch, the `ws` library, the beacon trust store, the `--beacon-https`/`--beacon-cert-path` flags, and the `swarm.beaconCertPath` key); the HTTPS/port default unification and the `subagent__return` pre-mount (ADR 302); `--help` (ADR 299); memory read from disk (ADR 304); the tool-result size guard (ADR 310); persona-frontmatter refusal (BUG-008); the coordinator-link alert bar (ADR 318); and the herdr resume flags.
 
 `drone-beacon/CHANGELOG.md`:
+
 - Runtime changes: a stable beacon identity across restarts, beacon scheme awareness, and the reverse-channel WebSocket certificate pin (WS5); client certificate enrollment for the Swarm CA (ADR 317); and persona-frontmatter refusal (BUG-008).
 
 `drone-common/CHANGELOG.md`:
+
 - Runtime changes: a shared persona-frontmatter parser, used by every persona reader (BUG-008), and the CodeQL polynomial-regex fixes (ADR 312).
 
 `drone-coordinator/CHANGELOG.md`:
+
 - Runtime changes: Swarm CA node identity and the `POST /api/beacons/trust/issue` endpoint (ADR 317); persona-frontmatter refusal (BUG-008); and the coordinator-admin seed fix.
 
 `drone-core/CHANGELOG.md`:
+
 - Runtime changes: the `swarm.beaconCertPath` key; the streaming-delta fix for the coordinator chat feed; executable resolution from standard install directories; the `--help` support; and the tool-result size-guard types (ADR 310).
 
 `drone-gateway/CHANGELOG.md`:
+
 - Runtime changes: adapter-scoped scheduling and state keys (ADR 319); the shared-room-id spawn race and conversation-name fixes (BUG-010/BUG-011); the extension injection fixes; executable resolution; the bot-loop circuit breaker (BUG-007); the swarm-console list paging (BUG-006); and the dispatch-error containment and inject-error mapping fixes.
 
 `drone-extension-ui-types/CHANGELOG.md`:
+
 - No runtime changes. This package received a version bump only.
 
 Note for the implementer: place each bullet directly under `### Patch Changes`, above the existing first bullet.
@@ -214,3 +221,29 @@ Run these checks. All must pass.
 - The swarm wiki page `drone-agent-changeset-gap-2026-12-14` states that four symbols were removed. The correct number is two (`pinWsUpgrade` and `UpgradeResponse` were never exported; `createCoordinatorFetch` still exists). Correct that page in a later wiki-maintenance pass.
 - The version bump and the publish are separate later steps.
 - The `roadmap.md` project memory was already corrected earlier in the same session (WS5/WS8 marked MERGED, ADRs 318–326 added) and is left uncommitted.
+
+## Execution summary (2026-12-18, code persona)
+
+Executed in full. All 10 validation criteria pass. No source-code change; only `*.md` files changed.
+
+Part 1:
+- Step 1: deleted the false sentence `  No runtime behaviour changes: this release is documentation, content, and tests.` from all 8 `CHANGELOG.md` files (1 line each). `grep` now prints nothing.
+- Step 2: added the `**BREAKING:**` bullet (two removed exports) plus the runtime-change note to `drone-swarm-common/CHANGELOG.md`.
+- Step 3: added the runtime-change bullet to the other 7 files. `drone-extension-ui-types` got `- No runtime changes. This package received a version bump only.`
+
+Part 2:
+- Steps 4–8: created the 5 new `.changeset/*.md` files (ADRs 321–325). Package lists were confirmed with `git show --name-only` per commit before writing.
+- Step 9: corrected `.changeset/gateway-inbound-image-attachments.md` to declare `drone-gateway`, `drone-agent`, `drone-core`.
+
+Finding on Step 9: `git show --name-only b596f6de` also lists `drone-beacon/src/ws-server.ts`, `drone-coordinator/src/beacon-ws.ts`, and `drone-swarm-common/src/extension-server.ts`. Inspected those diffs: they are cosmetic Prettier reformats only (union-type line-wrapping / a wrapped `logger.warn`), no semantic change. The commit message itself calls them "a repo-wide Prettier normalization pass". So the plan's 3-package list is correct; the three extra files are not declared.
+
+Validation results:
+1. LSP: clean.
+2. `pnpm run lint`: pass (exit 0, all files unchanged).
+3. `pnpm -r run build`: pass (exit 0).
+4. `pnpm run test`: pass — 417 files / 5313 tests passed, 5 files / 19 tests skipped.
+5. `tsc -p tsconfig.test.json`: pass (exit 0).
+6. `changeset status`: lists all 6 expected packages, all `patch` (drone-agent, drone-beacon, drone-coordinator, drone-core, drone-gateway, drone-swarm-common). Also lists `drone-swarm`, `drone-swarm-project`, `mcp-swarm` — these have no changeset file against them; they are dependency-propagation bumps (`drone-swarm` 1.0.1 → 1.0.2, others 0.1.1 → 0.1.2). Expected, not a defect.
+7–10: pass (false-claim grep empty; both removed symbol names present; all 8 `## 0.1.1` headings present; `git status` shows only `CHANGELOG.md` and `.changeset/*.md` changes).
+
+Out-of-scope follow-up (unchanged): the swarm wiki page `drone-agent-changeset-gap-2026-12-14` still says four symbols were removed; the correct number is two. Fix in a later wiki-maintenance pass.
