@@ -25,6 +25,8 @@ export type CliOptions = {
   extensionHint?: string;
   modelOverride?: string;
   configDir?: string;
+  /** Env file to load before config resolution (default: <config-dir>/.drone-agent/env). */
+  envFile?: string;
   pluginOverrides: string[];
   /** Plugin-namespaced flags: `--<pluginId>.<flag>[=<value>]`. */
   pluginFlags: Record<string, string | true>;
@@ -97,6 +99,7 @@ const HELP_MAIN =
     '  --extension-hint <hint>      Origin hint set by the spawning extension',
     '  --model <model>              Override the active model',
     '  --config-dir <dir>           Configuration directory',
+    '  --env-file <path>            Env file to load before config (default: <config-dir>/.drone-agent/env)',
     '  --plugin <names>             Enable plugins (comma-separated; repeatable)',
     '  --debug <subsystems>         Enable debug logging (comma-separated; repeatable)',
     '  --subagent-id <id>           Subagent id',
@@ -136,6 +139,7 @@ const HELP_MIGRATE =
     '  --beacon-host <host>         Beacon host override',
     '  --beacon-port <port>         Beacon port override',
     '  --config-dir <dir>           Configuration directory',
+    '  --env-file <path>            Env file to load before config (default: <config-dir>/.drone-agent/env)',
     '  -h, --help                   Show this help message',
   ].join('\n') + '\n';
 
@@ -255,6 +259,8 @@ export function parseCliArgs(argv: string[]): CliInvocation {
       options.modelOverride = argv[++i];
     } else if (arg === '--config-dir' && i + 1 < argv.length) {
       options.configDir = argv[++i];
+    } else if (arg === '--env-file' && i + 1 < argv.length) {
+      options.envFile = argv[++i];
     } else if (arg === '--plugin' && i + 1 < argv.length) {
       // Support comma-separated plugin names: --plugin bootstrap,lsp,git
       // Also support repeated flags: --plugin bootstrap --plugin lsp
@@ -426,6 +432,8 @@ function parseMigrateSubcommand(args: string[]): CliInvocation {
       migrateOptions.beaconPort = Number(args[++i]);
     } else if (arg === '--config-dir' && i + 1 < args.length) {
       options.configDir = args[++i];
+    } else if (arg === '--env-file' && i + 1 < args.length) {
+      options.envFile = args[++i];
     } else if (arg.startsWith('--')) {
       throw new Error(`Unknown migrate option: ${arg}`);
     } else {

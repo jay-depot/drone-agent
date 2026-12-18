@@ -1,4 +1,3 @@
-import { mkdir, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { render } from 'ink';
@@ -7,6 +6,8 @@ import type { createConversationService } from './runtime/conversation-service.j
 import type { createDronePluginEngine } from './runtime/plugin-engine.js';
 import type { createConsoleLogger } from 'drone-core';
 import { createReadlineElicitation } from './elicitation.js';
+import { resolveEnvFilePath, upsertEnvVar } from './runtime/env-file.js';
+import { writeFileAtomic } from './shared/atomic-write.js';
 
 export type CreateConsoleLogger = ReturnType<typeof createConsoleLogger>;
 export type CreateConversationService = ReturnType<
@@ -43,17 +44,184 @@ export function pickModelInteractive(
   });
 }
 
+type CloudProviderId = 'openai' | 'anthropic' | 'openrouter';
+
+type CloudProviderSpec = {
+  id: CloudProviderId;
+  label: string;
+  envVar: string;
+  placeholder: string;
+  protocol: string;
+  baseUrl: string;
+  apiVersion?: string;
+  models: Array<{ id: string; contextWindow: number }>;
+  defaultModelIndex: number;
+};
+
+const CLOUD_PROVIDERS: CloudProviderSpec[] = [
+  {
+    id: 'openai',
+    label: 'OpenAI (cloud)',
+    envVar: 'OPENAI_API_KEY',
+    placeholder: 'sk-...',
+    protocol: 'openai',
+    baseUrl: 'https://api.openai.com/v1',
+    models: [
+      { id: 'gpt-4o', contextWindow: 128000 },
+      { id: 'gpt-4.1', contextWindow: 1047576 },
+      { id: 'gpt-4.1-mini', contextWindow: 1047576 },
+    ],
+    defaultModelIndex: 0,
+  },
+  {
+    id: 'anthropic',
+    label: 'Anthropic (cloud)',
+    envVar: 'ANTHROPIC_API_KEY',
+    placeholder: 'sk-ant-...',
+    protocol: 'anthropic',
+    baseUrl: 'https://api.anthropic.com',
+    apiVersion: '2023-06-01',
+    models: [
+      { id: 'claude-haiku-4-5', contextWindow: 200000 },
+      { id: 'claude-sonnet-4-6', contextWindow: 1000000 },
+      { id: 'claude-opus-4-8', contextWindow: 1000000 },
+    ],
+    defaultModelIndex: 1,
+  },
+  {
+    id: 'openrouter',
+    label: 'OpenRouter (cloud)',
+    envVar: 'OPENROUTER_API_KEY',
+    placeholder: 'sk-or-v1-...',
+    protocol: 'openrouter',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    models: [
+      { id: 'openai/gpt-4o', contextWindow: 128000 },
+      { id: 'anthropic/claude-3.5-sonnet', contextWindow: 200000 },
+      { id: 'google/gemini-2.0-flash-001', contextWindow: 1000000 },
+      { id: 'mistralai/mistral-large-2411', contextWindow: 128000 },
+      { id: 'meta-llama/llama-3.3-70b-instruct', contextWindow: 128000 },
+    ],
+    defaultModelIndex: 0,
+  },
+];
+
+type FirstRunPaths = {
+  configFile: string;
+  envFile: string;
+};
+
+/**
+ * Build the user config object for a chosen cloud provider. The apiKey is
+ * written as a `${ENV_VAR}` template — the literal key lives in the env file,
+ * so the config file stays shareable.
+ */
+function buildProviderConfig(
+  spec: CloudProviderSpec,
+  selectedModel: string
+): Record<string, unknown> {
+  const provider: Record<string, unknown> = {
+    protocol: spec.protocol,
+    apiKey: `\${${spec.envVar}}`,
+    baseUrl: spec.baseUrl,
+    models: Object.fromEntries(
+      spec.models.map(m => [m.id, { contextWindow: m.contextWindow }])
+    ),
+  };
+  if (spec.apiVersion) {
+    provider['apiVersion'] = spec.apiVersion;
+  }
+  return {
+    enabledPlugins: { [spec.id]: true },
+    llm: { active: `${spec.id}/${selectedModel}` },
+    providers: { [spec.id]: provider },
+  };
+}
+
+/**
+ * Run the cloud-provider branch: ask for the API key and model, write the
+ * config and the env file, then activate the model. Returns false when the
+ * user supplied no key, so the caller can ask again.
+ *
+ * The config file carries a `${ENV_VAR}` template and the env file carries the
+ * literal key. The env file is loaded at the next start, so a later launch
+ * authenticates without a manual export.
+ */
+async function setupCloudProvider(
+  spec: CloudProviderSpec,
+  elicit: ReturnType<typeof createReadlineElicitation>,
+  paths: FirstRunPaths,
+  logger: CreateConsoleLogger,
+  conversation: CreateConversationService
+): Promise<boolean> {
+  const keyAnswers = await elicit.ask([
+    {
+      id: 'apiKey',
+      prompt: `Enter your ${spec.label.replace(' (cloud)', '')} API key:`,
+      freeform: true,
+      placeholder: spec.placeholder,
+      inputLabel: 'API key',
+    },
+  ]);
+
+  const apiKey = keyAnswers.apiKey.trim();
+  if (!apiKey) {
+    logger.warn(`API key is required for ${spec.id}.`);
+    return false;
+  }
+
+  const modelAnswers = await elicit.ask([
+    {
+      id: 'model',
+      prompt: 'Which model would you like to use as default?',
+      choices: spec.models.map(m => ({ value: m.id, label: m.id })),
+      defaultValue: spec.models[spec.defaultModelIndex].id,
+    },
+  ]);
+
+  const selectedModel = modelAnswers.model;
+
+  await writeFileAtomic(
+    paths.configFile,
+    JSON.stringify(buildProviderConfig(spec, selectedModel), null, 2) + '\n'
+  );
+  await upsertEnvVar(paths.envFile, spec.envVar, apiKey);
+  process.env[spec.envVar] = apiKey;
+
+  logger.info(
+    `Wrote ${paths.configFile} with ${spec.id} model "${selectedModel}".`
+  );
+  logger.info(`Saved the API key to ${paths.envFile}.`);
+  try {
+    conversation.setModel(selectedModel);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logger.warn(
+      `The new provider is not active in this process. Restart to use it. (${msg})`
+    );
+  }
+  return true;
+}
+
 /**
  * First-run setup: probe for available providers and ask the user which
- * one to use. Writes the user's choice to ~/.drone-agent/config.json.
+ * one to use. Writes the user's choice to the user config file, and writes a
+ * cloud API key to the env file so the next launch authenticates.
  */
 export async function runFirstRunSetup(
   engine: CreateDronePluginEngine,
   conversation: CreateConversationService,
-  logger: CreateConsoleLogger
+  logger: CreateConsoleLogger,
+  options: { configDir?: string } = {}
 ): Promise<void> {
-  const userConfigDir = path.join(os.homedir(), '.drone-agent');
-  const userConfigFile = path.join(userConfigDir, 'config.json');
+  const userConfigDir = path.join(
+    options.configDir ?? os.homedir(),
+    '.drone-agent'
+  );
+  const paths: FirstRunPaths = {
+    configFile: path.join(userConfigDir, 'config.json'),
+    envFile: resolveEnvFilePath(options.configDir),
+  };
 
   // Probe for available providers
   const availableProviders: { id: string; label: string }[] = [];
@@ -78,9 +246,9 @@ export async function runFirstRunSetup(
   }
 
   // OpenAI, Anthropic, and OpenRouter are always options (user provides the key)
-  availableProviders.push({ id: 'openai', label: 'OpenAI (cloud)' });
-  availableProviders.push({ id: 'anthropic', label: 'Anthropic (cloud)' });
-  availableProviders.push({ id: 'openrouter', label: 'OpenRouter (cloud)' });
+  for (const spec of CLOUD_PROVIDERS) {
+    availableProviders.push({ id: spec.id, label: spec.label });
+  }
 
   if (availableProviders.length === 0) {
     logger.warn(
@@ -91,12 +259,6 @@ export async function runFirstRunSetup(
 
   // Use the readline elicitation to ask the user
   const elicit = createReadlineElicitation();
-
-  const withProviderEnabled = (
-    providerId: string
-  ): Record<string, boolean> => ({
-    [providerId]: true,
-  });
 
   while (true) {
     const answers = await elicit.ask([
@@ -135,12 +297,11 @@ export async function runFirstRunSetup(
           ''
         );
 
-        await mkdir(userConfigDir, { recursive: true });
-        await writeFile(
-          userConfigFile,
+        await writeFileAtomic(
+          paths.configFile,
           JSON.stringify(
             {
-              enabledPlugins: withProviderEnabled('ollama'),
+              enabledPlugins: { ollama: true },
               llm: { active: `ollama/${selectedModel}` },
               providers: {
                 ollama: {
@@ -156,7 +317,7 @@ export async function runFirstRunSetup(
         );
 
         logger.info(
-          `Wrote ${userConfigFile} with Ollama model "${selectedModel}".`
+          `Wrote ${paths.configFile} with Ollama model "${selectedModel}".`
         );
         conversation.setModel(selectedModel);
         return;
@@ -167,238 +328,19 @@ export async function runFirstRunSetup(
       }
     }
 
-    if (chosenProvider === 'openrouter') {
-      // OpenRouter flow: prompt for API key, pick a model
-      const keyAnswers = await elicit.ask([
-        {
-          id: 'apiKey',
-          prompt:
-            'Enter your OpenRouter API key (it will be stored in config with env var interpolation):',
-          freeform: true,
-          placeholder: 'sk-or-v1-...',
-          inputLabel: 'API key',
-        },
-      ]);
-
-      const apiKey = keyAnswers.apiKey.trim();
-      if (!apiKey) {
-        logger.warn('API key is required for OpenRouter.');
-        continue;
+    const spec = CLOUD_PROVIDERS.find(p => p.id === chosenProvider);
+    if (spec) {
+      const done = await setupCloudProvider(
+        spec,
+        elicit,
+        paths,
+        logger,
+        conversation
+      );
+      if (done) {
+        return;
       }
-
-      // Show curated default model list for selection
-      const defaultModels = [
-        { id: 'openai/gpt-4o', contextWindow: 128000 },
-        { id: 'anthropic/claude-3.5-sonnet', contextWindow: 200000 },
-        { id: 'google/gemini-2.0-flash-001', contextWindow: 1000000 },
-        { id: 'mistralai/mistral-large-2411', contextWindow: 128000 },
-        { id: 'meta-llama/llama-3.3-70b-instruct', contextWindow: 128000 },
-      ];
-
-      const modelAnswers = await elicit.ask([
-        {
-          id: 'model',
-          prompt: 'Which model would you like to use as default?',
-          choices: defaultModels.map(m => ({
-            value: m.id,
-            label: m.id,
-          })),
-          defaultValue: defaultModels[0].id,
-        },
-      ]);
-
-      const selectedModel = modelAnswers.model;
-
-      await mkdir(userConfigDir, { recursive: true });
-      await writeFile(
-        userConfigFile,
-        JSON.stringify(
-          {
-            enabledPlugins: withProviderEnabled('openrouter'),
-            llm: { active: `openrouter/${selectedModel}` },
-            providers: {
-              openrouter: {
-                protocol: 'openrouter',
-                apiKey: '${OPENROUTER_API_KEY}',
-                baseUrl: 'https://openrouter.ai/api/v1',
-                models: Object.fromEntries(
-                  defaultModels.map(m => [
-                    m.id,
-                    { contextWindow: m.contextWindow },
-                  ])
-                ),
-              },
-            },
-          },
-          null,
-          2
-        ) + '\n'
-      );
-
-      // Set the env var for the current process
-      process.env['OPENROUTER_API_KEY'] = apiKey;
-
-      logger.info(
-        `Wrote ${userConfigFile} with OpenRouter model "${selectedModel}".`
-      );
-      logger.info(
-        'Set OPENROUTER_API_KEY in your environment or edit the config file directly.'
-      );
-      conversation.setModel(selectedModel);
-      return;
-    }
-
-    if (chosenProvider === 'openai') {
-      const keyAnswers = await elicit.ask([
-        {
-          id: 'apiKey',
-          prompt:
-            'Enter your OpenAI API key (it will be stored in config with env var interpolation):',
-          freeform: true,
-          placeholder: 'sk-...',
-          inputLabel: 'API key',
-        },
-      ]);
-
-      const apiKey = keyAnswers.apiKey.trim();
-      if (!apiKey) {
-        logger.warn('API key is required for OpenAI.');
-        continue;
-      }
-
-      const defaultModels = [
-        { id: 'gpt-4o', contextWindow: 128000 },
-        { id: 'gpt-4.1', contextWindow: 1047576 },
-        { id: 'gpt-4.1-mini', contextWindow: 1047576 },
-      ];
-
-      const modelAnswers = await elicit.ask([
-        {
-          id: 'model',
-          prompt: 'Which model would you like to use as default?',
-          choices: defaultModels.map(m => ({
-            value: m.id,
-            label: m.id,
-          })),
-          defaultValue: defaultModels[0].id,
-        },
-      ]);
-
-      const selectedModel = modelAnswers.model;
-
-      await mkdir(userConfigDir, { recursive: true });
-      await writeFile(
-        userConfigFile,
-        JSON.stringify(
-          {
-            enabledPlugins: withProviderEnabled('openai'),
-            llm: { active: `openai/${selectedModel}` },
-            providers: {
-              openai: {
-                protocol: 'openai',
-                apiKey: '${OPENAI_API_KEY}',
-                baseUrl: 'https://api.openai.com/v1',
-                models: Object.fromEntries(
-                  defaultModels.map(m => [
-                    m.id,
-                    { contextWindow: m.contextWindow },
-                  ])
-                ),
-              },
-            },
-          },
-          null,
-          2
-        ) + '\n'
-      );
-
-      process.env['OPENAI_API_KEY'] = apiKey;
-
-      logger.info(
-        `Wrote ${userConfigFile} with OpenAI model "${selectedModel}".`
-      );
-      logger.info(
-        'Set OPENAI_API_KEY in your environment or edit the config file directly.'
-      );
-      conversation.setModel(selectedModel);
-      return;
-    }
-
-    if (chosenProvider === 'anthropic') {
-      const keyAnswers = await elicit.ask([
-        {
-          id: 'apiKey',
-          prompt:
-            'Enter your Anthropic API key (it will be stored in config with env var interpolation):',
-          freeform: true,
-          placeholder: 'sk-ant-...',
-          inputLabel: 'API key',
-        },
-      ]);
-
-      const apiKey = keyAnswers.apiKey.trim();
-      if (!apiKey) {
-        logger.warn('API key is required for Anthropic.');
-        continue;
-      }
-
-      const defaultModels = [
-        { id: 'claude-haiku-4-5', contextWindow: 200000 },
-        { id: 'claude-sonnet-4-6', contextWindow: 1000000 },
-        { id: 'claude-opus-4-8', contextWindow: 1000000 },
-      ];
-
-      const modelAnswers = await elicit.ask([
-        {
-          id: 'model',
-          prompt: 'Which model would you like to use as default?',
-          choices: defaultModels.map(m => ({
-            value: m.id,
-            label: m.id,
-          })),
-          defaultValue: defaultModels[1].id,
-        },
-      ]);
-
-      const selectedModel = modelAnswers.model;
-
-      await mkdir(userConfigDir, { recursive: true });
-      await writeFile(
-        userConfigFile,
-        JSON.stringify(
-          {
-            enabledPlugins: withProviderEnabled('anthropic'),
-            llm: { active: `anthropic/${selectedModel}` },
-            providers: {
-              anthropic: {
-                protocol: 'anthropic',
-                apiKey: '${ANTHROPIC_API_KEY}',
-                baseUrl: 'https://api.anthropic.com',
-                apiVersion: '2023-06-01',
-                models: Object.fromEntries(
-                  defaultModels.map(m => [
-                    m.id,
-                    { contextWindow: m.contextWindow },
-                  ])
-                ),
-              },
-            },
-          },
-          null,
-          2
-        ) + '\n'
-      );
-
-      process.env['ANTHROPIC_API_KEY'] = apiKey;
-
-      logger.info(
-        `Wrote ${userConfigFile} with Anthropic model "${selectedModel}".`
-      );
-      logger.info(
-        'Set ANTHROPIC_API_KEY in your environment or edit the config file directly.'
-      );
-      conversation.setModel(selectedModel);
-      return;
+      continue;
     }
 
     // Unknown choice — loop back

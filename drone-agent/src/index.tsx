@@ -35,6 +35,7 @@ import {
 } from './interactive.js';
 import { runMigrate } from './migrate.js';
 import { applyWorkingDir } from './working-dir.js';
+import { loadEnvFile, resolveEnvFilePath } from './runtime/env-file.js';
 
 async function main(): Promise<void> {
   const invocation = parseCliArgs(process.argv.slice(2));
@@ -46,6 +47,11 @@ async function main(): Promise<void> {
   const logger = createConsoleLogger('drone-agent', {
     toStderr: invocation.options.outputJson,
   });
+  const envFilePath = resolveEnvFilePath(
+    invocation.options.configDir,
+    invocation.options.envFile
+  );
+  await loadEnvFile(envFilePath, logger);
   function createLlmGetters(engineRef: {
     current: ReturnType<typeof createDronePluginEngine> | undefined;
   }) {
@@ -458,7 +464,9 @@ async function main(): Promise<void> {
   if (!hasUserLayer && !invocation.options.modelOverride) {
     const llm = getLlmCapability(engine);
     if (llm) {
-      await runFirstRunSetup(engine, conversation, logger);
+      await runFirstRunSetup(engine, conversation, logger, {
+        configDir: invocation.options.configDir,
+      });
     }
   }
 
