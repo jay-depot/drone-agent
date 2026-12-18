@@ -1,16 +1,6 @@
 ---
 tags:
-  [
-    decision,
-    drone-agent,
-    mcp,
-    http,
-    transport,
-    session,
-    recovery,
-    bugfix,
-    adr,
-  ]
+  [decision, drone-agent, mcp, http, transport, session, recovery, bugfix, adr]
 related:
   [
     decisions/050-mcp-client-session-id-iserror.md,

@@ -231,6 +231,18 @@ file (mode `0600`, written atomically) and leaves the `${VAR}` template in
 the config file, so the config stays shareable and the next launch
 authenticates without a manual export. See ADR 327.
 
+The first-run wizard discovers the model catalog from the provider's own
+driver (`driver.discoverModels`) and shows a type-to-filter picker over the
+full catalog; a discovery failure falls back to a short seed list plus a
+freeform "type an exact id" escape. The chosen model is activated in the
+running session through `DroneConfigCapability.applyLive(partial)` (an
+in-process merge onto the live shared config, no disk), so no restart is
+needed. The live provider entry carries the LITERAL key (the in-memory entry
+bypasses `${VAR}` interpolation); the config file keeps the `${VAR}`
+template. The status bar and startup log show the full
+`<provider>/<model>` id via `DroneLlmCapability.getActiveModelFullId()`. See
+ADR 329.
+
 ## Scopes
 
 `providers` entries and `llm.modelRoles` are **banned in project-scope
