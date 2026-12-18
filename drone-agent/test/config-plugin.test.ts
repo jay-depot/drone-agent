@@ -261,6 +261,63 @@ describe('config plugin', () => {
     });
   });
 
+  describe('applyLive', () => {
+    it('merges a partial into the shared config and fires onLayersChanged', async () => {
+      const { projectDir } = await setupDirs();
+      process.chdir(projectDir);
+      const engine = createTestEngine({
+        plugins: [createConfigPlugin()],
+        config: createDefaultAgentConfig(),
+        logger: silentLogger(),
+      });
+      await engine.initialize();
+      const cap = engine.getCapability<DroneConfigCapability>('config')!;
+
+      let fired = 0;
+      cap.onLayersChanged(() => {
+        fired += 1;
+      });
+
+      cap.applyLive({
+        providers: {
+          openrouter: {
+            protocol: 'openrouter',
+            apiKey: 'sk-literal',
+            baseUrl: 'https://openrouter.ai/api/v1',
+          },
+        },
+        llm: { active: 'openrouter/anthropic/claude-3.5-sonnet' },
+      });
+
+      const shared = engine.getConfig();
+      expect(shared.providers['openrouter']?.apiKey).toBe('sk-literal');
+      expect(shared.llm.active).toBe(
+        'openrouter/anthropic/claude-3.5-sonnet'
+      );
+      expect(fired).toBe(1);
+    });
+  });
+
+  describe('resolveUserConfigPath via options', () => {
+    it('writes to an injected user config path (honours --config-dir)', async () => {
+      const { homeDir, projectDir } = await setupDirs();
+      process.chdir(projectDir);
+      const injected = path.join(homeDir, 'custom', 'config.json');
+      const engine = createTestEngine({
+        plugins: [createConfigPlugin({ userConfigPath: injected })],
+        config: createDefaultAgentConfig(),
+        logger: silentLogger(),
+      });
+      await engine.initialize();
+      const cap = engine.getCapability<DroneConfigCapability>('config')!;
+
+      await cap.setValue('user', 'ollama.model', 'llama3.2');
+
+      const written = JSON.parse(await readFile(injected, 'utf-8'));
+      expect(written.ollama.model).toBe('llama3.2');
+    });
+  });
+
   describe('config__set', () => {
     it('writes a config value to the project scope by default', async () => {
       const { projectDir } = await setupDirs();

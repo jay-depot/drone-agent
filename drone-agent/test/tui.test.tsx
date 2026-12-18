@@ -501,6 +501,69 @@ describe('ModelPicker', () => {
     await new Promise(r => setTimeout(r, 50));
     expect(chosen).toBe('b');
   });
+
+  it('narrows the list as the user types a filter', async () => {
+    const onSelect = (): void => {};
+    const instance = render(
+      <ModelPicker
+        models={['gpt-4o', 'gpt-4.1', 'claude-sonnet']}
+        current="gpt-4o"
+        onSelect={onSelect}
+      />
+    );
+    cleanup = instance.cleanup;
+    await new Promise(r => setTimeout(r, 100));
+    instance.stdin.write('c');
+    await new Promise(r => setTimeout(r, 50));
+    const frame = instance.lastFrame() ?? '';
+    expect(frame).toContain('claude-sonnet');
+    expect(frame).not.toContain('gpt-4o');
+    expect(frame).toContain('Filter: c');
+  });
+
+  it('selects the filtered highlight on Enter', async () => {
+    let chosen: string | null = null;
+    const onSelect = (m: string): void => {
+      chosen = m;
+    };
+    const instance = render(
+      <ModelPicker
+        models={['gpt-4o', 'claude-sonnet', 'claude-opus']}
+        current="gpt-4o"
+        onSelect={onSelect}
+      />
+    );
+    cleanup = instance.cleanup;
+    await new Promise(r => setTimeout(r, 100));
+    instance.stdin.write('claude-o');
+    await new Promise(r => setTimeout(r, 50));
+    instance.stdin.write('\r');
+    await new Promise(r => setTimeout(r, 50));
+    expect(chosen).toBe('claude-opus');
+  });
+
+  it('widens the list again on Backspace', async () => {
+    const onSelect = (): void => {};
+    const instance = render(
+      <ModelPicker
+        models={['gpt-4o', 'claude-sonnet']}
+        current="gpt-4o"
+        onSelect={onSelect}
+      />
+    );
+    cleanup = instance.cleanup;
+    await new Promise(r => setTimeout(r, 100));
+    instance.stdin.write('zzz');
+    await new Promise(r => setTimeout(r, 50));
+    expect(instance.lastFrame() ?? '').not.toContain('gpt-4o');
+    for (let i = 0; i < 3; i++) {
+      instance.stdin.write('\u007f');
+      await new Promise(r => setTimeout(r, 20));
+    }
+    const frame = instance.lastFrame() ?? '';
+    expect(frame).toContain('gpt-4o');
+    expect(frame).toContain('claude-sonnet');
+  });
 });
 
 describe('App initial workflow host (--workflow, ADR 183)', () => {

@@ -4,7 +4,14 @@ import { render } from 'ink';
 import { ModelPicker } from './tui/components/ModelPicker.js';
 import type { createConversationService } from './runtime/conversation-service.js';
 import type { createDronePluginEngine } from './runtime/plugin-engine.js';
-import type { createConsoleLogger } from 'drone-core';
+import type {
+  createConsoleLogger,
+  DiscoveredModel,
+  DroneConfigCapability,
+  DroneModelEntryConfig,
+  DroneProviderConfig,
+  LlmProtocolDriver,
+} from 'drone-core';
 import { createReadlineElicitation } from './elicitation.js';
 import { resolveEnvFilePath, upsertEnvVar } from './runtime/env-file.js';
 import { writeFileAtomic } from './shared/atomic-write.js';
@@ -54,8 +61,8 @@ type CloudProviderSpec = {
   protocol: string;
   baseUrl: string;
   apiVersion?: string;
-  models: Array<{ id: string; contextWindow: number }>;
-  defaultModelIndex: number;
+  /** Fallback list when live discovery fails — never a dead end. */
+  seedModels: string[];
 };
 
 const CLOUD_PROVIDERS: CloudProviderSpec[] = [
@@ -66,12 +73,7 @@ const CLOUD_PROVIDERS: CloudProviderSpec[] = [
     placeholder: 'sk-...',
     protocol: 'openai',
     baseUrl: 'https://api.openai.com/v1',
-    models: [
-      { id: 'gpt-4o', contextWindow: 128000 },
-      { id: 'gpt-4.1', contextWindow: 1047576 },
-      { id: 'gpt-4.1-mini', contextWindow: 1047576 },
-    ],
-    defaultModelIndex: 0,
+    seedModels: ['gpt-4o', 'gpt-4.1', 'gpt-4.1-mini'],
   },
   {
     id: 'anthropic',
@@ -81,12 +83,7 @@ const CLOUD_PROVIDERS: CloudProviderSpec[] = [
     protocol: 'anthropic',
     baseUrl: 'https://api.anthropic.com',
     apiVersion: '2023-06-01',
-    models: [
-      { id: 'claude-haiku-4-5', contextWindow: 200000 },
-      { id: 'claude-sonnet-4-6', contextWindow: 1000000 },
-      { id: 'claude-opus-4-8', contextWindow: 1000000 },
-    ],
-    defaultModelIndex: 1,
+    seedModels: ['claude-haiku-4-5', 'claude-sonnet-4-6', 'claude-opus-4-8'],
   },
   {
     id: 'openrouter',
@@ -95,14 +92,13 @@ const CLOUD_PROVIDERS: CloudProviderSpec[] = [
     placeholder: 'sk-or-v1-...',
     protocol: 'openrouter',
     baseUrl: 'https://openrouter.ai/api/v1',
-    models: [
-      { id: 'openai/gpt-4o', contextWindow: 128000 },
-      { id: 'anthropic/claude-3.5-sonnet', contextWindow: 200000 },
-      { id: 'google/gemini-2.0-flash-001', contextWindow: 1000000 },
-      { id: 'mistralai/mistral-large-2411', contextWindow: 128000 },
-      { id: 'meta-llama/llama-3.3-70b-instruct', contextWindow: 128000 },
+    seedModels: [
+      'openai/gpt-4o',
+      'anthropic/claude-3.5-sonnet',
+      'google/gemini-2.0-flash-001',
+      'mistralai/mistral-large-2411',
+      'meta-llama/llama-3.3-70b-instruct',
     ],
-    defaultModelIndex: 0,
   },
 ];
 
@@ -112,42 +108,80 @@ type FirstRunPaths = {
 };
 
 /**
- * Build the user config object for a chosen cloud provider. The apiKey is
- * written as a `${ENV_VAR}` template — the literal key lives in the env file,
- * so the config file stays shareable.
+ * Choose the highlight index for the discovered catalog: the first model
+ * that supports tools, is not an OpenRouter `~`-alias, and carries no
+ * `:`-variant suffix. Falls back to the first entry.
  */
-function buildProviderConfig(
-  spec: CloudProviderSpec,
-  selectedModel: string
-): Record<string, unknown> {
-  const provider: Record<string, unknown> = {
-    protocol: spec.protocol,
-    apiKey: `\${${spec.envVar}}`,
-    baseUrl: spec.baseUrl,
-    models: Object.fromEntries(
-      spec.models.map(m => [m.id, { contextWindow: m.contextWindow }])
-    ),
-  };
-  if (spec.apiVersion) {
-    provider['apiVersion'] = spec.apiVersion;
-  }
-  return {
-    enabledPlugins: { [spec.id]: true },
-    llm: { active: `${spec.id}/${selectedModel}` },
-    providers: { [spec.id]: provider },
-  };
+export function pickDefaultIndex(models: DiscoveredModel[]): number {
+  const index = models.findIndex(
+    model =>
+      model.supportsTools === true &&
+      !model.id.startsWith('~') &&
+      !model.id.includes(':')
+  );
+  return index === -1 ? 0 : index;
 }
 
 /**
- * Run the cloud-provider branch: ask for the API key and model, write the
- * config and the env file, then activate the model. Returns false when the
- * user supplied no key, so the caller can ask again.
+ * Metadata for one selected model, copied from its discovered entry. An
+ * unknown id (the fallback path) yields an empty entry.
+ */
+function discoveredMeta(
+  discovered: DiscoveredModel[],
+  id: string
+): DroneModelEntryConfig {
+  const found = discovered.find(model => model.id === id);
+  if (!found) {
+    return {};
+  }
+  const meta: DroneModelEntryConfig = {};
+  if (found.contextWindow !== undefined) {
+    meta.contextWindow = found.contextWindow;
+  }
+  if (found.maxOutputTokens !== undefined) {
+    meta.maxOutputTokens = found.maxOutputTokens;
+  }
+  if (found.hasVision !== undefined) {
+    meta.hasVision = found.hasVision;
+  }
+  return meta;
+}
+
+/**
+ * Build one provider entry from the chosen model. The disk entry carries a
+ * `${ENV_VAR}` template; the live entry carries the LITERAL key, because the
+ * in-memory config bypasses parse-time template interpolation.
+ */
+function buildProviderEntry(
+  spec: CloudProviderSpec,
+  selectedModel: string,
+  options: { apiKey: string },
+  discovered: DiscoveredModel[]
+): DroneProviderConfig {
+  const entry: DroneProviderConfig = {
+    protocol: spec.protocol,
+    apiKey: options.apiKey,
+    baseUrl: spec.baseUrl,
+    models: { [selectedModel]: discoveredMeta(discovered, selectedModel) },
+  };
+  if (spec.apiVersion) {
+    entry.apiVersion = spec.apiVersion;
+  }
+  return entry;
+}
+
+/**
+ * Run the cloud-provider branch: ask for the API key, enable the protocol
+ * plugin, discover the catalog, pick a model, then persist and activate it
+ * in-process. Returns false when the user supplied no key, so the caller can
+ * ask again.
  *
  * The config file carries a `${ENV_VAR}` template and the env file carries the
- * literal key. The env file is loaded at the next start, so a later launch
- * authenticates without a manual export.
+ * literal key. The live shared config gets the literal key so the running
+ * session authenticates without a restart.
  */
 async function setupCloudProvider(
+  engine: CreateDronePluginEngine,
   spec: CloudProviderSpec,
   elicit: ReturnType<typeof createReadlineElicitation>,
   paths: FirstRunPaths,
@@ -170,36 +204,100 @@ async function setupCloudProvider(
     return false;
   }
 
-  const modelAnswers = await elicit.ask([
-    {
-      id: 'model',
-      prompt: 'Which model would you like to use as default?',
-      choices: spec.models.map(m => ({ value: m.id, label: m.id })),
-      defaultValue: spec.models[spec.defaultModelIndex].id,
-    },
-  ]);
+  await engine.enablePlugin(spec.id);
+  const driver = engine.getCapability<{ driver?: LlmProtocolDriver }>(spec.id)
+    ?.driver;
 
-  const selectedModel = modelAnswers.model;
+  let discovered: DiscoveredModel[] = [];
+  try {
+    discovered =
+      (await driver?.discoverModels?.({
+        protocol: spec.protocol,
+        baseUrl: spec.baseUrl,
+        apiKey,
+      })) ?? [];
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logger.warn(`Model discovery failed for ${spec.id}: ${msg}`);
+  }
+
+  let selectedModel: string;
+  if (discovered.length > 0) {
+    const ids = discovered.map(model => model.id);
+    selectedModel = await pickModelInteractive(ids, ids[pickDefaultIndex(discovered)]);
+  } else {
+    logger.warn(
+      'Model discovery failed; choose from a short list or type an id.'
+    );
+    const picked = await pickModelInteractive(
+      spec.seedModels,
+      spec.seedModels[0]
+    );
+    const modelAnswers = await elicit.ask([
+      {
+        id: 'model',
+        prompt: `Model id (Enter to keep ${picked})`,
+        freeform: true,
+        defaultValue: picked,
+        inputLabel: 'model id',
+      },
+    ]);
+    selectedModel = modelAnswers.model;
+  }
+
+  const fullId = `${spec.id}/${selectedModel}`;
+  const diskEntry = buildProviderEntry(
+    spec,
+    selectedModel,
+    { apiKey: `\${${spec.envVar}}` },
+    discovered
+  );
+  const liveEntry = buildProviderEntry(
+    spec,
+    selectedModel,
+    { apiKey },
+    discovered
+  );
 
   await writeFileAtomic(
     paths.configFile,
-    JSON.stringify(buildProviderConfig(spec, selectedModel), null, 2) + '\n'
+    JSON.stringify(
+      {
+        enabledPlugins: { [spec.id]: true },
+        llm: { active: fullId },
+        providers: { [spec.id]: diskEntry },
+      },
+      null,
+      2
+    ) + '\n'
   );
-  await upsertEnvVar(paths.envFile, spec.envVar, apiKey);
-  process.env[spec.envVar] = apiKey;
 
-  logger.info(
-    `Wrote ${paths.configFile} with ${spec.id} model "${selectedModel}".`
-  );
-  logger.info(`Saved the API key to ${paths.envFile}.`);
+  const configCap = engine.getCapability<DroneConfigCapability>('config');
+  if (configCap?.applyLive) {
+    configCap.applyLive({
+      providers: { [spec.id]: liveEntry },
+      llm: { active: fullId },
+    });
+  } else {
+    logger.warn(
+      'Config capability unavailable; restart to use the new provider.'
+    );
+  }
+
   try {
-    conversation.setModel(selectedModel);
+    conversation.setModel(fullId);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     logger.warn(
       `The new provider is not active in this process. Restart to use it. (${msg})`
     );
   }
+
+  await upsertEnvVar(paths.envFile, spec.envVar, apiKey);
+  process.env[spec.envVar] = apiKey;
+
+  logger.info(`Wrote ${paths.configFile} with ${spec.id} model "${selectedModel}".`);
+  logger.info(`Saved the API key to ${paths.envFile}.`);
   return true;
 }
 
@@ -319,7 +417,7 @@ export async function runFirstRunSetup(
         logger.info(
           `Wrote ${paths.configFile} with Ollama model "${selectedModel}".`
         );
-        conversation.setModel(selectedModel);
+        conversation.setModel(`ollama/${selectedModel}`);
         return;
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
@@ -331,6 +429,7 @@ export async function runFirstRunSetup(
     const spec = CLOUD_PROVIDERS.find(p => p.id === chosenProvider);
     if (spec) {
       const done = await setupCloudProvider(
+        engine,
         spec,
         elicit,
         paths,
