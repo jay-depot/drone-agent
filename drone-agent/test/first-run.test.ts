@@ -1,4 +1,11 @@
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -65,7 +72,7 @@ function makeEngine(options: {
       enabled.push(pluginId);
       return true;
     },
-    getCapability: <T,>(pluginId: string) => {
+    getCapability: <T>(pluginId: string) => {
       if (pluginId === 'config') {
         return { applyLive: options.applyLive } as T;
       }

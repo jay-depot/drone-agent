@@ -477,8 +477,7 @@ export function App(opts: DroneTuiOptions): React.JSX.Element {
     getActiveModelFullId?: () => string;
   }>('llm');
   const model =
-    llmCapForStatus?.getActiveModelFullId?.() ??
-    opts.conversation.getModel();
+    llmCapForStatus?.getActiveModelFullId?.() ?? opts.conversation.getModel();
   const pluginCount = opts.engine.getRegisteredPluginCount();
   const totalTools = opts.engine.getRegisteredToolCount();
   const allToolsDescs = opts.engine.listTools();

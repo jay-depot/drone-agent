@@ -239,7 +239,9 @@ async function writeConfigValue(
  * Re-discover config layers (default, user, project) for provenance
  * and listing purposes.
  */
-async function discoverLayers(userConfigPath?: string): Promise<DroneConfigLayer[]> {
+async function discoverLayers(
+  userConfigPath?: string
+): Promise<DroneConfigLayer[]> {
   const layers: DroneConfigLayer[] = [
     {
       scope: 'default',
@@ -392,63 +394,88 @@ export function createConfigPlugin(
       defaultEnabled: true,
     },
     register: async registration => {
-    // ── State ──────────────────────────────────────────────────────
-    // Cache the layers so we don't re-discover on every tool call.
-    // Re-discovered lazily on first use.
-    let cachedLayers: DroneConfigLayer[] | null = null;
+      // ── State ──────────────────────────────────────────────────────
+      // Cache the layers so we don't re-discover on every tool call.
+      // Re-discovered lazily on first use.
+      let cachedLayers: DroneConfigLayer[] | null = null;
 
-    // Layer-change subscribers, fired at the end of every rebuild().
-    // Per-registration closure state (never module scope): each engine
-    // instance gets its own registry, and a registry at module scope
-    // would leak subscribers across engines in tests and multi-instance
-    // hosts.
-    const layerChangeCallbacks: Array<() => void> = [];
+      // Layer-change subscribers, fired at the end of every rebuild().
+      // Per-registration closure state (never module scope): each engine
+      // instance gets its own registry, and a registry at module scope
+      // would leak subscribers across engines in tests and multi-instance
+      // hosts.
+      const layerChangeCallbacks: Array<() => void> = [];
 
-    function fireLayerChangeCallbacks(): void {
-      for (const callback of layerChangeCallbacks) {
-        try {
-          callback();
-        } catch (err) {
-          const message = err instanceof Error ? err.message : String(err);
-          registration.logger.warn(
-            `onLayersChanged callback failed (non-fatal): ${message}`
-          );
+      function fireLayerChangeCallbacks(): void {
+        for (const callback of layerChangeCallbacks) {
+          try {
+            callback();
+          } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            registration.logger.warn(
+              `onLayersChanged callback failed (non-fatal): ${message}`
+            );
+          }
         }
       }
-    }
 
-    async function getLayers(): Promise<DroneConfigLayer[]> {
-      if (!cachedLayers) {
-        cachedLayers = await discoverLayers(options.userConfigPath);
+      async function getLayers(): Promise<DroneConfigLayer[]> {
+        if (!cachedLayers) {
+          cachedLayers = await discoverLayers(options.userConfigPath);
+        }
+        return cachedLayers;
       }
-      return cachedLayers;
-    }
 
-    // ── config.get ──────────────────────────────────────────────────
-    registration.registerTool({
-      name: 'get',
-      description:
-        'Returns the current resolved drone-agent configuration. ' +
-        'When called without a key, returns the full config with a _provenance map ' +
-        'showing which layer (default/user/project) each setting came from. ' +
-        'When called with a dot-notation key (e.g. "ollama.model"), returns just that value with its source layer. ' +
-        'Pass showLayers=true to include layer info (scope, path, keys) in the response.',
-      inputSchema: configGetSchema,
-      execute: async input => {
-        const layers = await getLayers();
-        // Merge the discovered layers ourselves so values and provenance
-        // are consistent (the engine's config may differ from disk).
-        const mergedConfig = mergeLayers(layers);
-        const key = input.key as string | undefined;
-        const showLayers = input.showLayers === true;
+      // ── config.get ──────────────────────────────────────────────────
+      registration.registerTool({
+        name: 'get',
+        description:
+          'Returns the current resolved drone-agent configuration. ' +
+          'When called without a key, returns the full config with a _provenance map ' +
+          'showing which layer (default/user/project) each setting came from. ' +
+          'When called with a dot-notation key (e.g. "ollama.model"), returns just that value with its source layer. ' +
+          'Pass showLayers=true to include layer info (scope, path, keys) in the response.',
+        inputSchema: configGetSchema,
+        execute: async input => {
+          const layers = await getLayers();
+          // Merge the discovered layers ourselves so values and provenance
+          // are consistent (the engine's config may differ from disk).
+          const mergedConfig = mergeLayers(layers);
+          const key = input.key as string | undefined;
+          const showLayers = input.showLayers === true;
 
-        if (key) {
-          validateConfigKey(key);
-          const value = getByPath(
-            mergedConfig as unknown as Record<string, unknown>,
-            key
-          );
-          const source = resolveLayerProvenance(key, layers);
+          if (key) {
+            validateConfigKey(key);
+            const value = getByPath(
+              mergedConfig as unknown as Record<string, unknown>,
+              key
+            );
+            const source = resolveLayerProvenance(key, layers);
+            if (showLayers) {
+              const layerInfo = layers.map(layer => ({
+                scope: layer.scope,
+                path: layer.path ?? null,
+                keys: Object.keys(layer.config),
+              }));
+              return JSON.stringify(
+                { key, value, source, layers: layerInfo },
+                null,
+                2
+              );
+            }
+            return JSON.stringify(
+              {
+                key,
+                value,
+                source,
+              },
+              null,
+              2
+            );
+          }
+
+          // Full config with provenance
+          const provenance = collectProvenance(layers);
           if (showLayers) {
             const layerInfo = layers.map(layer => ({
               scope: layer.scope,
@@ -456,235 +483,212 @@ export function createConfigPlugin(
               keys: Object.keys(layer.config),
             }));
             return JSON.stringify(
-              { key, value, source, layers: layerInfo },
+              { ...mergedConfig, _provenance: provenance, layers: layerInfo },
               null,
               2
             );
           }
           return JSON.stringify(
             {
-              key,
-              value,
-              source,
+              ...mergedConfig,
+              _provenance: provenance,
             },
             null,
             2
           );
-        }
+        },
+        renderComponent: state => ConfigGetBlock({ state }),
+      });
 
-        // Full config with provenance
-        const provenance = collectProvenance(layers);
-        if (showLayers) {
-          const layerInfo = layers.map(layer => ({
-            scope: layer.scope,
-            path: layer.path ?? null,
-            keys: Object.keys(layer.config),
-          }));
+      // ── config.set ──────────────────────────────────────────────────
+      registration.registerTool({
+        name: 'set',
+        description:
+          'Write a config value to a .drone-agent/config.json file. ' +
+          'Defaults to the project scope (writes to <project>/.drone-agent/config.json). ' +
+          'Pass scope="user" to write to ~/.drone-agent/config.json instead. ' +
+          'The change takes effect on the next session restart. ' +
+          'Supports dot-notation key paths (e.g. "ollama.model", "compaction.enabled") ' +
+          'and nested object values.',
+        inputSchema: configSetSchema,
+        execute: async input => {
+          const scope = (input.scope as string) || 'project';
+          if (scope !== 'project' && scope !== 'user') {
+            throw new Error(
+              'config.set scope must be "project" or "user". Got: "' +
+                scope +
+                '".'
+            );
+          }
+
+          const key = input.key as string;
+          if (typeof key !== 'string' || key.trim().length === 0) {
+            throw new Error('config.set requires a non-empty key.');
+          }
+
+          validateConfigKey(key);
+
+          const value = input.value;
+          const filePath = await writeConfigValue(
+            scope,
+            key,
+            value,
+            options.userConfigPath
+          );
+
+          // Invalidate the layer cache so subsequent reads pick up the change
+          cachedLayers = null;
+
           return JSON.stringify(
-            { ...mergedConfig, _provenance: provenance, layers: layerInfo },
+            {
+              ok: true,
+              scope,
+              key,
+              filePath,
+              message: `Config value "${key}" written to ${scope} scope (${filePath}). The change will take effect on the next session restart.`,
+            },
             null,
             2
           );
-        }
-        return JSON.stringify(
-          {
-            ...mergedConfig,
-            _provenance: provenance,
-          },
-          null,
-          2
-        );
-      },
-      renderComponent: state => ConfigGetBlock({ state }),
-    });
+        },
+        renderComponent: state => ConfigSetBlock({ state }),
+      });
 
-    // ── config.set ──────────────────────────────────────────────────
-    registration.registerTool({
-      name: 'set',
-      description:
-        'Write a config value to a .drone-agent/config.json file. ' +
-        'Defaults to the project scope (writes to <project>/.drone-agent/config.json). ' +
-        'Pass scope="user" to write to ~/.drone-agent/config.json instead. ' +
-        'The change takes effect on the next session restart. ' +
-        'Supports dot-notation key paths (e.g. "ollama.model", "compaction.enabled") ' +
-        'and nested object values.',
-      inputSchema: configSetSchema,
-      execute: async input => {
-        const scope = (input.scope as string) || 'project';
-        if (scope !== 'project' && scope !== 'user') {
-          throw new Error(
-            'config.set scope must be "project" or "user". Got: "' +
-              scope +
-              '".'
+      // ── config.merge ────────────────────────────────────────────────
+      registration.registerTool({
+        name: 'merge',
+        description:
+          'Merge an object into a JSON file. Creates the file when absent. ' +
+          'With validate="server-config", the merged object is checked against the ' +
+          'server config schema, and a failed check refuses the write.',
+        inputSchema: configMergeSchema,
+        execute: async input => {
+          const rawPath =
+            typeof input.path === 'string' ? input.path.trim() : '';
+          if (rawPath.length === 0) {
+            throw new Error('config.merge requires a path.');
+          }
+          const filePath = rawPath.startsWith('~')
+            ? path.join(os.homedir(), rawPath.slice(1))
+            : path.resolve(rawPath);
+
+          let existing: Record<string, unknown> = {};
+          try {
+            const raw = await readFile(filePath, 'utf-8');
+            const parsed = JSON.parse(raw) as unknown;
+            if (
+              parsed &&
+              typeof parsed === 'object' &&
+              !Array.isArray(parsed)
+            ) {
+              existing = parsed as Record<string, unknown>;
+            }
+          } catch {
+            existing = {};
+          }
+
+          const patch =
+            input.patch &&
+            typeof input.patch === 'object' &&
+            !Array.isArray(input.patch)
+              ? (input.patch as Record<string, unknown>)
+              : {};
+          const merged = mergeConfig(existing, patch);
+
+          if (input.validate === 'server-config') {
+            const problems = validateConfigFile(merged);
+            if (problems.length > 0) {
+              throw new Error(
+                `config.merge refused the write: ${problems.join('; ')}`
+              );
+            }
+          }
+
+          await mkdir(path.dirname(filePath), { recursive: true });
+          const tmpPath = `${filePath}.tmp-${process.pid}`;
+          await writeFile(
+            tmpPath,
+            JSON.stringify(merged, null, 2) + '\n',
+            'utf-8'
           );
-        }
+          await rename(tmpPath, filePath);
 
-        const key = input.key as string;
-        if (typeof key !== 'string' || key.trim().length === 0) {
-          throw new Error('config.set requires a non-empty key.');
-        }
+          return JSON.stringify({ ok: true, path: filePath, merged }, null, 2);
+        },
+      });
 
-        validateConfigKey(key);
-
-        const value = input.value;
-        const filePath = await writeConfigValue(
-          scope,
-          key,
-          value,
-          options.userConfigPath
-        );
-
-        // Invalidate the layer cache so subsequent reads pick up the change
-        cachedLayers = null;
-
-        return JSON.stringify(
-          {
-            ok: true,
-            scope,
-            key,
-            filePath,
-            message: `Config value "${key}" written to ${scope} scope (${filePath}). The change will take effect on the next session restart.`,
-          },
-          null,
-          2
-        );
-      },
-      renderComponent: state => ConfigSetBlock({ state }),
-    });
-
-    // ── config.merge ────────────────────────────────────────────────
-    registration.registerTool({
-      name: 'merge',
-      description:
-        'Merge an object into a JSON file. Creates the file when absent. ' +
-        'With validate="server-config", the merged object is checked against the ' +
-        'server config schema, and a failed check refuses the write.',
-      inputSchema: configMergeSchema,
-      execute: async input => {
-        const rawPath = typeof input.path === 'string' ? input.path.trim() : '';
-        if (rawPath.length === 0) {
-          throw new Error('config.merge requires a path.');
-        }
-        const filePath = rawPath.startsWith('~')
-          ? path.join(os.homedir(), rawPath.slice(1))
-          : path.resolve(rawPath);
-
-        let existing: Record<string, unknown> = {};
-        try {
-          const raw = await readFile(filePath, 'utf-8');
-          const parsed = JSON.parse(raw) as unknown;
-          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-            existing = parsed as Record<string, unknown>;
+      // ── Capability ──────────────────────────────────────────────────
+      const capability: DroneConfigCapability = {
+        getConfig: () => registration.getConfig(),
+        getLayers: async () => {
+          const layers = await getLayers();
+          return layers;
+        },
+        setValue: async (scope, key, value) => {
+          validateConfigKey(key);
+          await writeConfigValue(scope, key, value, options.userConfigPath);
+          cachedLayers = null;
+        },
+        registerInjector: injector => {
+          registerInjector(injector);
+        },
+        unregisterInjector: injectorId => {
+          unregisterInjector(injectorId);
+        },
+        onLayersChanged: cb => {
+          layerChangeCallbacks.push(cb);
+          return () => {
+            const idx = layerChangeCallbacks.indexOf(cb);
+            if (idx !== -1) {
+              layerChangeCallbacks.splice(idx, 1);
+            }
+          };
+        },
+        getInjectors: () => getInjectors(),
+        rebuild: async () => {
+          // Precedence order, lowest first: injectors run as the underlay
+          // (the beacon rides scope 75), then the on-disk user and project
+          // layers apply on top so the most-local config wins conflicts —
+          // the same default → user → project cascade the startup loader
+          // uses. The default layer is skipped: it is already the seed, and
+          // re-applying it would clobber underlay values back to defaults.
+          let rebuilt = createDefaultAgentConfig();
+          for (const injector of getInjectors()) {
+            rebuilt = applyAgentConfigLayer(rebuilt, await injector.inject());
           }
-        } catch {
-          existing = {};
-        }
-
-        const patch =
-          input.patch &&
-          typeof input.patch === 'object' &&
-          !Array.isArray(input.patch)
-            ? (input.patch as Record<string, unknown>)
-            : {};
-        const merged = mergeConfig(existing, patch);
-
-        if (input.validate === 'server-config') {
-          const problems = validateConfigFile(merged);
-          if (problems.length > 0) {
-            throw new Error(
-              `config.merge refused the write: ${problems.join('; ')}`
-            );
+          for (const layer of await discoverLayers(options.userConfigPath)) {
+            if (layer.scope === 'default') {
+              continue;
+            }
+            rebuilt = applyAgentConfigLayer(rebuilt, layer.config);
           }
-        }
+          // The engine's getConfig()/registration.getConfig() and the
+          // conversation service all share the SAME config object (index.tsx
+          // passes resolvedConfig.config to all of them). Consumers read it at
+          // call time, so apply the allowlisted underlay sections in place and
+          // every consumer observes the refreshed values without an engine
+          // refresh path.
+          applyLiveSectionsInto(registration.getConfig(), rebuilt);
+          // Layers just changed — wake subscribers (llm broker, budget
+          // service, …) AFTER the shared mutation so they observe the new
+          // values the moment they run. Subscriber errors are non-fatal.
+          fireLayerChangeCallbacks();
+          return rebuilt;
+        },
+        applyLive: partial => {
+          const shared = registration.getConfig();
+          applyLiveSectionsInto(shared, applyAgentConfigLayer(shared, partial));
+          fireLayerChangeCallbacks();
+        },
+      };
+      registration.offer(capability);
 
-        await mkdir(path.dirname(filePath), { recursive: true });
-        const tmpPath = `${filePath}.tmp-${process.pid}`;
-        await writeFile(
-          tmpPath,
-          JSON.stringify(merged, null, 2) + '\n',
-          'utf-8'
+      // ── Lifecycle ───────────────────────────────────────────────────
+      registration.hooks.onPluginsLoaded(async () => {
+        registration.logger.info(
+          'config plugin ready (use config.get, config.set tools)'
         );
-        await rename(tmpPath, filePath);
-
-        return JSON.stringify({ ok: true, path: filePath, merged }, null, 2);
-      },
-    });
-
-    // ── Capability ──────────────────────────────────────────────────
-    const capability: DroneConfigCapability = {
-      getConfig: () => registration.getConfig(),
-      getLayers: async () => {
-        const layers = await getLayers();
-        return layers;
-      },
-      setValue: async (scope, key, value) => {
-        validateConfigKey(key);
-        await writeConfigValue(scope, key, value, options.userConfigPath);
-        cachedLayers = null;
-      },
-      registerInjector: injector => {
-        registerInjector(injector);
-      },
-      unregisterInjector: injectorId => {
-        unregisterInjector(injectorId);
-      },
-      onLayersChanged: cb => {
-        layerChangeCallbacks.push(cb);
-        return () => {
-          const idx = layerChangeCallbacks.indexOf(cb);
-          if (idx !== -1) {
-            layerChangeCallbacks.splice(idx, 1);
-          }
-        };
-      },
-      getInjectors: () => getInjectors(),
-      rebuild: async () => {
-        // Precedence order, lowest first: injectors run as the underlay
-        // (the beacon rides scope 75), then the on-disk user and project
-        // layers apply on top so the most-local config wins conflicts —
-        // the same default → user → project cascade the startup loader
-        // uses. The default layer is skipped: it is already the seed, and
-        // re-applying it would clobber underlay values back to defaults.
-        let rebuilt = createDefaultAgentConfig();
-        for (const injector of getInjectors()) {
-          rebuilt = applyAgentConfigLayer(rebuilt, await injector.inject());
-        }
-        for (const layer of await discoverLayers(options.userConfigPath)) {
-          if (layer.scope === 'default') {
-            continue;
-          }
-          rebuilt = applyAgentConfigLayer(rebuilt, layer.config);
-        }
-        // The engine's getConfig()/registration.getConfig() and the
-        // conversation service all share the SAME config object (index.tsx
-        // passes resolvedConfig.config to all of them). Consumers read it at
-        // call time, so apply the allowlisted underlay sections in place and
-        // every consumer observes the refreshed values without an engine
-        // refresh path.
-        applyLiveSectionsInto(registration.getConfig(), rebuilt);
-        // Layers just changed — wake subscribers (llm broker, budget
-        // service, …) AFTER the shared mutation so they observe the new
-        // values the moment they run. Subscriber errors are non-fatal.
-        fireLayerChangeCallbacks();
-        return rebuilt;
-      },
-      applyLive: partial => {
-        const shared = registration.getConfig();
-        applyLiveSectionsInto(
-          shared,
-          applyAgentConfigLayer(shared, partial)
-        );
-        fireLayerChangeCallbacks();
-      },
-    };
-    registration.offer(capability);
-
-    // ── Lifecycle ───────────────────────────────────────────────────
-    registration.hooks.onPluginsLoaded(async () => {
-      registration.logger.info(
-        'config plugin ready (use config.get, config.set tools)'
-      );
-    });
-  },
+      });
+    },
   };
 }

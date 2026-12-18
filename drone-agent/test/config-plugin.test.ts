@@ -291,9 +291,7 @@ describe('config plugin', () => {
 
       const shared = engine.getConfig();
       expect(shared.providers['openrouter']?.apiKey).toBe('sk-literal');
-      expect(shared.llm.active).toBe(
-        'openrouter/anthropic/claude-3.5-sonnet'
-      );
+      expect(shared.llm.active).toBe('openrouter/anthropic/claude-3.5-sonnet');
       expect(fired).toBe(1);
     });
   });

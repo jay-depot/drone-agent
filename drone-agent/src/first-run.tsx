@@ -205,8 +205,9 @@ async function setupCloudProvider(
   }
 
   await engine.enablePlugin(spec.id);
-  const driver = engine.getCapability<{ driver?: LlmProtocolDriver }>(spec.id)
-    ?.driver;
+  const driver = engine.getCapability<{ driver?: LlmProtocolDriver }>(
+    spec.id
+  )?.driver;
 
   let discovered: DiscoveredModel[] = [];
   try {
@@ -224,7 +225,10 @@ async function setupCloudProvider(
   let selectedModel: string;
   if (discovered.length > 0) {
     const ids = discovered.map(model => model.id);
-    selectedModel = await pickModelInteractive(ids, ids[pickDefaultIndex(discovered)]);
+    selectedModel = await pickModelInteractive(
+      ids,
+      ids[pickDefaultIndex(discovered)]
+    );
   } else {
     logger.warn(
       'Model discovery failed; choose from a short list or type an id.'
@@ -296,7 +300,9 @@ async function setupCloudProvider(
   await upsertEnvVar(paths.envFile, spec.envVar, apiKey);
   process.env[spec.envVar] = apiKey;
 
-  logger.info(`Wrote ${paths.configFile} with ${spec.id} model "${selectedModel}".`);
+  logger.info(
+    `Wrote ${paths.configFile} with ${spec.id} model "${selectedModel}".`
+  );
   logger.info(`Saved the API key to ${paths.envFile}.`);
   return true;
 }

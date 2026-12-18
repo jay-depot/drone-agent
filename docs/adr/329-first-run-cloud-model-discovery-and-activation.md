@@ -45,6 +45,8 @@ Every cloud protocol driver already implements `discoverModels` (OpenRouter `GET
 
 **D2 — Default highlight rule.** The first discovered model with `supportsTools === true`, an id that does not start with `~` (an OpenRouter alias), and an id with no `:` (a variant suffix). Falls back to the first model.
 
+A live E2E against the OpenRouter catalog (`/models`, 477 models) exposed a gap in the plan's verified facts: `mapDiscoveredModel` (`openai-driver.ts`) populated contextWindow/maxOutputTokens/hasVision but NOT `supportsTools`, so D2's primary signal was inert for OpenAI/OpenRouter and the highlight degenerated to the first entry (a `~` alias). The OpenRouter payload carries `supported_parameters: [... 'tools' ...]` (419/477 models); the mapping now reads it into `supportsTools`. Vanilla OpenAI omits the field, so the flag stays absent (unknown). This populates an EXISTING `DiscoveredModel` field — it does not extend the type (still out of scope).
+
 **D3 — Discovery failure is never a dead end.** On failure the wizard shows a small hardcoded seed list PLUS a freeform "type an exact id" escape, and warns.
 
 **D4 — Type-to-filter picker.** The Ink `ModelPicker` gains type-to-filter (printable chars append to the query, Backspace removes the last char, Up/Down move within the filtered list, Enter selects the filtered highlight, a digit jumps only when the query is empty). The wizard uses it for ALL providers, including Ollama. The full catalog is shown (no list filtering by the wizard).

@@ -35,9 +35,8 @@ describe('config setValue real write path (llm.active regression)', () => {
   });
 
   it('persists llm.active to user-scope config.json and stays idempotent', async () => {
-    const { createConfigPlugin } = await import(
-      '../src/plugins/config/index.js'
-    );
+    const { createConfigPlugin } =
+      await import('../src/plugins/config/index.js');
 
     let capability: unknown;
     const registration = {
