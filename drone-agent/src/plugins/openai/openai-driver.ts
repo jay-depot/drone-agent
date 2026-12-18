@@ -93,6 +93,7 @@ export function mapDiscoveredModel(entry: {
   context_length?: unknown;
   top_provider?: { max_completion_tokens?: unknown } | null;
   architecture?: { input_modalities?: unknown } | null;
+  supported_parameters?: unknown;
 }): DiscoveredModel {
   const discovered: DiscoveredModel = { id: entry.id };
 
@@ -114,6 +115,17 @@ export function mapDiscoveredModel(entry: {
     inputModalities.map(modality => String(modality)).includes('image')
   ) {
     discovered.hasVision = true;
+  }
+
+  // OpenRouter advertises the request parameters a model accepts; `tools`
+  // in that list means the model supports tool calling. Vanilla OpenAI
+  // omits the field, so the flag stays absent (unknown).
+  const supportedParameters = entry.supported_parameters;
+  if (
+    Array.isArray(supportedParameters) &&
+    supportedParameters.map(param => String(param)).includes('tools')
+  ) {
+    discovered.supportsTools = true;
   }
 
   return discovered;
