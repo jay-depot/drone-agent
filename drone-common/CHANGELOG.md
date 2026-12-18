@@ -4,6 +4,7 @@
 
 ### Patch Changes
 
+- Runtime changes: a shared persona-frontmatter parser, used by every persona reader (BUG-008), and the CodeQL polynomial-regex fixes (ADR 312).
 - 0f310da: Clear the CodeQL "Polynomial regular expression used on uncontrolled data"
   alerts (ADR 312). Six regexes lose a redundant whitespace quantifier or gain a
   non-whitespace anchor: `drone-common/src/persona-frontmatter.ts` (lines 119,
@@ -32,8 +33,6 @@
   - `docs/agents/swarm-extensions.md` and `mcp-swarm`'s README are corrected: an
     extension reaches a remote coordinator over the primary port with mTLS, a
     pinned certificate, and a pre-approval token.
-
-  No runtime behaviour changes: this release is documentation, content, and tests.
 
 ## 0.1.0
 

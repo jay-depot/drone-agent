@@ -4,6 +4,8 @@
 
 ### Patch Changes
 
+- **BREAKING:** removed the public exports `generateVerificationCode` (from `src/verification.ts`) and `buildCheckServerIdentity` (from `src/coordinator-fetch.ts`). The `ca`-based TLS pinning and the Swarm CA node identity (ADRs 316/317, PR #178) replaced the 4-word verification-phrase flow. An import of either symbol from `drone-swarm-common` no longer resolves. No file in this repository used either symbol.
+  This release also contains runtime changes. The same work added `createPinnedFetch`, `ca.ts`, `client-cert.ts`, and `client-cert-enrollment.ts`. It added the coordinator defaults `DEFAULT_COORDINATOR_PORT`, `DEFAULT_COORDINATOR_USE_HTTPS`, and `DEFAULT_COORDINATOR_REQUEST_TIMEOUT_MS`. `derivePersonaMetadata` now uses the shared persona-frontmatter parser (BUG-008).
 - Release 0.1.1 — bumps every publishable package on the 0.1.x release line from
   0.1.0.
 
@@ -25,8 +27,6 @@
   - `docs/agents/swarm-extensions.md` and `mcp-swarm`'s README are corrected: an
     extension reaches a remote coordinator over the primary port with mTLS, a
     pinned certificate, and a pre-approval token.
-
-  No runtime behaviour changes: this release is documentation, content, and tests.
 
 - Updated dependencies [0f310da]
 - Updated dependencies

@@ -4,6 +4,7 @@
 
 ### Patch Changes
 
+- Runtime changes: the WS5 beacon TLS work (pinned fetch, the `ws` library, the beacon trust store, the `--beacon-https`/`--beacon-cert-path` flags, and the `swarm.beaconCertPath` key); the HTTPS/port default unification and the `subagent__return` pre-mount (ADR 302); `--help` (ADR 299); memory read from disk (ADR 304); the tool-result size guard (ADR 310); persona-frontmatter refusal (BUG-008); the coordinator-link alert bar (ADR 318); and the herdr resume flags.
 - 0f310da: Clear the CodeQL "Polynomial regular expression used on uncontrolled data"
   alerts (ADR 312). Six regexes lose a redundant whitespace quantifier or gain a
   non-whitespace anchor: `drone-common/src/persona-frontmatter.ts` (lines 119,
@@ -32,8 +33,6 @@
   - `docs/agents/swarm-extensions.md` and `mcp-swarm`'s README are corrected: an
     extension reaches a remote coordinator over the primary port with mTLS, a
     pinned certificate, and a pre-approval token.
-
-  No runtime behaviour changes: this release is documentation, content, and tests.
 
 - c6fd1c7: drone-agent: close the holes in the tool-result size guard (ADR 310). The TUI now receives the capped result (the per-call event fires after the cap). A new `session.maxToolBatchTokensPercent` (default 30) caps one batch of parallel results. The cap is now unconditional (errors included) and applies on every append path. `file__glob` and `file__list` return relative paths, exclude `node_modules` and build output by default, and cap the list (`file.globMaxResults`, default 500). The render blocks now show summaries.
 - Updated dependencies [0f310da]

@@ -7,7 +7,7 @@ tags:
   - packaging
   - npm
 created: 2026-06-24T01:49:32.293Z
-updated: 2026-12-10T19:59:00.000Z
+updated: 2026-12-14T20:40:00.000Z
 ---
 
 # Beta Release Blocker Map
@@ -48,18 +48,21 @@ Do not publish `drone-coordinator-ui`. Bundle its build output into the `drone-c
 
 ## Current position (2026-12-10)
 
-The first beta is PUBLISHED. All seven packages are live at `0.1.0` on the `beta` dist-tag (ADR 298). Every workstream is complete. The networking/security overhaul (ADRs 313–317) is executed on feature branches — `feat/swarm-ca`, stacked on `feat/tls-pinning-via-ca`, 16 commits ahead of `rc/beta-1`, unpushed — and the open releasable action is landing them: push, merge, confirm the CodeQL alerts clear, run the beta gates on the merged result, and add changesets (drone-swarm-common removed a public export — a breaking change for the next publish).
+The first beta is PUBLISHED. All seven packages are live at `0.1.0` on the `beta` dist-tag (ADR 298). Every workstream is complete, and the networking/security overhaul (ADRs 313–317) is MERGED into `rc/beta-1` — commit `1415996a` ("Swarm CA node identity + `ca`-based TLS pinning (ADR 316/317) (#178)", merged 2026-12-10). The `feat/swarm-ca`, `feat/tls-pinning-via-ca`, and `feat/extension-cert-renewal` branches are leftovers: each carries only memory/doc commits ahead of `rc/beta-1`.
 
-| Workstream                 | Status                                                                                                                                                                                                    |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1 — Packaging and publish  | COMPLETE (2026-12-08) — 0.1.0 published (ADR 298).                                                                                                                                                        |
-| 2 — Coordinator UI bundle  | COMPLETE (2026-12-06, `5239086`).                                                                                                                                                                         |
-| 3 — Coordinator UI cleanup | COMPLETE (2026-12-06, `e619f80`).                                                                                                                                                                         |
-| 4 — TUI feedback fixes     | COMPLETE (2026-12-05, `49088f8`, `03cfeef`).                                                                                                                                                              |
-| 5 — Networking edge cases  | COMPLETE (2026-12-10) — all ten items closed (4/5/7/8/10 via ADRs 313/314/315; pinning later rewritten by ADR 316, extended by ADR 317); item 6 confirmed as designed. On feature branches pending merge. |
-| 6 — Bootstrap overhaul     | COMPLETE (2026-12-06, ADR 294) — 18 items now.                                                                                                                                                            |
-| 7 — In-scope roadmap items | COMPLETE — 3.8 (ADR 302), 5.6 (Workstream 6), 5.8 (ADR 301).                                                                                                                                              |
-| Backlog                    | All items still absent.                                                                                                                                                                                   |
+The tree has moved on since this memory was written. The workspace is at `0.1.1` (bump commit `504b061b`, 2026-12-11), and ADRs 318–326 have landed (see "Landed after the last update" below). The open releasable actions are: (a) publish `0.1.1` — bumped in-tree but not on npm, which still serves only `0.1.0`; (b) add the missing `drone-swarm-common` changeset — the CA merge removed the public exports `generateVerificationCode`, `buildCheckServerIdentity`, `pinWsUpgrade`, and `UpgradeResponse`, and the 0.1.1 changelog records the release as "no runtime behaviour changes"; (c) confirm the CodeQL `js/disabling-certificate-validation` alerts clear (CI-only; not verifiable from the tree); (d) WS1 item 13 (CI release workflow) still has no plan.
+
+| Workstream                 | Status                                                                                                                                                                                                         |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 — Packaging and publish  | COMPLETE (2026-12-08) — 0.1.0 published (ADR 298).                                                                                                                                                             |
+| 2 — Coordinator UI bundle  | COMPLETE (2026-12-06, `5239086`).                                                                                                                                                                              |
+| 3 — Coordinator UI cleanup | COMPLETE (2026-12-06, `e619f80`).                                                                                                                                                                              |
+| 4 — TUI feedback fixes     | COMPLETE (2026-12-05, `49088f8`, `03cfeef`).                                                                                                                                                                   |
+| 5 — Networking edge cases  | COMPLETE and MERGED into `rc/beta-1` (2026-12-10, `1415996a`) — all ten items closed (4/5/7/8/10 via ADRs 313/314/315; pinning later rewritten by ADR 316, extended by ADR 317); item 6 confirmed as designed. |
+| 6 — Bootstrap overhaul     | COMPLETE (2026-12-06, ADR 294) — 18 items now.                                                                                                                                                                 |
+| 7 — In-scope roadmap items | COMPLETE — 3.8 (ADR 302), 5.6 (Workstream 6), 5.8 (ADR 301).                                                                                                                                                   |
+| 8 — TLS trust chain / CA   | MERGED (2026-12-10, `1415996a`, #178) — ADRs 316/317 landed on `rc/beta-1`.                                                                                                                                    |
+| Backlog                    | All items still absent.                                                                                                                                                                                        |
 
 A completed workstream stays in this memory while the beta milestone is open.
 
@@ -155,7 +158,7 @@ Action items:
 
 ## Workstream 5 — Networking edge cases (COMPLETE, 2026-12-10)
 
-Action items, in order of likelihood. **Items 1, 2, and 3 are DONE** (2026-12-08, ADR 302, plan `plan-ws7-https-defaults-and-premount`): the beacon dials the coordinator over HTTPS on port 3456 by default, a shared constant (`drone-swarm-common/src/coordinator-defaults.ts`) holds both defaults so they cannot drift, and the `useHttps` config key is deleted. **Item 9 is DONE** (ADR 175). **Item 6 is confirmed as designed; do not change it.** Items 4, 5, 7, 8, and 10 are DONE (2026-12-09/10, ADRs 313/314/315, on `feat/tls-pinning-via-ca`; the pinning mechanism was later rewritten by ADR 316 and extended into the Swarm CA by ADR 317). All of it sits on the feature branches pending merge into `rc/beta-1`.
+Action items, in order of likelihood. **Items 1, 2, and 3 are DONE** (2026-12-08, ADR 302, plan `plan-ws7-https-defaults-and-premount`): the beacon dials the coordinator over HTTPS on port 3456 by default, a shared constant (`drone-swarm-common/src/coordinator-defaults.ts`) holds both defaults so they cannot drift, and the `useHttps` config key is deleted. **Item 9 is DONE** (ADR 175). **Item 6 is confirmed as designed; do not change it.** Items 4, 5, 7, 8, and 10 are DONE (2026-12-09/10, ADRs 313/314/315, on `feat/tls-pinning-via-ca`; the pinning mechanism was later rewritten by ADR 316 and extended into the Swarm CA by ADR 317). All of it is MERGED into `rc/beta-1` (`1415996a`, 2026-12-10).
 
 1. Fix the HTTPS default mismatch. **DONE (ADR 302, commit `1849c952`).** Both sides read `DEFAULT_COORDINATOR_USE_HTTPS`; the beacon dials HTTPS on 3456 by default with a `--no-coordinator-https` opt-out.
 2. Make `useHttps` in the config file work, or remove it. **DONE (ADR 302).** The key is deleted from `ServerConfigFile`, `ALLOWED_KEYS`, and the validator; a config file that contains it is rejected with `unknown key "useHttps"`.
@@ -194,14 +197,31 @@ Removed: `bootstrap__analyze` + project-detect.ts; swarm-memory.ts + swarm-memor
 
 ---
 
-## Workstream 8 — TLS trust chain / Swarm CA (executed, pending merge — 2026-12-10)
+## Workstream 8 — TLS trust chain / Swarm CA ✅ MERGED (2026-12-10, `1415996a`, #178)
 
-Executed on `feat/swarm-ca` (stacked on `feat/tls-pinning-via-ca`) plus the ADR 317 follow-up branch `feat/extension-cert-renewal` (extension renewal loop); all unpushed. Ingested into the project wiki as ADRs 316 and 317.
+Landed as one commit, `1415996a` ("Swarm CA node identity + `ca`-based TLS pinning (ADR 316/317) (#178)") on `rc/beta-1` and `origin/rc/beta-1`. Developed on `feat/swarm-ca` (stacked on `feat/tls-pinning-via-ca`) plus the ADR 317 follow-up `feat/extension-cert-renewal` (extension renewal loop); those branches are now leftovers, each carrying only memory/doc commits ahead of `rc/beta-1`. Ingested into the project wiki as ADRs 316 and 317.
 
 - **ADR 316** — client TLS pinning via `ca`: every client-side `rejectUnauthorized: false` removed (agent→beacon, beacon→coordinator, extension→coordinator; HTTP and WS); the 4-word verification phrase flow retired; supersedes ADRs 117/119/121/122.
 - **ADR 317** — Swarm CA node identity: a coordinator-held Ed25519 CA issues short-lived (24 h default, `ca.clientCertTtlHours`) client certs over each node's existing Ed25519 identity key; identity-signed renewal through the mTLS-exempt `POST /api/beacons/trust/issue`; node resolution is pubkey-primary via `getBeaconTrustByPublicKey` (the `tls_fingerprint` fallback stays); redemption issues from an optional CSR; beacons — loopback included — enroll uniformly; extensions capture a cert at redemption and renew through the shared enrollment loop (the follow-up branch; no restart needed). Live E2E and the CA rotation drill (v2-first bundle, v1 grace) both proven.
 
-Remaining, in order: (1) land the branches and confirm the CodeQL `js/disabling-certificate-validation` alerts clear; (2) delete `beacon_trust.tls_fingerprint` and flip the coordinator to CA-only enforcement (blocked on fleet-wide enrollment); (3) session-scoped, RAM-only session keys (the Swarm CA endgame); (4) the coordinator manages its own beacon (stdio key confirmation). The extension renewal loop is DONE (2026-12-10, `feat/extension-cert-renewal`) — it is no longer an open gap.
+Remaining, in order: (1) confirm the CodeQL `js/disabling-certificate-validation` alerts clear on the merged result (the branches are landed — `1415996a`); (2) delete `beacon_trust.tls_fingerprint` and flip the coordinator to CA-only enforcement (blocked on fleet-wide enrollment); (3) session-scoped, RAM-only session keys (the Swarm CA endgame); (4) the coordinator manages its own beacon (stdio key confirmation). The extension renewal loop is DONE and MERGED (2026-12-10, with `1415996a`) — it is no longer an open gap.
+
+---
+
+## Landed after the last update (2026-12-11 → 2026-12-14)
+
+This memory was last updated 2026-12-10; the tree has moved on. All of the following are merged on `rc/beta-1` and in-tree at `0.1.1`.
+
+- **ADR 318** — swarm coordinator-link warning + TUI alert bar (`c42a38ee`).
+- **ADR 319** — gateway adapter-scoped scheduling (`d052bcd8`, #179).
+- **ADR 320** — bootstrap content-truth gates (`71223a1b`); corrected the bootstrap KB/playbooks and README/docs against the code.
+- **ADR 321** — gateway wake-up in-flight claim (`2e8fc5ab`, DRONE-GW-BUG-014).
+- **ADR 322** — notepad ownership/pruning + observer room-chatter prompt tweaks (`4104a8fb`).
+- **ADR 323** — gateway inactivity timeout + safe session restart (`defce47c`).
+- **ADR 324** — gateway typing indicator + read receipt span the turn (`a70f0b5f`).
+- **ADR 325** — swarm tool-injection ack chain (`c92cd48b`).
+- **ADR 326** — gateway inbound image attachments (`b596f6de`, #181); one pending changeset `.changeset/gateway-inbound-image-attachments.md`.
+- **0.1.1 bump** — all 12 workspace packages bumped from 0.1.0/1.0.0 to 0.1.1/1.0.1 via changesets (`504b061b`, 2026-12-11); not yet published.
 
 ---
 
@@ -221,6 +241,8 @@ Remaining, in order: (1) land the branches and confirm the CodeQL `js/disabling-
   - Merge the two skill editors.
   - Move raw form controls to the shared components.
 - Publish the deferred packages: `drone-swarm-project`, `mcp-swarm`, `drone-swarm`, `drone-extension-ui-types`.
+- Publish `0.1.1` (bumped in-tree at `504b061b`; npm still serves only `0.1.0`).
+- Add the missing `drone-swarm-common` changeset: the CA merge (`1415996a`, #178) removed the public exports `generateVerificationCode`, `buildCheckServerIdentity`, `pinWsUpgrade`, and `UpgradeResponse`, but no changeset was recorded and the 0.1.1 changelog calls the release "no runtime behaviour changes".
 - **POST-1.0: adopt the MCP SDK v2 package `@modelcontextprotocol/client` and move the MCP client onto the SDK.** Today the MCP plugin hand-rolls its transport and uses only the SDK's `client/auth` module (ADR 296, pinned `@modelcontextprotocol/sdk@1.32.1`). Moving the whole client onto SDK v2 would replace the hand-rolled transport and the deferred-loading plumbing. Priority: post-1.0.
 - **POST-1.0 / open question: CIMD (Client ID Metadata Documents).** CIMD needs a hosted HTTPS client-metadata document; drone-agent hosts none, so CIMD is not supported (ADR 296 limits). Keep the question open — adopting it needs an HTTPS-hosted metadata document.
 
@@ -242,4 +264,4 @@ These are the beta release gates. The beta has already been published (2026-12-0
 
 ---
 
-_Last updated: 2026-12-10. Workstream 5 is COMPLETE — items 4, 5, 7, 8, 10 closed by the networking/security overhaul (ADRs 313–315; the pinning mechanism was later rewritten by ADR 316 and extended into the Swarm CA by ADR 317). New Workstream 8 records the TLS trust chain / Swarm CA: executed on `feat/swarm-ca`, pending merge. The open releasable action is landing the two feature branches and confirming the CodeQL alerts clear. Separate follow-up: WS1 item 13 (CI Trusted Publishing + `publishConfig.provenance`) still has no plan._
+_Last updated: 2026-12-14. Workstream 5 is COMPLETE and MERGED; Workstream 8 (TLS trust chain / Swarm CA, ADRs 316/317) MERGED as `1415996a` (#178) on 2026-12-10 — the `feat/swarm-ca`, `feat/tls-pinning-via-ca`, and `feat/extension-cert-renewal` branches are now leftovers. The tree is at `0.1.1` (bump `504b061b`, 2026-12-11) with ADRs 318–326 landed (see "Landed after the last update"). Open releasable actions: publish `0.1.1`; add the missing `drone-swarm-common` changeset (public exports removed by the CA merge); confirm the CodeQL `js/disabling-certificate-validation` alerts clear. Separate follow-up: WS1 item 13 (CI Trusted Publishing + `publishConfig.provenance`) still has no plan._

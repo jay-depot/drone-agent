@@ -4,6 +4,7 @@
 
 ### Patch Changes
 
+- Runtime changes: a stable beacon identity across restarts, beacon scheme awareness, and the reverse-channel WebSocket certificate pin (WS5); client certificate enrollment for the Swarm CA (ADR 317); and persona-frontmatter refusal (BUG-008).
 - Release 0.1.1 — bumps every publishable package on the 0.1.x release line from
   0.1.0.
 
@@ -25,8 +26,6 @@
   - `docs/agents/swarm-extensions.md` and `mcp-swarm`'s README are corrected: an
     extension reaches a remote coordinator over the primary port with mTLS, a
     pinned certificate, and a pre-approval token.
-
-  No runtime behaviour changes: this release is documentation, content, and tests.
 
 - Updated dependencies [0f310da]
 - Updated dependencies
