@@ -2016,5 +2016,9 @@
   {
     "timestamp": "2026-12-19T00:45:07.732Z",
     "insight": "`doEnablePlugin` (drone-agent/src/runtime/plugin-engine.ts:681) re-runs EVERY registered `onPluginsLoaded` and `onSessionStart` callback, not only the newly-enabled plugin's — and the callbacks take zero arguments, so a callback cannot tell a catch-up run from the initial one. Five registrations are unsafe on a second run: `search` and `prompt-file` call `registerPromptFragment` again (engine THROWS `Prompt fragment already registered`, aborting the enable), `mcp` (default-enabled) re-connects with no guard and leaks the old client, `self-improvement` appends a duplicate recall enhancer, and `swarm` re-emits the one-shot `sessionStarted`. Any future feature that enables a plugin mid-session inherits all five. The fix is to tag each hook with its owning plugin id and run only the new plugin's on catch-up."
+  },
+  {
+    "timestamp": "2026-12-19T00:58:56.556Z",
+    "insight": "`DronePluginRegistration` is a REQUIRED-member type consumed by ~46 inline mock registrations across drone-agent/test (plus two engine-object mocks in helpers.ts). Adding any required member to it is a wide cross-cutting change: `pnpm typecheck` (tsc -p tsconfig.test.json) finds all of them, but `pnpm -r run build` and vitest do NOT (they do not type-check test files). Cheap sweep: insert the stub right after every `listPlugins: () => [],` line — that anchor is present in almost every mock. Watch for mocks with a multi-line `listPlugins` (e.g. swarm/session-snapshot.test.ts) and for engine-object mocks (which need only the engine members, not the registration ones)."
   }
 ]

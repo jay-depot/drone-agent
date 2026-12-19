@@ -10,12 +10,57 @@ tags:
   - drone-agent
   - beta
 created: 2026-12-18T23:59:00.000Z
-updated: 2026-12-18T23:59:00.000Z
+updated: 2026-12-19T00:58:47.344Z
 ---
 
 # Plan: `bootstrap__enable_plugin` tool
 
-Status: READY (2026-12-18). Branch `rc/beta-1`. Written by persona `plan`. NOT executed.
+Status: DONE (2026-12-18). Branch `rc/beta-1`. Written by persona `plan`. Executed by persona `code`. Commit `fea7e3e7`.
+
+## Execution summary (2026-12-18)
+
+All 10 steps executed. All 12 validation criteria pass.
+
+**Delivered.** `bootstrap__enable_plugin` is live. It enables one or more
+plugins in the running session, resolves the required dependency closure in one
+call (dependency-first), and optionally persists the whole closure to
+`enabledPlugins.<id>` (`persist`, `scope`). It does not mount tools; the result
+carries the `runtime__mount_tool` reminder.
+
+**Engine / core.** `drone-agent/src/runtime/plugin-engine.ts`: `HookBuckets`
+gained an `OwnedHook` type; the two catch-up buckets hold `{ pluginId, fn }`;
+`doEnablePlugin` and `doAddExternalPlugin` filter by plugin id; `runHooks`
+unwraps the two owned buckets; `resolvePluginEnableClosureImpl` added (re-uses
+`sortPluginsByDependencies`). `drone-core/src/plugin-system.ts`:
+`DronePluginRegistration` gained `enablePlugin` and
+`resolvePluginEnableClosure`.
+
+**Tests.** 6 engine tests (hook isolation on enable + addExternalPlugin,
+closure order, optional skip, unknown id, cycle) and 7 bootstrap-tool tests
+(reachable, one-plugin enable, closure in one call, whole-closure persist,
+no-persist, reminder, unknown id). The Step 2 bite check bit: reverting the
+filter made the "only the new plugin's hooks" test fail with `a:loaded`/
+`a:start` present. Full fast suite: 5368 passed / 19 skipped / 0 failed.
+
+**Docs.** ADR 330; `docs/agents/dynamic-plugin-enabling.md`,
+`docs/agents/bootstrap-plugin.md`, bootstrap content `knowledge/plugins.md`
+(the false claim is removed); changeset for `drone-core` + `drone-agent`.
+
+**Gaps found during execution (the plan under-specified two things):**
+
+1. The canonical `DroneConfigCapability` in `drone-core/src/capabilities.ts`
+   does NOT declare `setValue`; only the config plugin's LOCAL type does. The
+   plan pointed at the canonical type. Fix: a structural type
+   `ConfigPersistCapability` at the bootstrap call site (precedent:
+   `llm/index.ts:1111`).
+2. Adding two REQUIRED members to `DronePluginRegistration` broke 41 test mock
+   registrations (TS2739/2345) plus 2 engine-object mocks in `helpers.ts`. The
+   plan's "Files touched" did not scope this sweep. Fix: swept every mock
+   (`enablePlugin: async () => false` + `resolvePluginEnableClosure: () => []`).
+
+**Known limitation (as planned, not built):** after the hook fix, an
+already-enabled plugin no longer refreshes on a new provider plugin (e.g. the
+`skills` broker on a new skill provider). Recorded in ADR 330.
 
 ## Summary
 
