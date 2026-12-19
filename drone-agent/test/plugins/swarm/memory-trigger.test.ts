@@ -59,6 +59,8 @@ function createCapture(
     getCliFlags: () => ({}),
     requestElicitation: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
   };
 
   return {

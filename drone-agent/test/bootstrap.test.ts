@@ -2,15 +2,22 @@
  * @vitest-environment node
  */
 
-import { describe, expect, it } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { createDefaultAgentConfig, toToolResultContent } from 'drone-core';
+import {
+  createDefaultAgentConfig,
+  toToolResultContent,
+  type DronePlugin,
+} from 'drone-core';
 
-import { createTestEngine, silentLogger } from './helpers.js';
+import { createTestEngine, createTestPlugin, silentLogger } from './helpers.js';
 import { bootstrapPlugin } from '../src/plugins/bootstrap/index.js';
+import { createConfigPlugin } from '../src/plugins/config/index.js';
 import { loadBootstrapContent } from '../src/plugins/bootstrap/loader.js';
+
+const initialCwd = process.cwd();
 
 function makeEngine() {
   const config = createDefaultAgentConfig();
@@ -103,5 +110,147 @@ describe('bootstrap plugin', () => {
       }
       await rm(emptyDir, { recursive: true, force: true });
     }
+  });
+
+  describe('bootstrap__enable_plugin', () => {
+    let homeDir: string;
+    let projectDir: string;
+
+    beforeEach(async () => {
+      homeDir = await mkdtemp(path.join(os.tmpdir(), 'bootstrap-home-'));
+      projectDir = await mkdtemp(path.join(os.tmpdir(), 'bootstrap-project-'));
+      vi.spyOn(os, 'homedir').mockImplementation(() => homeDir);
+      process.chdir(projectDir);
+    });
+
+    afterEach(async () => {
+      process.chdir(initialCwd);
+      vi.restoreAllMocks();
+      await rm(homeDir, { recursive: true, force: true });
+      await rm(projectDir, { recursive: true, force: true });
+    });
+
+    function configPath(): string {
+      return path.join(projectDir, '.drone-agent', 'config.json');
+    }
+
+    function toolPlugin(
+      id: string,
+      dependencies?: { id: string }[]
+    ): DronePlugin {
+      return createTestPlugin({
+        id,
+        defaultEnabled: false,
+        dependencies,
+        tools: [
+          {
+            name: 'ping',
+            description: `${id} ping`,
+            inputSchema: { type: 'object', additionalProperties: false },
+            execute: async () => 'pong',
+          },
+        ],
+      });
+    }
+
+    function makeEnableEngine(extra: DronePlugin[] = []) {
+      const config = createDefaultAgentConfig();
+      config.enabledPlugins = { bootstrap: true };
+      return createTestEngine({
+        plugins: [createConfigPlugin(), bootstrapPlugin, ...extra],
+        config,
+        logger: silentLogger(),
+      });
+    }
+
+    it('is registered and reachable', async () => {
+      const engine = makeEnableEngine();
+      await engine.initialize();
+      expect(engine.listAllTools().map(t => t.name)).toContain(
+        'bootstrap__enable_plugin'
+      );
+    });
+
+    it('enables a disabled plugin and reports it', async () => {
+      const engine = makeEnableEngine([toolPlugin('git')]);
+      await engine.initialize();
+      expect(engine.getTool('git__ping')).toBeUndefined();
+
+      const raw = await engine.executeTool('bootstrap__enable_plugin', {
+        ids: ['git'],
+      });
+      const parsed = JSON.parse(toToolResultContent(raw));
+      expect(parsed.enabledNow).toEqual(['git']);
+      expect(engine.getTool('git__ping')).toBeDefined();
+    });
+
+    it('enables the whole required dependency closure in one call', async () => {
+      const engine = makeEnableEngine([
+        toolPlugin('inner'),
+        toolPlugin('mid', [{ id: 'inner' }]),
+        toolPlugin('outer', [{ id: 'mid' }]),
+      ]);
+      await engine.initialize();
+
+      const raw = await engine.executeTool('bootstrap__enable_plugin', {
+        ids: ['outer'],
+      });
+      const parsed = JSON.parse(toToolResultContent(raw));
+      expect(parsed.enabledNow).toEqual(['inner', 'mid', 'outer']);
+      expect(engine.getTool('inner__ping')).toBeDefined();
+      expect(engine.getTool('mid__ping')).toBeDefined();
+      expect(engine.getTool('outer__ping')).toBeDefined();
+    });
+
+    it('persists the whole closure when persist is true', async () => {
+      const engine = makeEnableEngine([
+        toolPlugin('inner'),
+        toolPlugin('mid', [{ id: 'inner' }]),
+        toolPlugin('outer', [{ id: 'mid' }]),
+      ]);
+      await engine.initialize();
+
+      const raw = await engine.executeTool('bootstrap__enable_plugin', {
+        ids: ['outer'],
+        persist: true,
+        scope: 'project',
+      });
+      const parsed = JSON.parse(toToolResultContent(raw));
+      expect(parsed.persisted).toEqual(['inner', 'mid', 'outer']);
+
+      const written = JSON.parse(await readFile(configPath(), 'utf-8'));
+      expect(written.enabledPlugins).toMatchObject({
+        inner: true,
+        mid: true,
+        outer: true,
+      });
+    });
+
+    it('does not write config when persist is absent', async () => {
+      const engine = makeEnableEngine([toolPlugin('git')]);
+      await engine.initialize();
+
+      await engine.executeTool('bootstrap__enable_plugin', { ids: ['git'] });
+      await expect(readFile(configPath(), 'utf-8')).rejects.toThrow(/ENOENT/);
+    });
+
+    it('includes a mount reminder when a plugin was newly enabled', async () => {
+      const engine = makeEnableEngine([toolPlugin('git')]);
+      await engine.initialize();
+
+      const raw = await engine.executeTool('bootstrap__enable_plugin', {
+        ids: ['git'],
+      });
+      const parsed = JSON.parse(toToolResultContent(raw));
+      expect(parsed.reminder).toMatch(/runtime__mount_tool/);
+    });
+
+    it('throws on an unknown plugin id and names it', async () => {
+      const engine = makeEnableEngine();
+      await engine.initialize();
+      await expect(
+        engine.executeTool('bootstrap__enable_plugin', { ids: ['no-such'] })
+      ).rejects.toThrow(/no-such/);
+    });
   });
 });

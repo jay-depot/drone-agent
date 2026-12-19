@@ -44,6 +44,8 @@ function createMockRegistration(): {
     getCliFlags: () => ({}),
     requestElicitation: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
     mountTool: () => undefined,
     unmountTool: () => ({ unmounted: true }),
     unregisterPluginTools: () => {},

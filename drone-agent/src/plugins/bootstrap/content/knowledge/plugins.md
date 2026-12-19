@@ -42,10 +42,12 @@ Three ways:
 2. **In config.** Add the id to `enabledPlugins` in the project file
    (`<project>/.drone-agent/config.json`) or the user file
    (`~/.drone-agent/config.json`). Set `true` to turn it on.
-3. **From a session, for the next start.** Ask the agent to write the entry. The
-   agent calls `config__set` with the key `enabledPlugins.<id>` and the value
-   `true`. The plugin is on at the next start of the agent. No tool can turn a
-   plugin on in the running session.
+3. **From a session, now.** Ask the agent to turn the plugin on. The agent calls
+   `bootstrap__enable_plugin` with the id. The plugin is on in the running
+   session at once. Add `persist` with the value `true` to write the entry to a
+   config file, so the plugin is also on at the next start. The tool turns on
+   the plugins this one needs. It does not mount tools; mount the tools you need
+   with `runtime__mount_tool`.
 
 The `--plugin` flag overrides a config `false`.
 

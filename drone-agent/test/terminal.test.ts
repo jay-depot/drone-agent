@@ -515,6 +515,8 @@ describe('terminalPlugin', () => {
       getCliFlags: () => ({}),
       requestElicitation: () => undefined,
       listPlugins: () => [],
+      enablePlugin: async () => false,
+      resolvePluginEnableClosure: () => [],
     };
 
     await terminalPlugin.register(mockRegistration);

@@ -6,6 +6,7 @@ The `bootstrap` plugin is a knowledge base about the drone software plus a set o
 
 - **`bootstrap__list`** — Lists the content items. Optional `kind` filter (`reference`, `playbook`, or `template`). Returns each item's `id`, `kind`, `title`, and `description`.
 - **`bootstrap__read`** — Reads one item by `id`. Returns the item's metadata plus its markdown body. A bad id throws and names the available ids.
+- **`bootstrap__enable_plugin`** — Enables one or more plugins in the running session (ADR 330). Resolves the required dependency closure in one call, in dependency order. `persist: true` also writes `enabledPlugins.<id>` to a config file (`scope: 'project'` by default). It does not mount tools; the result tells the agent to mount them with `runtime__mount_tool`.
 
 There is no install tool and no setup workflow. The playbooks drive general tools (`exec__run`, `file__write`, `cron__ensure`, `config__merge`) step by step.
 

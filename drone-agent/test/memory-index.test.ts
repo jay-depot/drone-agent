@@ -125,6 +125,8 @@ function createMockRegistration(): {
     getCliFlags: () => ({}),
     requestElicitation: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
   };
 
   return { registration, captured, logger };

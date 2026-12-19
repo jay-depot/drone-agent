@@ -29,17 +29,17 @@ This plan also fixes a defect in `doEnablePlugin`. Today it re-runs **every** pl
 
 ## Decisions (all selections, explicit)
 
-| Topic | Decision |
-| ----- | -------- |
-| Home | The `bootstrap` plugin. Setup flow only. No new `plugins` plugin. Do not make `bootstrap` default-enabled. |
-| Mount | The tool does NOT auto-mount tools. The result carries a reminder to mount the tools the agent needs. |
-| Dependency closure | One call enables the whole required chain, dependencies first. The result reports each plugin turned on. |
-| Hook catch-up | The engine tags each hook with its owning plugin id. On enable, the engine runs only the new plugin's hooks. |
-| Closure ordering | The engine gets a read primitive `resolvePluginEnableClosure(ids)`. Bootstrap iterates the result and calls `enablePlugin` per id. Do not copy the order rule into bootstrap. |
-| Persist | `persist?: boolean`, default `false`. `scope?: 'project' \| 'user'`, default `'project'`. Re-use the config capability `setValue`. |
-| Persist set | Persist the WHOLE closure (requested ids plus required dependencies). See "Why persist the whole closure". |
-| Tool name | `bootstrap__enable_plugin`. |
-| Config dependency | Declare `{ id: 'config', optional: true }` in the bootstrap metadata. |
+| Topic              | Decision                                                                                                                                                                      |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Home               | The `bootstrap` plugin. Setup flow only. No new `plugins` plugin. Do not make `bootstrap` default-enabled.                                                                    |
+| Mount              | The tool does NOT auto-mount tools. The result carries a reminder to mount the tools the agent needs.                                                                         |
+| Dependency closure | One call enables the whole required chain, dependencies first. The result reports each plugin turned on.                                                                      |
+| Hook catch-up      | The engine tags each hook with its owning plugin id. On enable, the engine runs only the new plugin's hooks.                                                                  |
+| Closure ordering   | The engine gets a read primitive `resolvePluginEnableClosure(ids)`. Bootstrap iterates the result and calls `enablePlugin` per id. Do not copy the order rule into bootstrap. |
+| Persist            | `persist?: boolean`, default `false`. `scope?: 'project' \| 'user'`, default `'project'`. Re-use the config capability `setValue`.                                            |
+| Persist set        | Persist the WHOLE closure (requested ids plus required dependencies). See "Why persist the whole closure".                                                                    |
+| Tool name          | `bootstrap__enable_plugin`.                                                                                                                                                   |
+| Config dependency  | Declare `{ id: 'config', optional: true }` in the bootstrap metadata.                                                                                                         |
 
 ## Verified facts (this session, from the code)
 
@@ -64,13 +64,13 @@ This plan also fixes a defect in `doEnablePlugin`. Today it re-runs **every** pl
 
 A second `onPluginsLoaded` run is unsafe for these plugins:
 
-| plugin | hook | effect of a second run |
-| ------ | ---- | ---------------------- |
-| `search` | onPluginsLoaded | calls `registerPromptFragment` again. The engine throws `Prompt fragment already registered`. This aborts the enable. |
-| `prompt-file` | onPluginsLoaded | same — throws. |
-| `mcp` (default-on) | onPluginsLoaded | `connectServer` has no guard. The old client leaks on every enable. |
-| `self-improvement` | onPluginsLoaded | appends a second recall enhancer. |
-| `swarm` | onSessionStart | re-emits the one-shot `sessionStarted` event. |
+| plugin             | hook            | effect of a second run                                                                                                |
+| ------------------ | --------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `search`           | onPluginsLoaded | calls `registerPromptFragment` again. The engine throws `Prompt fragment already registered`. This aborts the enable. |
+| `prompt-file`      | onPluginsLoaded | same — throws.                                                                                                        |
+| `mcp` (default-on) | onPluginsLoaded | `connectServer` has no guard. The old client leaks on every enable.                                                   |
+| `self-improvement` | onPluginsLoaded | appends a second recall enhancer.                                                                                     |
+| `swarm`            | onSessionStart  | re-emits the one-shot `sessionStarted` event.                                                                         |
 
 About 25 other hooks are log-only or reload-style, and are safe. But `mcp` is default-enabled. So its unsafe branch fires on every enable. And enabling `search` mid-session would make the enable itself throw.
 
@@ -242,7 +242,7 @@ registration.registerTool({
     'Enable one or more plugins in the running session. Resolves every ' +
     'required dependency in one call. Optionally writes enabledPlugins.<id> ' +
     'to a config file so the choice survives a restart. Moves no tools: the ' +
-    'new plugin\'s tools are registered but not mounted; mount the ones you ' +
+    "new plugin's tools are registered but not mounted; mount the ones you " +
     'need with runtime__mount_tool.',
   inputSchema: {
     type: 'object',
@@ -282,7 +282,10 @@ registration.registerTool({
     if (unknown.length > 0) {
       throw new Error(
         `Unknown plugin id(s): ${unknown.join(', ')}. ` +
-          `Available: ${statuses.map(s => s.id).sort().join(', ')}`
+          `Available: ${statuses
+            .map(s => s.id)
+            .sort()
+            .join(', ')}`
       );
     }
 
@@ -301,7 +304,8 @@ registration.registerTool({
     if (persist) {
       const configCap = registration.request<DroneConfigCapability>('config');
       if (!configCap) {
-        persistError = 'The config plugin is not enabled, so persist is unavailable.';
+        persistError =
+          'The config plugin is not enabled, so persist is unavailable.';
       } else {
         for (const id of closure) {
           await configCap.setValue(scope, `enabledPlugins.${id}`, true);

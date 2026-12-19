@@ -1,6 +1,6 @@
 # Dynamic Plugin Enabling
 
-The plugin engine supports `enablePlugin(pluginId)` — dynamically enabling and registering a plugin mid-session. The engine calls it internally. No tool and no slash command exposes it, so an agent cannot enable a plugin in the running session. The bootstrap plugin no longer uses it; the bootstrap setup workflows were deleted (ADR 294).
+The plugin engine supports `enablePlugin(pluginId)` — dynamically enabling and registering a plugin mid-session. The `bootstrap` plugin exposes it to the agent through the `bootstrap__enable_plugin` tool, so a session that has `bootstrap` enabled can turn on other plugins. Plugins also reach it through `registration.enablePlugin` and `registration.resolvePluginEnableClosure` (ADR 330).
 
 ## Behavior
 
@@ -8,7 +8,15 @@ The plugin engine supports `enablePlugin(pluginId)` — dynamically enabling and
 - Returns `true` (idempotent) if the plugin is already enabled
 - Throws if a non-optional dependency is not enabled
 - Registers tools, workflows, hooks, and capabilities
-- Runs `onPluginsLoaded` and `onSessionStart` hooks for catch-up
+- Runs the **new plugin's** `onPluginsLoaded` and `onSessionStart` hooks for catch-up
+
+## Hook catch-up is scoped to the new plugin
+
+Each `onPluginsLoaded` and `onSessionStart` callback is tagged with its owning plugin id. On enable, the engine runs only the hooks whose id matches the plugin just enabled. It does not re-run another plugin's hook. A re-run is unsafe: `search` and `prompt-file` call `registerPromptFragment` again (the engine throws), `mcp` re-connects with no guard (leaks a client), `self-improvement` appends a second recall enhancer, and `swarm` re-emits the one-shot `sessionStarted` event. See ADR 330.
+
+## Resolving the dependency closure
+
+`resolvePluginEnableClosure(ids)` returns the ids plus every required transitive dependency, dependency first, de-duplicated. It re-uses `sortPluginsByDependencies`, so the order rule lives in one place. It throws on an unknown id, a cycle, or a missing non-optional dependency. A caller that wants one-call enablement resolves the closure first, then calls `enablePlugin` per id. The `bootstrap__enable_plugin` tool does exactly this.
 
 ## CLI Flag
 

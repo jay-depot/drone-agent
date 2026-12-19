@@ -542,6 +542,8 @@ describe('createDronePluginEngine', () => {
       getCliFlags: () => ({}),
       requestElicitation: () => undefined,
       listPlugins: () => [],
+      enablePlugin: async () => false,
+      resolvePluginEnableClosure: () => [],
       mountTool: () => undefined,
       unmountTool: () => ({ unmounted: true }),
       unregisterPluginTools: () => {},
@@ -984,6 +986,187 @@ describe('createDronePluginEngine', () => {
         // It should throw about missing elicitation, not unknown workflow
         expect((err as Error).message).not.toMatch(/Unknown workflow/);
       }
+    });
+
+    it("runs only the newly-enabled plugin's catch-up hooks", async () => {
+      const calls: string[] = [];
+      const plugins: DronePlugin[] = [
+        createTestPlugin({
+          id: 'a',
+          defaultEnabled: true,
+          hooks: {
+            onPluginsLoaded: async () => {
+              calls.push('a:loaded');
+            },
+            onSessionStart: async () => {
+              calls.push('a:start');
+            },
+          },
+        }),
+        createTestPlugin({
+          id: 'b',
+          defaultEnabled: false,
+          hooks: {
+            onPluginsLoaded: async () => {
+              calls.push('b:loaded');
+            },
+            onSessionStart: async () => {
+              calls.push('b:start');
+            },
+          },
+        }),
+      ];
+
+      const engine = createTestEngine({
+        plugins,
+        config: createDefaultAgentConfig(),
+        logger: silentLogger(),
+      });
+      await engine.initialize();
+      await engine.runHooks('onPluginsLoaded');
+      await engine.runHooks('onSessionStart');
+      expect(calls).toEqual(['a:loaded', 'a:start']);
+
+      calls.length = 0;
+      await engine.enablePlugin('b');
+      expect(calls).toEqual(['b:loaded', 'b:start']);
+    });
+
+    it("runs only the added plugin's catch-up hooks via addExternalPlugin", async () => {
+      const calls: string[] = [];
+      const plugins: DronePlugin[] = [
+        createTestPlugin({
+          id: 'a',
+          defaultEnabled: true,
+          hooks: {
+            onPluginsLoaded: async () => {
+              calls.push('a:loaded');
+            },
+            onSessionStart: async () => {
+              calls.push('a:start');
+            },
+          },
+        }),
+      ];
+
+      const engine = createTestEngine({
+        plugins,
+        config: createDefaultAgentConfig(),
+        logger: silentLogger(),
+      });
+      await engine.initialize();
+      await engine.runHooks('onPluginsLoaded');
+      await engine.runHooks('onSessionStart');
+      calls.length = 0;
+
+      await engine.addExternalPlugin(
+        createTestPlugin({
+          id: 'ext',
+          defaultEnabled: false,
+          hooks: {
+            onPluginsLoaded: async () => {
+              calls.push('ext:loaded');
+            },
+            onSessionStart: async () => {
+              calls.push('ext:start');
+            },
+          },
+        })
+      );
+      expect(calls).toEqual(['ext:loaded', 'ext:start']);
+    });
+
+    it('resolves the required dependency closure dependency-first', async () => {
+      const plugins: DronePlugin[] = [
+        createTestPlugin({
+          id: 'mid',
+          defaultEnabled: false,
+          dependencies: [{ id: 'inner' }],
+        }),
+        createTestPlugin({ id: 'inner', defaultEnabled: false }),
+        createTestPlugin({
+          id: 'outer',
+          defaultEnabled: false,
+          dependencies: [{ id: 'mid' }],
+        }),
+      ];
+
+      const engine = createTestEngine({
+        plugins,
+        config: createDefaultAgentConfig(),
+        logger: silentLogger(),
+      });
+      await engine.initialize();
+
+      expect(engine.resolvePluginEnableClosure(['outer'])).toEqual([
+        'inner',
+        'mid',
+        'outer',
+      ]);
+      expect(engine.resolvePluginEnableClosure(['inner', 'outer'])).toEqual([
+        'inner',
+        'mid',
+        'outer',
+      ]);
+    });
+
+    it('resolvePluginEnableClosure skips an optional dependency', async () => {
+      const plugins: DronePlugin[] = [
+        createTestPlugin({
+          id: 'withOptional',
+          defaultEnabled: false,
+          dependencies: [{ id: 'opt', optional: true }],
+        }),
+        createTestPlugin({ id: 'opt', defaultEnabled: false }),
+      ];
+
+      const engine = createTestEngine({
+        plugins,
+        config: createDefaultAgentConfig(),
+        logger: silentLogger(),
+      });
+      await engine.initialize();
+
+      expect(engine.resolvePluginEnableClosure(['withOptional'])).toEqual([
+        'withOptional',
+      ]);
+    });
+
+    it('resolvePluginEnableClosure throws on an unknown id', async () => {
+      const engine = createTestEngine({
+        plugins: [createTestPlugin({ id: 'known' })],
+        config: createDefaultAgentConfig(),
+        logger: silentLogger(),
+      });
+      await engine.initialize();
+
+      expect(() => engine.resolvePluginEnableClosure(['nope'])).toThrow(
+        /Unknown plugin: nope/
+      );
+    });
+
+    it('resolvePluginEnableClosure throws on a dependency cycle', async () => {
+      const plugins: DronePlugin[] = [
+        createTestPlugin({
+          id: 'x',
+          defaultEnabled: false,
+          dependencies: [{ id: 'y' }],
+        }),
+        createTestPlugin({
+          id: 'y',
+          defaultEnabled: false,
+          dependencies: [{ id: 'x' }],
+        }),
+      ];
+
+      const engine = createTestEngine({
+        plugins,
+        config: createDefaultAgentConfig(),
+        logger: silentLogger(),
+      });
+      await engine.initialize();
+
+      expect(() => engine.resolvePluginEnableClosure(['x'])).toThrow(/cycle/);
     });
   });
 

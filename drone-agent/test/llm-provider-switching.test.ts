@@ -78,6 +78,8 @@ async function captureLlmPlugin(
     getCliFlags: () => ({}),
     requestElicitation: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
   };
 
   await llmPlugin.register(registration);

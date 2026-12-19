@@ -407,6 +407,8 @@ describe('promptFilePlugin', () => {
       getCliFlags: () => ({}),
       requestElicitation: () => undefined,
       listPlugins: () => [],
+      enablePlugin: async () => false,
+      resolvePluginEnableClosure: () => [],
       ...overrides,
     };
 

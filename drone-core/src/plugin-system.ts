@@ -173,6 +173,18 @@ export type DronePluginRegistration = {
    */
   listPlugins: () => DronePluginStatus[];
   /**
+   * Enable a plugin in the running session. Returns `false` if the id is
+   * unknown, `true` if enabled or already enabled. Throws if a required
+   * dependency is not enabled.
+   */
+  enablePlugin: (pluginId: string) => Promise<boolean>;
+  /**
+   * Resolve the ids plus every required transitive dependency, dependency
+   * first, de-duplicated. Throws on an unknown id, a cycle, or a missing
+   * non-optional dependency.
+   */
+  resolvePluginEnableClosure: (ids: string[]) => string[];
+  /**
    * This plugin's CLI flags, with the `"<pluginId>."` namespace stripped.
    * Values are the raw strings the user passed, or `true` for flag-only
    * forms. Populated from `--<pluginId>.<flag>[=<value>]` arguments.

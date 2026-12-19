@@ -59,6 +59,8 @@ async function captureBroker(
     getCliFlags: () => ({}),
     requestElicitation: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
   });
 
   if (!capability) throw new Error('capability not offered');

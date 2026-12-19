@@ -51,6 +51,8 @@ function createCapture(configSwarm: Record<string, unknown>) {
     getCliFlags: () => ({}),
     requestElicitation: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
   };
   return { registration, offers };
 }

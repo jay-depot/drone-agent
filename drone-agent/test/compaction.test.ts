@@ -223,6 +223,8 @@ async function captureRegistration(
     getCliFlags: () => ({}),
     requestElicitation: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
   };
 
   await plugin.register(registration);
@@ -354,6 +356,8 @@ describe('createCompactionPlugin', () => {
         getCliFlags: () => ({}),
         requestElicitation: () => undefined,
         listPlugins: () => [],
+        enablePlugin: async () => false,
+        resolvePluginEnableClosure: () => [],
       };
       await plugin.register(registration);
       return { registration, hooks, capability };

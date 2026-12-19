@@ -52,6 +52,8 @@ function makeRegistration(): DronePluginRegistration {
     getConfig: () => createDefaultAgentConfig(),
     request: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
     listMountedTools: () => [],
   } as unknown as DronePluginRegistration;
 }
@@ -122,6 +124,8 @@ function createCapture() {
     getCliFlags: () => ({}),
     requestElicitation: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
   };
 
   return {
