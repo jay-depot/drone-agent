@@ -2020,5 +2020,17 @@
   {
     "timestamp": "2026-12-19T00:58:56.556Z",
     "insight": "`DronePluginRegistration` is a REQUIRED-member type consumed by ~46 inline mock registrations across drone-agent/test (plus two engine-object mocks in helpers.ts). Adding any required member to it is a wide cross-cutting change: `pnpm typecheck` (tsc -p tsconfig.test.json) finds all of them, but `pnpm -r run build` and vitest do NOT (they do not type-check test files). Cheap sweep: insert the stub right after every `listPlugins: () => [],` line — that anchor is present in almost every mock. Watch for mocks with a multi-line `listPlugins` (e.g. swarm/session-snapshot.test.ts) and for engine-object mocks (which need only the engine members, not the registration ones)."
+  },
+  {
+    "timestamp": "2026-12-19T01:32:49.193Z",
+    "insight": "The vault's two ADR-count lines disagree silently when an ingest is partial: root `index.md` had \"All 328 … Latest: decisions/328-mcp-http-session-recovery\" while `decisions/index.md` had \"all 329\" and a 329 stub row. The highest ADR *file* in the repo was 329 (then 330, 331). A cheap consistency check: compare the count/latest in BOTH index files against `ls docs/adr | grep -oE '^[0-9]+' | sort -n | tail -1` at ingest time. Also: `modules/drone-swarm-common.md` has TWO near-duplicate `extension-server.ts` bullets (lines 26 and 27) — a full-line apply_diff anchor on that bullet is ambiguous; append to a unique sibling line (`a caller can tell a confirmed injection…`) or use a script instead."
+  },
+  {
+    "timestamp": "2026-12-19T01:32:53.501Z",
+    "insight": "A project-wiki ingest is FOUR separately-checkable obligations, and a partial prior ingest can leave any subset undone: (1) the content pages, (2) the checkpoint in meta.json, (3) the plan deletion from project memory, (4) the working tree clean. This session found (2) and the root-index half of (1) left undone by the immediately-prior ADR-329 ingest: its stub, decisions/index row, flows/startup, and modules/drone-agent landed (vault 4b1b10d) but root index.md (\"All 328 ... Latest: 328\"), log.md, and meta.json were NEVER advanced. Root index.md still read 328 while decisions/index.md read 329 — the two count lines disagreed, which is the tell. Check BOTH count lines plus meta.json against the actual highest ADR file every ingest."
+  },
+  {
+    "timestamp": "2026-12-19T01:32:53.509Z",
+    "insight": "When a commit carries no ADR, the ingest writes one (ADR-288/328/312 precedent). The decision hinges on whether the change ships a real design choice, NOT on size: the CodeQL js/unvalidated-dynamic-method-call fix (de87d325, \"guard dynamic method call\") is behavior-preserving but carries a non-obvious evidence claim — its discriminating evidence is the next default-branch CodeQL scan, NOT any unit test (verified by reverting the source; the new tests passed on the vulnerable code too). That \"a passing suite is not proof\" claim is exactly what belongs in an ADR, so the ingest minted ADR 331. Rule refined: write the ADR when the commit's correctness rests on evidence a future reader cannot reconstruct from the code — not only when the code shape changes."
   }
 ]
