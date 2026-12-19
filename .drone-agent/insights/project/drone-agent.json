@@ -2012,5 +2012,9 @@
   {
     "timestamp": "2026-12-18T23:29:22.910Z",
     "insight": "CodeQL js/unvalidated-dynamic-method-call (CWE-754) fires on `map.get(taintedKey)?.()` even when the map is a real `Map<string, Fn>` whose only producer is internal. The query's model (UnvalidatedDynamicMethodCallQuery.qll) treats `Map.get(onyx-tainted-arg)` as a \"maybeNonFunction\" value and sinks on any invocation of a callee that isn't a DotExpr (so `?.()` and `x[key]()` both sink; `foo.bar()` is excluded as noise). Its recognized sanitizer is a `typeof x === 'function'` guard (class FunctionCheck) on the looked-up value — NOT `Map.has`. So reworking `if (key) map.get(key)?.(arg)` into `const fn = key ? map.get(key) : undefined; if (typeof fn === 'function') fn(arg)` clears the alert while preserving behaviour (get returns only Fn|undefined anyway). This is a static hardening, not a runtime bug, so no unit test can discriminate it — the only real evidence is the next default-branch Security-tab run."
+  },
+  {
+    "timestamp": "2026-12-19T00:45:07.732Z",
+    "insight": "`doEnablePlugin` (drone-agent/src/runtime/plugin-engine.ts:681) re-runs EVERY registered `onPluginsLoaded` and `onSessionStart` callback, not only the newly-enabled plugin's — and the callbacks take zero arguments, so a callback cannot tell a catch-up run from the initial one. Five registrations are unsafe on a second run: `search` and `prompt-file` call `registerPromptFragment` again (engine THROWS `Prompt fragment already registered`, aborting the enable), `mcp` (default-enabled) re-connects with no guard and leaks the old client, `self-improvement` appends a duplicate recall enhancer, and `swarm` re-emits the one-shot `sessionStarted`. Any future feature that enables a plugin mid-session inherits all five. The fix is to tag each hook with its owning plugin id and run only the new plugin's on catch-up."
   }
 ]
