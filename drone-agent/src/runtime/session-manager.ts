@@ -25,7 +25,16 @@ export type DroneSessionManager = {
   getSummaryTurns: () => DroneSessionTurn[];
   dropSummaryTurnById: (id: string) => DroneSessionTurn | null;
   dropTurnsByIds: (ids: string[]) => DroneSessionTurn[];
-  prependSystemTurn: (
+  /**
+   * Prepend a turn at the HEAD, before the live conversation.
+   *
+   * The stored message role is derived from `kind`, not chosen by the caller:
+   * summary turns are stored as `user` messages (lowest-authority channel,
+   * wrapped in a `<session-summary>` envelope by the compaction plugin), while
+   * a plain head turn remains a `system` message. Summary turns form one
+   * contiguous chronological block at the head.
+   */
+  prependHeadTurn: (
     content: string,
     opts?: { kind?: 'summary' }
   ) => DroneSessionTurn;
@@ -159,9 +168,13 @@ export function createSessionManager(): DroneSessionManager {
       return dropped;
     },
     dropTurnsByIds: dropTurnsByIdsInternal,
-    prependSystemTurn: (content, opts) => {
+    prependHeadTurn: (content, opts) => {
       const kind = opts?.kind;
-      const turn = createTurn({ role: 'system', content }, kind);
+      // Role follows `kind`: compaction output is the agent's own recollection,
+      // so it must not occupy the instruction channel. See
+      // shared/session-summary-envelope.ts for the rationale.
+      const role = kind === 'summary' ? 'user' : 'system';
+      const turn = createTurn({ role, content }, kind);
       // Summaries form a single contiguous chronological block at the head:
       // insert after any leading summary turns instead of at index 0.
       let insertIndex = 0;

@@ -41,6 +41,7 @@ import type { DronePluginEngine } from './plugin-engine.js';
 import type { DroneSessionManager } from './session-manager.js';
 import type { ContextBudgetService } from './context-budget-service.js';
 import { buildAsideMessages } from './aside.js';
+import { buildRequestMessages } from './turn-utils.js';
 import { deduplicateToolCalls, toolCallSignature } from './tool-call-utils.js';
 import { capToolResultContent, resolveTokenBudget } from './cap-tool-result.js';
 import { applyBatchBudget } from './tool-result-budget.js';
@@ -1171,9 +1172,11 @@ export function createConversationService({
                 }
               : undefined,
             messages: await (async () => {
+              // Summaries are stored as separate head turns but travel as ONE
+              // coalesced user message; see buildRequestMessages.
               const base: DroneChatMessage[] = [
                 ...systemMessages,
-                ...sessionManager.getMessages(),
+                ...buildRequestMessages(sessionManager.getTurns()),
               ];
               const trailing = buildSystemReminderMessage([
                 ...footerMessages.map(message => message.content),
@@ -1728,7 +1731,7 @@ export function createConversationService({
         const footer = await budgetService.buildFooterMessages();
         const base = buildAsideMessages({
           header,
-          sessionMessages: sessionManager.getMessages(),
+          sessionMessages: buildRequestMessages(sessionManager.getTurns()),
           footer,
           question,
         });

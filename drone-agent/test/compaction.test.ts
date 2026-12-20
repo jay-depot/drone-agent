@@ -425,8 +425,8 @@ describe('createCompactionPlugin', () => {
 
   it('drops oldest summary turns when the summary region exceeds the budget', async () => {
     const sessionManager = createSessionManager();
-    sessionManager.prependSystemTurn('S1 '.repeat(200), { kind: 'summary' });
-    sessionManager.prependSystemTurn('S2 '.repeat(200), { kind: 'summary' });
+    sessionManager.prependHeadTurn('S1 '.repeat(200), { kind: 'summary' });
+    sessionManager.prependHeadTurn('S2 '.repeat(200), { kind: 'summary' });
     sessionManager.appendUserMessage('a');
     sessionManager.appendUserMessage('b');
 
@@ -470,7 +470,7 @@ describe('createCompactionPlugin', () => {
       slicePercent: 25,
       minTurnsToCompact: 2,
       summaryMaxTokens: 200,
-      summaryBudgetPercent: 50,
+      summaryBudgetPercent: 100,
     });
 
     const provider = makeProvider({
@@ -505,7 +505,7 @@ describe('createCompactionPlugin', () => {
     expect(summaries).toHaveLength(4);
     // getSummaryTurns() is oldest-first: summaries appear chronologically.
     expect(summaries[0]!.messages[0].content).toContain('A concise summary.');
-    expect(summaries[0]!.messages[0].content).toMatch(/^Conversation summary/);
+    expect(summaries[0]!.messages[0].content).toMatch(/^<session-summary/);
     // All non-summary turns were compacted away.
     expect(
       sessionManager.getTurns().filter(t => t.kind !== 'summary')
@@ -514,7 +514,7 @@ describe('createCompactionPlugin', () => {
 
   it('keeps summaries in chronological order in the message stream', async () => {
     // Regression test: summaries used to reach the LLM newest-first because
-    // prependSystemTurn unshifted each summary in front of the previous ones.
+    // prependHeadTurn unshifted each summary in front of the previous ones.
     // getMessages() must present the summary block oldest-first.
     const sessionManager = createSessionManager();
     for (let i = 0; i < 4; i++) {
@@ -527,7 +527,7 @@ describe('createCompactionPlugin', () => {
       slicePercent: 25,
       minTurnsToCompact: 2,
       summaryMaxTokens: 200,
-      summaryBudgetPercent: 50,
+      summaryBudgetPercent: 100,
     });
 
     const provider = makeProvider({
@@ -549,7 +549,7 @@ describe('createCompactionPlugin', () => {
     const summaryContents = sessionManager
       .getMessages()
       .map(m => m.content)
-      .filter(content => content.startsWith('Conversation summary'));
+      .filter(content => content.startsWith('<session-summary'));
     expect(summaryContents).toHaveLength(4);
     expect(summaryContents[0]).toContain('Chrono first.');
     expect(summaryContents[1]).toContain('Chrono second.');
@@ -608,8 +608,8 @@ describe('createCompactionPlugin', () => {
     // summaries accumulated. With 2 summaries + 8 normal turns and
     // slicePercent=50, sliceSize must be 4 (50% of 8), not 5 (50% of 10).
     const sessionManager = createSessionManager();
-    sessionManager.prependSystemTurn('S1 '.repeat(200), { kind: 'summary' });
-    sessionManager.prependSystemTurn('S2 '.repeat(200), { kind: 'summary' });
+    sessionManager.prependHeadTurn('S1 '.repeat(200), { kind: 'summary' });
+    sessionManager.prependHeadTurn('S2 '.repeat(200), { kind: 'summary' });
     for (let i = 0; i < 8; i++) {
       sessionManager.appendUserMessage(`u${i} `.repeat(300));
       sessionManager.appendAssistantMessage(`a${i} `.repeat(300));
@@ -826,7 +826,7 @@ describe('createCompactionPlugin', () => {
     const sessionManager = createSessionManager();
 
     // Seed an existing summary so the array is [S1, turn0, turn1, ...].
-    sessionManager.prependSystemTurn('Existing summary.', { kind: 'summary' });
+    sessionManager.prependHeadTurn('Existing summary.', { kind: 'summary' });
 
     // Add enough long normal turns that usage crosses the threshold.
     for (let i = 0; i < 4; i++) {
@@ -839,7 +839,7 @@ describe('createCompactionPlugin', () => {
       slicePercent: 25,
       minTurnsToCompact: 2,
       summaryMaxTokens: 200,
-      summaryBudgetPercent: 50,
+      summaryBudgetPercent: 100,
     });
 
     const provider = makeProvider({
@@ -892,7 +892,7 @@ describe('createCompactionPlugin', () => {
     const sessionManager = createSessionManager();
 
     // Seed a summary so the head is a summary turn.
-    sessionManager.prependSystemTurn('Seeded summary.', { kind: 'summary' });
+    sessionManager.prependHeadTurn('Seeded summary.', { kind: 'summary' });
 
     // Distinct, identifiable content per turn so we can assert exactly which
     // turns were summarized and which survived.
@@ -995,9 +995,12 @@ describe('createCompactionPlugin', () => {
       .messages as DroneChatMessage[];
     expect(secondRequest[1].content).not.toContain('First summary');
 
-    // After two rounds, all non-summary turns are compacted away. The summary
-    // budget self-purge drops one summary during round 2, leaving 5.
-    expect(sessionManager.getSummaryTurns().length).toBe(5);
+    // After two rounds, all non-summary turns are compacted away. Six rounds of
+    // compaction would leave 6 summaries, but each is now a <session-summary>
+    // envelope (~27 tokens at this fixture's 200-token window), so the summary
+    // region exceeds the 50% budget (100 tokens) partway through round 2 and
+    // the self-purge drops two, leaving 4.
+    expect(sessionManager.getSummaryTurns().length).toBe(4);
     expect(
       sessionManager.getTurns().filter(t => t.kind !== 'summary')
     ).toHaveLength(0);
@@ -1005,10 +1008,10 @@ describe('createCompactionPlugin', () => {
 
   it('evicts the oldest summary first when summary budget is exceeded', async () => {
     const sessionManager = createSessionManager();
-    const oldest = sessionManager.prependSystemTurn('OLDEST '.repeat(150), {
+    const oldest = sessionManager.prependHeadTurn('OLDEST '.repeat(150), {
       kind: 'summary',
     });
-    const newer = sessionManager.prependSystemTurn('NEWER '.repeat(150), {
+    const newer = sessionManager.prependHeadTurn('NEWER '.repeat(150), {
       kind: 'summary',
     });
     sessionManager.appendUserMessage('keep me');
@@ -1282,7 +1285,7 @@ it('emits compaction events when emitEvent is provided', async () => {
     slicePercent: 25,
     minTurnsToCompact: 2,
     summaryMaxTokens: 200,
-    summaryBudgetPercent: 50,
+    summaryBudgetPercent: 100,
   });
 
   const provider = makeProvider({
@@ -1379,7 +1382,7 @@ it('emits a failed compaction event when summarization fails', async () => {
 
 it('emits a compaction event when self-purging old summaries', async () => {
   const sessionManager = createSessionManager();
-  sessionManager.prependSystemTurn('S1 '.repeat(200), { kind: 'summary' });
+  sessionManager.prependHeadTurn('S1 '.repeat(200), { kind: 'summary' });
   sessionManager.appendUserMessage('a');
   sessionManager.appendUserMessage('b');
 
@@ -1454,13 +1457,13 @@ describe('CompactionCapability extensions', () => {
 
   it('getStatus returns correct counts and full summary text', async () => {
     const sessionManager = createSessionManager();
-    sessionManager.prependSystemTurn(
+    sessionManager.prependHeadTurn(
       'Summary one content. ' + 'A'.repeat(120),
       {
         kind: 'summary',
       }
     );
-    sessionManager.prependSystemTurn('Summary two content.', {
+    sessionManager.prependHeadTurn('Summary two content.', {
       kind: 'summary',
     });
     sessionManager.appendUserMessage('hello');
@@ -1523,10 +1526,10 @@ describe('CompactionCapability extensions', () => {
 
   it('dropSummary removes a specific summary turn by id', async () => {
     const sessionManager = createSessionManager();
-    const s1 = sessionManager.prependSystemTurn('Summary one.', {
+    const s1 = sessionManager.prependHeadTurn('Summary one.', {
       kind: 'summary',
     });
-    const s2 = sessionManager.prependSystemTurn('Summary two.', {
+    const s2 = sessionManager.prependHeadTurn('Summary two.', {
       kind: 'summary',
     });
     sessionManager.appendUserMessage('hello');
@@ -1553,8 +1556,8 @@ describe('CompactionCapability extensions', () => {
 
   it('dropAllSummaries removes all summary turns', async () => {
     const sessionManager = createSessionManager();
-    sessionManager.prependSystemTurn('Summary one.', { kind: 'summary' });
-    sessionManager.prependSystemTurn('Summary two.', { kind: 'summary' });
+    sessionManager.prependHeadTurn('Summary one.', { kind: 'summary' });
+    sessionManager.prependHeadTurn('Summary two.', { kind: 'summary' });
     sessionManager.appendUserMessage('hello');
 
     const config = makeConfig();
@@ -1576,13 +1579,13 @@ describe('CompactionCapability extensions', () => {
 
   it('dropOldestSummaries removes the oldest N summary turns', async () => {
     const sessionManager = createSessionManager();
-    const s1 = sessionManager.prependSystemTurn('Oldest summary.', {
+    const s1 = sessionManager.prependHeadTurn('Oldest summary.', {
       kind: 'summary',
     });
-    const s2 = sessionManager.prependSystemTurn('Middle summary.', {
+    const s2 = sessionManager.prependHeadTurn('Middle summary.', {
       kind: 'summary',
     });
-    const s3 = sessionManager.prependSystemTurn('Newest summary.', {
+    const s3 = sessionManager.prependHeadTurn('Newest summary.', {
       kind: 'summary',
     });
     sessionManager.appendUserMessage('hello');
@@ -1804,7 +1807,7 @@ describe('/compact slash command', () => {
     const sessionManager = createSessionManager();
     const longSummary =
       'Summary one content. '.repeat(20) + 'TERMINAL-MARKER-XYZ';
-    sessionManager.prependSystemTurn(longSummary, {
+    sessionManager.prependHeadTurn(longSummary, {
       kind: 'summary',
     });
     sessionManager.appendUserMessage('hello');
@@ -1850,7 +1853,7 @@ describe('/compact slash command', () => {
 
   it('drops a summary by id via /compact drop <id>', async () => {
     const sessionManager = createSessionManager();
-    const s1 = sessionManager.prependSystemTurn('Summary one.', {
+    const s1 = sessionManager.prependHeadTurn('Summary one.', {
       kind: 'summary',
     });
     sessionManager.appendUserMessage('hello');
@@ -1872,8 +1875,8 @@ describe('/compact slash command', () => {
 
   it('drops all summaries via /compact drop all', async () => {
     const sessionManager = createSessionManager();
-    sessionManager.prependSystemTurn('Summary one.', { kind: 'summary' });
-    sessionManager.prependSystemTurn('Summary two.', { kind: 'summary' });
+    sessionManager.prependHeadTurn('Summary one.', { kind: 'summary' });
+    sessionManager.prependHeadTurn('Summary two.', { kind: 'summary' });
     sessionManager.appendUserMessage('hello');
 
     const config = makeConfig();
@@ -1893,9 +1896,9 @@ describe('/compact slash command', () => {
 
   it('drops N oldest summaries via /compact drop N', async () => {
     const sessionManager = createSessionManager();
-    sessionManager.prependSystemTurn('Summary one.', { kind: 'summary' });
-    sessionManager.prependSystemTurn('Summary two.', { kind: 'summary' });
-    sessionManager.prependSystemTurn('Summary three.', { kind: 'summary' });
+    sessionManager.prependHeadTurn('Summary one.', { kind: 'summary' });
+    sessionManager.prependHeadTurn('Summary two.', { kind: 'summary' });
+    sessionManager.prependHeadTurn('Summary three.', { kind: 'summary' });
     sessionManager.appendUserMessage('hello');
 
     const config = makeConfig();
