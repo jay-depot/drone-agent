@@ -90,7 +90,7 @@ describe('createSessionManager', () => {
   it('skips a head summary and drops the oldest non-summary turns after it', () => {
     const session = createSessionManager();
     session.appendUserMessage('a');
-    session.prependSystemTurn('S', { kind: 'summary' });
+    session.prependHeadTurn('S', { kind: 'summary' });
     // Order is now [S, a] — summary is the head.
 
     const dropped = session.dropOldestNonSummaryTurns(5);
@@ -102,7 +102,7 @@ describe('createSessionManager', () => {
     const session = createSessionManager();
     session.appendUserMessage('a');
     session.appendUserMessage('b');
-    session.prependSystemTurn('S', { kind: 'summary' });
+    session.prependHeadTurn('S', { kind: 'summary' });
     // Order is now [S, a, b].
 
     const dropped = session.dropOldestNonSummaryTurns(1);
@@ -115,8 +115,8 @@ describe('createSessionManager', () => {
 
   it('exposes summary turns separately', () => {
     const session = createSessionManager();
-    session.prependSystemTurn('first summary', { kind: 'summary' });
-    session.prependSystemTurn('second summary', { kind: 'summary' });
+    session.prependHeadTurn('first summary', { kind: 'summary' });
+    session.prependHeadTurn('second summary', { kind: 'summary' });
     session.appendUserMessage('hello');
 
     expect(session.getSummaryTurns()).toHaveLength(2);
@@ -125,8 +125,8 @@ describe('createSessionManager', () => {
 
   it('stores consecutive summary turns chronologically, oldest first', () => {
     const session = createSessionManager();
-    session.prependSystemTurn('first summary', { kind: 'summary' });
-    session.prependSystemTurn('second summary', { kind: 'summary' });
+    session.prependHeadTurn('first summary', { kind: 'summary' });
+    session.prependHeadTurn('second summary', { kind: 'summary' });
 
     expect(session.getTurns().map(t => t.messages[0].content)).toEqual([
       'first summary',
@@ -141,9 +141,9 @@ describe('createSessionManager', () => {
   it('keeps the summary block contiguous at the head across appends', () => {
     const session = createSessionManager();
     session.appendUserMessage('u1');
-    session.prependSystemTurn('S1', { kind: 'summary' });
+    session.prependHeadTurn('S1', { kind: 'summary' });
     session.appendUserMessage('u2');
-    session.prependSystemTurn('S2', { kind: 'summary' });
+    session.prependHeadTurn('S2', { kind: 'summary' });
     session.appendUserMessage('u3');
 
     // Summaries form one contiguous chronological block ahead of live turns,
@@ -159,7 +159,7 @@ describe('createSessionManager', () => {
 
   it('drops a summary turn by id and returns it', () => {
     const session = createSessionManager();
-    const summary = session.prependSystemTurn('summary', { kind: 'summary' });
+    const summary = session.prependHeadTurn('summary', { kind: 'summary' });
     session.appendUserMessage('user');
 
     const dropped = session.dropSummaryTurnById(summary.id);
@@ -200,7 +200,7 @@ describe('createSessionManager', () => {
     session.appendUserMessage('a');
     session.appendUserMessage('b');
     session.appendUserMessage('c');
-    const summary = session.prependSystemTurn('summary', { kind: 'summary' });
+    const summary = session.prependHeadTurn('summary', { kind: 'summary' });
 
     const removed = session.dropTurnsByIds([
       summary.id,
@@ -224,7 +224,7 @@ describe('createSessionManager', () => {
   it('prepends system turns as the new head', () => {
     const session = createSessionManager();
     session.appendUserMessage('user');
-    const turn = session.prependSystemTurn('system prompt', {
+    const turn = session.prependHeadTurn('system prompt', {
       kind: 'summary',
     });
     expect(turn.kind).toBe('summary');
@@ -237,7 +237,7 @@ describe('createSessionManager', () => {
     const session = createSessionManager();
     session.appendUserMessage('a');
     session.appendAssistantMessage('A');
-    session.prependSystemTurn('sys');
+    session.prependHeadTurn('sys');
     session.clearSession();
     expect(session.getMessages()).toEqual([]);
     expect(session.getTurns()).toEqual([]);
@@ -248,5 +248,25 @@ describe('createSessionManager', () => {
     session.appendAssistantMessage('a');
     expect(session.getMessages().length).toBeGreaterThan(0);
     expect(session.getTurns().length).toBeGreaterThan(0);
+  });
+});
+
+describe('summary turn role', () => {
+  it('stores a summary turn as a USER message, not a system message', () => {
+    const session = createSessionManager();
+    session.prependHeadTurn('<session-summary>body</session-summary>', {
+      kind: 'summary',
+    });
+
+    const [turn] = session.getTurns();
+    expect(turn.messages[0].role).toBe('user');
+  });
+
+  it('still stores a plain head turn as a SYSTEM message', () => {
+    const session = createSessionManager();
+    session.prependHeadTurn('an instruction', {});
+
+    const [turn] = session.getTurns();
+    expect(turn.messages[0].role).toBe('system');
   });
 });
