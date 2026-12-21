@@ -213,6 +213,60 @@ function resolveRequestNodeIdUncached(req: FastifyRequest): string | undefined {
 }
 
 /**
+ * Explain WHY `resolveCertNodeId` rejected a request, for the 401 log line.
+ *
+ * Deliberately separate from `resolveCertNodeId`: that runs on every request
+ * and must stay cheap, so this is called only on the failure path. Everything
+ * returned is public material (SHA-256 fingerprints and CNs) -- never a secret.
+ *
+ * The fields map 1:1 onto the branches `resolveCertNodeId` tries, so a logged
+ * diagnosis names the branch that failed instead of just "no cert resolved".
+ */
+export interface CertResolutionDiagnosis {
+  /** True when a certificate was presented on the socket at all. */
+  certPresented: boolean;
+  /** True when the presented chain validates against the CA bundle. */
+  authorized: boolean;
+  /** SHA-256 (hex) of the presented leaf SPKI key. */
+  presentedFingerprint?: string;
+  /** CN of the presented leaf. */
+  commonName?: string;
+  /** Node resolved by the identity profile (registered leaf public key). */
+  identityMatch?: string;
+  /** Stored ACTIVE session key fingerprint for the CN node, if any. */
+  activeSessionFingerprint?: string;
+  /** True when the CN names a node that exists in beacon_trust. */
+  commonNameRegistered?: boolean;
+}
+
+export function diagnoseCertResolution(
+  req: FastifyRequest
+): CertResolutionDiagnosis {
+  const publicKey = getClientCertPublicKeyBase64(req);
+  const fingerprint = getClientCertFingerprint(req);
+  const commonName = getClientCertCommonName(req);
+
+  const diagnosis: CertResolutionDiagnosis = {
+    certPresented: Boolean(publicKey || fingerprint),
+    authorized: isClientCertAuthorized(req),
+    presentedFingerprint: publicKey
+      ? fingerprintPublicKey(publicKey)
+      : undefined,
+    commonName,
+  };
+
+  if (publicKey) {
+    diagnosis.identityMatch = getBeaconTrustByPublicKey(publicKey)?.beaconId;
+  }
+  if (commonName) {
+    diagnosis.commonNameRegistered = Boolean(getBeaconTrust(commonName));
+    diagnosis.activeSessionFingerprint =
+      getSessionKey(commonName)?.publicKeyFingerprint;
+  }
+  return diagnosis;
+}
+
+/**
  * Create an onRequest hook that authenticates requests to the coordinator's
  * primary API via mutual TLS. The presented client certificate must chain to
  * the swarm CA and its leaf public key must resolve to a registered node
@@ -269,6 +323,16 @@ export function createMtlsMiddleware(opts?: { httpsEnabled?: boolean }) {
 
     const beaconId = resolveCertNodeId(req);
     if (!beaconId) {
+      // Previously this 401 carried no reason at all, so a sync that silently
+      // stopped resolving its client certificate was indistinguishable from
+      // "no cert presented" -- and every caller downstream gates on a soft
+      // empty result, so nothing else surfaced it either. Log which of the two
+      // resolution branches failed. Only public material (SHA-256
+      // fingerprints, CNs) is logged, never a key.
+      logger.warn(
+        `401 on ${req.method} ${req.url}: client certificate did not resolve ` +
+          `to a registered node: ${JSON.stringify(diagnoseCertResolution(req))}`
+      );
       return reply.code(401).send({
         error: 'Unauthorized',
         message: 'A valid client certificate is required',

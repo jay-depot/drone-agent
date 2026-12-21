@@ -1,6 +1,7 @@
-import { describe, expect, it, beforeEach, afterEach } from 'vitest';
+import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { setupDb, teardownDb } from './setup.js';
+import { logger } from '../src/logger.js';
 import {
   createMtlsMiddleware,
   getClientCertFingerprint,
@@ -9,6 +10,7 @@ import {
   resolveCertNodeId,
   resolveRequestNodeId,
   fingerprintPublicKey,
+  diagnoseCertResolution,
 } from '../src/mtls.js';
 import {
   registerBeaconTrust,
@@ -529,5 +531,102 @@ describe('createMtlsMiddleware', () => {
       reply
     );
     expect(reply._code()).toBe(401);
+  });
+});
+
+describe('diagnoseCertResolution', () => {
+  const PK = Buffer.from('spki-der-diagnose').toString('base64');
+  const SESSION_PK = Buffer.from('spki-der-diagnose-session').toString('base64');
+
+  it('names "no certificate presented" when the socket carries none', () => {
+    const d = diagnoseCertResolution(makeReq('/api/personas', 'GET'));
+    expect(d.certPresented).toBe(false);
+    expect(d.authorized).toBe(false);
+    expect(d.presentedFingerprint).toBeUndefined();
+    expect(d.identityMatch).toBeUndefined();
+  });
+
+  it('reports an unregistered identity key: presented, not matching', () => {
+    const stranger = Buffer.from('spki-der-unregistered').toString('base64');
+    const d = diagnoseCertResolution(
+      makeReq('/api/personas', 'GET', undefined, {}, stranger, true)
+    );
+    expect(d.certPresented).toBe(true);
+    expect(d.authorized).toBe(true);
+    expect(d.presentedFingerprint).toBe(fingerprintPublicKey(stranger));
+    expect(d.identityMatch).toBeUndefined();
+  });
+
+  it('reports a displaced session key: CN registered but fingerprint differs', () => {
+    registerBeaconTrust({
+      id: 'diag-node',
+      name: 'Diag',
+      host: '10.0.0.1',
+      port: 3457,
+      publicKey: PK,
+      fingerprintConfirmed: true,
+    });
+    approveBeaconById('diag-node');
+    // The ACTIVE key is a different one; the presented key is not it.
+    setSessionKey('diag-node', fingerprintPublicKey(SESSION_PK));
+    const presented = Buffer.from('spki-der-stale').toString('base64');
+
+    const d = diagnoseCertResolution(
+      makeReq('/api/personas', 'GET', undefined, {}, presented, true, 'diag-node')
+    );
+    expect(d.certPresented).toBe(true);
+    expect(d.authorized).toBe(true);
+    expect(d.commonName).toBe('diag-node');
+    expect(d.commonNameRegistered).toBe(true);
+    expect(d.presentedFingerprint).toBe(fingerprintPublicKey(presented));
+    expect(d.activeSessionFingerprint).toBe(
+      fingerprintPublicKey(SESSION_PK)
+    );
+    // The two fingerprints differ -- which is exactly the displacement signal
+    // the bare 401 used to hide.
+    expect(d.presentedFingerprint).not.toBe(d.activeSessionFingerprint);
+  });
+
+  it('reports a non-CA certificate as presented-but-unauthorized', () => {
+    const d = diagnoseCertResolution(
+      makeReq('/api/personas', 'GET', undefined, {}, PK, false, 'ambiorix')
+    );
+    expect(d.certPresented).toBe(true);
+    expect(d.authorized).toBe(false);
+  });
+});
+
+describe('mTLS 401 emits a diagnosis (wiring proof)', () => {
+  it('logs the presented fingerprint and branch failure on an unresolvable cert', async () => {
+    const warn = vi.spyOn(logger, 'warn');
+    const stranger = Buffer.from('spki-der-wiring').toString('base64');
+    const middleware = createMtlsMiddleware({ httpsEnabled: true });
+    const reply = makeReply();
+
+    await middleware(
+      makeReq('/api/config/distribution', 'GET', undefined, {}, stranger, true),
+      reply
+    );
+
+    expect(reply._code()).toBe(401);
+    // The bare 401 is unchanged; what is new is that the reason is logged.
+    const line = warn.mock.calls.map(c => String(c[0])).join('\n');
+    expect(line).toContain('/api/config/distribution');
+    expect(line).toContain(fingerprintPublicKey(stranger));
+    expect(line).toContain('"certPresented":true');
+    warn.mockRestore();
+  });
+
+  it('logs certPresented:false when no certificate was presented', async () => {
+    const warn = vi.spyOn(logger, 'warn');
+    const middleware = createMtlsMiddleware({ httpsEnabled: true });
+    const reply = makeReply();
+
+    await middleware(makeReq('/api/personas', 'GET'), reply);
+
+    expect(reply._code()).toBe(401);
+    const line = warn.mock.calls.map(c => String(c[0])).join('\n');
+    expect(line).toContain('"certPresented":false');
+    warn.mockRestore();
   });
 });
