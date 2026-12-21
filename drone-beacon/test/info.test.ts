@@ -39,6 +39,7 @@ describe('GET /info', () => {
       coordinatorHost: 'coord.example',
       coordinatorPort: 3456,
       coordinatorLink: { configured: false, connected: false },
+      sessionKeyDisplacedAt: null,
     });
   });
 
@@ -60,6 +61,21 @@ describe('GET /info', () => {
     });
   });
 
+  it('reports a session-key displacement stamp in /info', async () => {
+    setBeaconInfo({
+      id: 'beacon-3',
+      name: 'home-office',
+      coordinatorHost: 'coord.example',
+      coordinatorPort: 3456,
+    });
+    const { setSessionKeyDisplaced } = await import('../src/beacon-info.js');
+    setSessionKeyDisplaced(123456);
+
+    const res = await app.inject({ method: 'GET', url: '/info' });
+    const body = JSON.parse(res.body);
+    expect(body.sessionKeyDisplacedAt).toBe(123456);
+  });
+
   it('defaults to unknown identity with no coordinator', async () => {
     setBeaconInfo({
       id: 'unknown',
@@ -76,6 +92,7 @@ describe('GET /info', () => {
       coordinatorHost: null,
       coordinatorPort: null,
       coordinatorLink: { configured: false, connected: false },
+      sessionKeyDisplacedAt: null,
     });
   });
 });

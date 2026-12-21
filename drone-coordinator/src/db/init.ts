@@ -212,6 +212,13 @@ export function initDatabase(dataPath: string): Database.Database {
       read_count   INTEGER NOT NULL DEFAULT 0,
       last_read_at INTEGER NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS node_session_keys (
+      identity_id              TEXT PRIMARY KEY,
+      public_key_fingerprint   TEXT NOT NULL,
+      issued_at                INTEGER NOT NULL,
+      updated_at               INTEGER NOT NULL
+    );
   `);
 
   // Idempotent migration: add lastExamined to existing insights tables.

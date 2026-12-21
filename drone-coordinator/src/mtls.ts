@@ -1,6 +1,10 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import crypto from 'node:crypto';
-import { getBeaconTrust, getBeaconTrustByPublicKey } from './db/index.js';
+import {
+  getBeaconTrust,
+  getBeaconTrustByPublicKey,
+  getSessionKey,
+} from './db/index.js';
 import { logger } from './logger.js';
 
 /**
@@ -58,16 +62,62 @@ export function getClientCertPublicKeyBase64(
 }
 
 /**
- * Resolve a node id from the presented client certificate: the leaf public
- * key is the only identity proof (a CA-issued cert wraps the node's
- * registered Ed25519 key, ADR 317). A certificate that does not resolve to a
- * registered public key proves nothing.
+ * Extract the presented client certificate's subject common name. A session
+ * certificate carries `CN=<nodeId>` (ADR 333). Returns undefined when no
+ * certificate was presented.
+ */
+export function getClientCertCommonName(
+  req: FastifyRequest
+): string | undefined {
+  const socket = req.socket as unknown as {
+    getPeerCertificate?: () => { subject?: { CN?: string } } | false;
+  };
+  const cert = socket.getPeerCertificate?.();
+  if (!cert || typeof cert === 'boolean') return undefined;
+  return cert.subject?.CN || undefined;
+}
+
+/**
+ * The SHA-256 fingerprint (hex) of a base64-encoded SPKI DER public key — the
+ * form both `beacon_trust.public_key` and a CA-issued certificate's leaf key
+ * take. Matches the value stored in `node_session_keys`.
+ */
+export function fingerprintPublicKey(publicKeyBase64: string): string {
+  return crypto
+    .createHash('sha256')
+    .update(Buffer.from(publicKeyBase64, 'base64'))
+    .digest('hex');
+}
+
+/**
+ * Resolve a node id from the presented client certificate. Two paths, in
+ * order (ADR 317, ADR 333):
+ *
+ * 1. The leaf public key is the registered identity key of a node
+ *    (`beacon_trust.public_key`) — the identity profile.
+ * 2. The certificate chains to the CA and its CN names the node — the session
+ *    profile. The presented key must be the ACTIVE session key for that
+ *    identity, so a displaced key stops resolving on the next request.
+ *
+ * A certificate that resolves to neither path proves nothing.
  */
 export function resolveCertNodeId(req: FastifyRequest): string | undefined {
   const publicKey = getClientCertPublicKeyBase64(req);
-  if (!publicKey) return undefined;
-  const byKey = getBeaconTrustByPublicKey(publicKey);
-  return byKey?.beaconId;
+  if (publicKey) {
+    const byKey = getBeaconTrustByPublicKey(publicKey);
+    if (byKey) return byKey.beaconId;
+  }
+  if (isClientCertAuthorized(req)) {
+    const cn = getClientCertCommonName(req);
+    if (cn && getBeaconTrust(cn)) {
+      const active = getSessionKey(cn);
+      const presented = publicKey ? fingerprintPublicKey(publicKey) : undefined;
+      if (active && presented && active.publicKeyFingerprint === presented) {
+        return cn;
+      }
+    }
+  }
+  return undefined;
 }
 
 /** True when the presented client certificate chains to a CA the server

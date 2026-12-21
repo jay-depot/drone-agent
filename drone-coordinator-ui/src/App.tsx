@@ -10,6 +10,7 @@ import {
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { ErrorBoundary } from '@/components/error-boundary';
+import { SessionKeyAlertBar } from '@/components/session-key-alert-bar';
 import { ToastProvider } from '@/hooks/use-toast';
 import { WebSocketProvider } from '@/hooks/use-websocket';
 import { AuthProvider, useAuth } from '@/hooks/use-auth';
@@ -160,6 +161,7 @@ function AppLayout() {
 
       {/* Main content */}
       <main className="flex-1 overflow-auto p-6">
+        <SessionKeyAlertBar />
         <KeyedErrorBoundary>
           <Routes>
             <Route path="/" element={<TopologyPage />} />

@@ -16,10 +16,17 @@ export interface PinnedFetchOptions {
   expectedCertPem?: string;
   tlsIdentity?: { certPem: string; keyPem: string };
   timeoutMs?: number;
+  /**
+   * Invoked when a response carries status 401 — the presented session key no
+   * longer resolves (displaced or expired). The holder reissues from here
+   * (ADR 333 D9). Best-effort: a throwing callback never fails the request.
+   */
+  onUnauthorized?: () => void;
 }
 
 export function createPinnedFetch(options: PinnedFetchOptions): typeof fetch {
-  const { baseUrl, expectedCertPem, tlsIdentity, timeoutMs } = options;
+  const { baseUrl, expectedCertPem, tlsIdentity, timeoutMs, onUnauthorized } =
+    options;
   const urlObj = new URL(baseUrl);
   const isHttps = urlObj.protocol === 'https:';
 
@@ -59,7 +66,9 @@ export function createPinnedFetch(options: PinnedFetchOptions): typeof fetch {
         // is not needed. The self-signed leaf is its own root; no other
         // certificate chains to it.
         o.checkServerIdentity = () => undefined;
-        if (tlsIdentity) {
+        // The session-key holder starts empty and is filled after issuance, so
+        // present a client cert only once one exists (ADR 333).
+        if (tlsIdentity?.certPem && tlsIdentity?.keyPem) {
           o.cert = tlsIdentity.certPem;
           o.key = tlsIdentity.keyPem;
         }
@@ -70,6 +79,13 @@ export function createPinnedFetch(options: PinnedFetchOptions): typeof fetch {
         res.on('data', (chunk: Buffer) => chunks.push(chunk));
         res.on('end', () => {
           const bodyBuffer = Buffer.concat(chunks);
+          if (res.statusCode === 401 && onUnauthorized) {
+            try {
+              onUnauthorized();
+            } catch {
+              // A reissue trigger must never fail the request.
+            }
+          }
           resolve(
             new Response(bodyBuffer, {
               status: res.statusCode ?? 500,
@@ -109,12 +125,14 @@ export function createCoordinatorFetch(
   baseUrl: string,
   expectedCoordinatorCertPem?: string,
   tlsIdentity?: { certPem: string; keyPem: string },
-  timeoutMs?: number
+  timeoutMs?: number,
+  onUnauthorized?: () => void
 ): typeof fetch {
   return createPinnedFetch({
     baseUrl,
     expectedCertPem: expectedCoordinatorCertPem,
     tlsIdentity,
     timeoutMs,
+    onUnauthorized,
   });
 }

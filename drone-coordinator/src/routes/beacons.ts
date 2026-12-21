@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify';
+import type { FastifyReply } from 'fastify';
 import { publishMutationEvent } from '../ws-pubsub.js';
 import { EXTENSION_PROTOCOL_VERSION } from 'drone-core';
 import { evaluateClientCertProof } from '../mtls.js';
@@ -19,7 +20,84 @@ import {
   signCsr,
   csrPublicKeyBase64,
 } from 'drone-swarm-common';
-import { getSwarmCa, getClientCertTtlHours } from '../ca.js';
+import {
+  getSwarmCa,
+  getClientCertTtlHours,
+  getSessionCertTtlHours,
+} from '../ca.js';
+import { fingerprintPublicKey } from '../mtls.js';
+import { isBeaconConnected } from '../beacon-ws.js';
+import { reportSessionKeyReplacement } from '../session-displacement.js';
+
+interface SessionIssueRequest {
+  nodeId: string;
+  timestamp: number;
+  csrPem: string;
+  sig: string;
+  csrPubKey: string;
+}
+
+/**
+ * Issue a session key (ADR 333). The CSR holds an ephemeral public key with
+ * no trust row, so the node is resolved by `nodeId`. The request is
+ * authenticated by an identity-key signature over
+ * `${nodeId}:${timestamp}:${csrPem}`, verified before the CA signs. A
+ * replacement for an identity already holding a session key is classified by
+ * the displacement detector.
+ */
+async function issueSessionKey(
+  req: SessionIssueRequest,
+  reply: FastifyReply
+): Promise<unknown> {
+  const ca = getSwarmCa();
+  if (!ca) {
+    return reply
+      .code(500)
+      .send({ error: 'Swarm CA not loaded', code: 'CA_NOT_LOADED' });
+  }
+  const trust = db.getBeaconTrust(req.nodeId);
+  if (!trust) {
+    return reply.code(404).send({
+      error: 'No registered node with this id',
+      code: 'NODE_NOT_REGISTERED',
+    });
+  }
+  if (trust.status !== 'approved') {
+    return reply.code(403).send({
+      error: 'Node is not approved yet',
+      code: 'NODE_NOT_APPROVED',
+    });
+  }
+  if (Math.abs(Date.now() - req.timestamp) > 5 * 60_000) {
+    return reply.code(400).send({
+      error: 'timestamp skew too large',
+      code: 'STALE_REQUEST',
+    });
+  }
+  if (
+    !verifyBeaconSignature(
+      trust.publicKey,
+      `${req.nodeId}:${req.timestamp}:${req.csrPem}`,
+      req.sig
+    )
+  ) {
+    return reply.code(400).send({
+      error: 'Invalid signature',
+      code: 'INVALID_SIGNATURE',
+    });
+  }
+  const issued = await signCsr(ca, req.csrPem, getSessionCertTtlHours());
+  const fingerprint = fingerprintPublicKey(req.csrPubKey);
+  const previous = db.setSessionKey(req.nodeId, fingerprint);
+  if (previous && previous.publicKeyFingerprint !== fingerprint) {
+    reportSessionKeyReplacement(req.nodeId, isBeaconConnected(req.nodeId));
+  }
+  return reply.code(201).send({
+    beaconId: trust.beaconId,
+    certPem: issued.certPem,
+    notAfter: issued.notAfter,
+  });
+}
 
 export default function beaconRoutes(app: FastifyInstance) {
   // === Beacon Routes (Legacy - for backwards compatibility) ===
@@ -229,7 +307,13 @@ export default function beaconRoutes(app: FastifyInstance) {
   app.post<{ Body: IssueClientCertBody }>(
     '/beacons/trust/issue',
     async (request, reply) => {
-      const { nodeId, timestamp, csrPem, sig } = request.body ?? {};
+      const {
+        nodeId,
+        timestamp,
+        csrPem,
+        sig,
+        profile = 'identity',
+      } = request.body ?? {};
       if (!nodeId || typeof timestamp !== 'number' || !csrPem || !sig) {
         return reply.code(400).send({
           error: 'nodeId, timestamp, csrPem and sig are required',
@@ -250,6 +334,12 @@ export default function beaconRoutes(app: FastifyInstance) {
           error: 'Malformed CSR',
           code: 'INVALID_CSR',
         });
+      }
+      if (profile === 'session') {
+        return issueSessionKey(
+          { nodeId, timestamp, csrPem, sig, csrPubKey },
+          reply
+        );
       }
       const trust = db.getBeaconTrustByPublicKey(csrPubKey);
       if (!trust) {

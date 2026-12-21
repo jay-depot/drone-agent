@@ -78,12 +78,15 @@ export interface CoordinatorClient {
   confirmFingerprint(): Promise<void>;
   pollForApproval(): Promise<BeaconStatusResponse>;
   /**
-   * Ask the coordinator's CA to sign a CSR for this node's identity key
-   * (ADR 317). Returns undefined when the node is not (yet) approved or the
-   * coordinator is unreachable — the enrollment timer retries.
+   * Ask the coordinator's CA to sign a session CSR for this node (ADR 333).
+   * The request is pre-signed by the identity key over
+   * `${nodeId}:${timestamp}:${csrPem}`. Returns undefined when the node is not
+   * (yet) approved or the coordinator is unreachable — the holder retries.
    */
   issueClientCert(
-    csrPem: string
+    csrPem: string,
+    sig: string,
+    timestamp: number
   ): Promise<{ certPem: string; notAfter: number } | undefined>;
   heartbeat(): Promise<void>;
   fetchPersonas(): Promise<Persona[]>;
@@ -236,6 +239,12 @@ export interface CoordinatorClientOptions {
   expectedCoordinatorCertPem?: string;
   /** Request timeout for outbound coordinator HTTP calls, in milliseconds. */
   timeoutMs?: number;
+  /**
+   * Invoked when a coordinator call answers 401 — the presented session key no
+   * longer resolves (displaced or expired). The holder reissues from here
+   * (ADR 333 D9).
+   */
+  onUnauthorized?: () => void;
 }
 
 export function createCoordinatorClient(
@@ -248,7 +257,8 @@ export function createCoordinatorClient(
     baseUrl,
     options.expectedCoordinatorCertPem,
     options.clientCert ?? options.tlsIdentity,
-    options.timeoutMs
+    options.timeoutMs,
+    options.onUnauthorized
   );
 
   return {
@@ -323,13 +333,10 @@ export function createCoordinatorClient(
     },
 
     async issueClientCert(
-      csrPem: string
+      csrPem: string,
+      sig: string,
+      timestamp: number
     ): Promise<{ certPem: string; notAfter: number } | undefined> {
-      const timestamp = Date.now();
-      const signature = signBeaconPayload(
-        options.identity.privateKeyPem,
-        `${config.beaconId}:${timestamp}:${csrPem}`
-      );
       try {
         const res = await cfetch(`${baseUrl}/api/beacons/trust/issue`, {
           method: 'POST',
@@ -338,18 +345,19 @@ export function createCoordinatorClient(
             nodeId: config.beaconId,
             timestamp,
             csrPem,
-            sig: signature,
+            sig,
+            profile: 'session',
           }),
         });
         if (!res.ok) {
           logger.warn(
-            `Client-cert issuance unavailable: ${res.status} (node may be pending approval)`
+            `Session-key issuance unavailable: ${res.status} (node may be pending approval)`
           );
           return undefined;
         }
         return (await res.json()) as { certPem: string; notAfter: number };
       } catch (err) {
-        logger.warn(`Client-cert issuance failed: ${err}`);
+        logger.warn(`Session-key issuance failed: ${err}`);
         return undefined;
       }
     },

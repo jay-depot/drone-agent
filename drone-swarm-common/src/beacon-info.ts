@@ -22,4 +22,12 @@ export type BeaconInfo = {
   coordinatorPort: number | null;
   /** Live state of the beacon-to-coordinator reverse channel. */
   coordinatorLink: CoordinatorLinkStatus;
+  /**
+   * Epoch ms of the last session-key displacement the beacon observed, or
+   * null. A displacement means the coordinator saw a second session key for
+   * this node's identity while the previous one was still live (ADR 333). The
+   * agent surfaces this as a TUI alert. Optional: a beacon that never
+   * displaced a key, or an older beacon, omits it.
+   */
+  sessionKeyDisplacedAt?: number | null;
 };

@@ -68,6 +68,12 @@ export {
 } from './pre-approval-tokens.js';
 export type { PreApprovalTokenRow } from './pre-approval-tokens.js';
 export {
+  getSessionKey,
+  setSessionKey,
+  clearSessionKey,
+} from './session-keys.js';
+export type { SessionKeyRow } from './session-keys.js';
+export {
   createBeaconSession,
   getBeaconSession,
   listBeaconSessions,

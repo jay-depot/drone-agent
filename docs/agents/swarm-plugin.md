@@ -263,32 +263,66 @@ To rotate the certificate (e.g. after a reinstall, or to regenerate a compromise
 When the coordinator link is HTTPS, the coordinator holds a separate Ed25519
 certificate authority (`coordinator-ca-key.pem` / `coordinator-ca-cert.pem` in
 its config directory) and issues short-lived X.509 **client** certificates to
-every swarm node. A node's CSR wraps its existing Ed25519 identity key — no
-second keypair exists, and the cert file on the node (`node-client-cert.pem`)
-is only a cache; the durable credential is the identity file.
+every swarm node.
 
-- **Issuance** — `POST /api/beacons/trust/issue` (mTLS-exempt, so renewal never
-  deadlocks on an expired cert). The node signs `${nodeId}:${timestamp}:${csrPem}`
-  with its identity key; the coordinator verifies the signature BEFORE signing
-  (5-minute freshness window) and only for rows with `status === 'approved'`.
-  Leaf lifetime is `ca.clientCertTtlHours` (default 24 h). Redemption of a
-  pre-approval token also issues when the redeem body carries a CSR (ADR 258).
+A node's wire credential is a **session key** (ADR
+[333](../adr/333-ram-only-session-keys.md)). The node mints an ephemeral Ed25519
+key pair in memory, wraps its public half in a CSR (`CN=<nodeId>`), and asks the
+coordinator to sign it. The ephemeral **private** key never touches the disk: it
+lives only in a RAM holder for the life of the process, and a restart mints a
+new key. The durable identity key stays in the identity file and is used only to
+sign issuance requests. The retired `node-client-cert.pem` cache is gone.
+
+- **Issuance** — `POST /api/beacons/trust/issue` (mTLS-exempt, so issuance never
+  deadlocks on an expired cert). The body carries `profile: 'session'`. The CSR
+  holds an ephemeral key with no trust row, so the coordinator resolves the node
+  by `nodeId` and authenticates the request with the **identity-key** signature
+  over `${nodeId}:${timestamp}:${csrPem}` (5-minute freshness window), verified
+  BEFORE signing and only for rows with `status === 'approved'`. Leaf lifetime is
+  `ca.sessionCertTtlHours` (default 1 h). An identity profile (the default) still
+  resolves the CSR by its own public key against `beacon_trust` and keeps the
+  24 h `ca.clientCertTtlHours` lifetime.
 - **Resolution** — the coordinator resolves an inbound client certificate by its
-  leaf public key against `beacon_trust.public_key` only. A certificate that does
-  not chain to the swarm CA, or whose leaf key is unregistered, proves nothing
-  and is treated as no certificate presented. At registration, a CA-issued cert
-  whose leaf public key matches the claimed `publicKey` passes (the server trusts
-  the swarm CA bundle, so `socket.authorized` is the chain proof); a CA cert that
-  wraps a different key is rejected with 403.
-- **Renewal** — the beacon re-issues when less than half the cert's lifetime
-  remains (checked every `min(span/4, 1h)`; every 60 s while unenrolled or
-  over a plain-HTTP link, fail-soft). The cert is swapped into a mutable holder
-  that the pinned fetch reads per request, so renewal needs no restart.
+  leaf public key against `beacon_trust.public_key` (identity profile), or — when
+  the certificate chains to the swarm CA and its `CN` names a node — by the
+  **active** session key for that node. A certificate that does not chain to the
+  swarm CA proves nothing and is treated as no certificate presented. At
+  registration, a CA-issued cert whose leaf public key matches the claimed
+  `publicKey` passes (the server trusts the swarm CA bundle, so `socket.authorized`
+  is the chain proof); a CA cert that wraps a different key is rejected with 403.
+- **One active key per identity** — the coordinator stores only the active
+  session key's public fingerprint (`node_session_keys`). A second issuance for
+  an identity displaces the first, and the displaced key stops resolving on the
+  **next** request (the "one active key" rule is enforced at presentation time,
+  not only at issuance). This turns a stolen-identity attack into a detectable
+  event: the attacker and the rightful owner displace each other.
+- **Displacement is loud** — when a replacement happens while the previous key
+  still has a live reverse-channel connection, or when replacements exceed a
+  rate threshold within a minute, the coordinator publishes a
+  `node.sessionKeyDisplaced` event (the coordinator UI shows it in its alert
+  bar, and the beacon stamps `sessionKeyDisplacedAt` in `GET /info` so a
+  connected agent TUI warns). A clean restart (no live connection, one
+  replacement) logs at info and stays silent.
+- **Recovery** — a node that holds a displaced key is answered 401. The holder
+  reissues immediately on the 401 and keeps running (a reissue is not a fatal
+  error). Renewal otherwise rides a `min(span/4, 1 h)` timer, and the key is
+  swapped into a mutable holder that the pinned fetch and the reverse-channel
+  WebSocket read per request, so renewal needs no restart.
+- **Startup order** — the beacon issues its session key BEFORE it opens the
+  reverse-channel WebSocket and before it registers (ADR 333 D6). On plain HTTP
+  the node claims its id (ADR 257) and no key is issued.
 - **Rotation** — the FIRST block of `coordinator-ca-cert.pem` is the signing
   CA. To rotate: make the new CA the first block and keep the old cert in the
   bundle — the server trusts the whole bundle, issuance signs with the new CA,
   and old-cert clients keep working until their leaf lapses. Clients pin the
   coordinator's server leaf (see below), never the CA.
+
+> **Scope:** a session key is a **connection credential**, not content
+> encryption. Session content stays in cleartext on the coordinator
+> (`swarm_events`, `blobs/`) and in the beacon `outbox`. A stolen identity key
+> can still authenticate and read stored content. Content access gating is a
+> separate, later plan; content encryption is rejected (it would break the FTS
+> index, the transcript, and the chat feed).
 
 ## Agent-to-beacon TLS trust
 

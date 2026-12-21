@@ -304,7 +304,10 @@ describe('validateConfigFile', () => {
   it('accepts a valid ca block and fills the default', () => {
     expect(validateConfigFile({ ca: { clientCertTtlHours: 12 } })).toEqual([]);
     expect(validateConfigFile({ ca: {} })).toEqual([]);
-    expect(defaultCaConfig()).toEqual({ clientCertTtlHours: 24 });
+    expect(defaultCaConfig()).toEqual({
+      clientCertTtlHours: 24,
+      sessionCertTtlHours: 1,
+    });
   });
 
   it('accepts a valid localNodeDirs array', () => {

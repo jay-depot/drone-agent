@@ -106,11 +106,13 @@ export function defaultRankingConfig(): RankingConfig {
 export interface CaConfig {
   /** Leaf cert lifetime in hours. Defaults to 24. */
   clientCertTtlHours?: number;
+  /** Session-key leaf lifetime in hours. Defaults to 1. */
+  sessionCertTtlHours?: number;
 }
 
 /** Default CA config. 24 h leaves keep a stolen-cert window bounded. */
 export function defaultCaConfig(): CaConfig {
-  return { clientCertTtlHours: 24 };
+  return { clientCertTtlHours: 24, sessionCertTtlHours: 1 };
 }
 
 /**
@@ -391,17 +393,19 @@ function validateCa(ca: unknown, errors: string[]): void {
     return;
   }
   for (const key of Object.keys(ca)) {
-    if (key !== 'clientCertTtlHours') {
+    if (key !== 'clientCertTtlHours' && key !== 'sessionCertTtlHours') {
       errors.push(`unknown key "ca.${key}"`);
     }
   }
-  if (
-    ca.clientCertTtlHours !== undefined &&
-    (typeof ca.clientCertTtlHours !== 'number' ||
-      !Number.isFinite(ca.clientCertTtlHours) ||
-      ca.clientCertTtlHours <= 0)
-  ) {
-    errors.push('"ca.clientCertTtlHours" must be a positive finite number');
+  for (const key of ['clientCertTtlHours', 'sessionCertTtlHours'] as const) {
+    if (
+      ca[key] !== undefined &&
+      (typeof ca[key] !== 'number' ||
+        !Number.isFinite(ca[key]) ||
+        (ca[key] as number) <= 0)
+    ) {
+      errors.push(`"ca.${key}" must be a positive finite number`);
+    }
   }
 }
 

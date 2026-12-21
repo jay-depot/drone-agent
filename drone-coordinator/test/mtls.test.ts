@@ -8,8 +8,13 @@ import {
   evaluateClientCertProof,
   resolveCertNodeId,
   resolveRequestNodeId,
+  fingerprintPublicKey,
 } from '../src/mtls.js';
-import { registerBeaconTrust, approveBeaconById } from '../src/db/index.js';
+import {
+  registerBeaconTrust,
+  approveBeaconById,
+  setSessionKey,
+} from '../src/db/index.js';
 
 function makeReq(
   url: string,
@@ -17,7 +22,8 @@ function makeReq(
   certFingerprint?: string,
   headers: Record<string, string> = {},
   certPublicKeyBase64?: string,
-  authorized?: boolean
+  authorized?: boolean,
+  certCn?: string
 ) {
   return {
     url,
@@ -26,12 +32,13 @@ function makeReq(
     socket: {
       ...(authorized !== undefined ? { authorized } : {}),
       getPeerCertificate: () =>
-        certFingerprint || certPublicKeyBase64
+        certFingerprint || certPublicKeyBase64 || certCn
           ? {
               ...(certFingerprint ? { fingerprint256: certFingerprint } : {}),
               ...(certPublicKeyBase64
                 ? { pubkey: Buffer.from(certPublicKeyBase64, 'base64') }
                 : {}),
+              ...(certCn ? { subject: { CN: certCn } } : {}),
             }
           : false,
     },
@@ -137,6 +144,70 @@ describe('certificate public-key resolution', () => {
       'unregistered-key'
     );
     expect(resolveRequestNodeId(unknownReq)).toBeUndefined();
+  });
+
+  describe('session-key (CN) resolution', () => {
+    const SESSION_PK = Buffer.from('spki-der-session').toString('base64');
+    const OTHER_PK = Buffer.from('spki-der-other').toString('base64');
+
+    it('resolves a CA-issued session cert whose CN names an approved node and whose key is active', () => {
+      registerWithKey('session-node', PK_A);
+      setSessionKey('session-node', fingerprintPublicKey(SESSION_PK));
+      const req = makeReq(
+        '/api/x',
+        'GET',
+        undefined,
+        {},
+        SESSION_PK,
+        true,
+        'session-node'
+      );
+      expect(resolveCertNodeId(req)).toBe('session-node');
+    });
+
+    it('returns undefined when the presented session key is not the active one (displaced)', () => {
+      registerWithKey('session-node', PK_A);
+      setSessionKey('session-node', fingerprintPublicKey(OTHER_PK));
+      const req = makeReq(
+        '/api/x',
+        'GET',
+        undefined,
+        {},
+        SESSION_PK,
+        true,
+        'session-node'
+      );
+      expect(resolveCertNodeId(req)).toBeUndefined();
+    });
+
+    it('returns undefined when the CN names an unregistered node', () => {
+      setSessionKey('ghost', fingerprintPublicKey(SESSION_PK));
+      const req = makeReq(
+        '/api/x',
+        'GET',
+        undefined,
+        {},
+        SESSION_PK,
+        true,
+        'ghost'
+      );
+      expect(resolveCertNodeId(req)).toBeUndefined();
+    });
+
+    it('returns undefined when the cert does not chain to the CA', () => {
+      registerWithKey('session-node', PK_A);
+      setSessionKey('session-node', fingerprintPublicKey(SESSION_PK));
+      const req = makeReq(
+        '/api/x',
+        'GET',
+        undefined,
+        {},
+        SESSION_PK,
+        false,
+        'session-node'
+      );
+      expect(resolveCertNodeId(req)).toBeUndefined();
+    });
   });
 });
 

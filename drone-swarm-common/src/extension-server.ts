@@ -1,12 +1,9 @@
 import WebSocket from 'ws';
 import { loadOrCreateIdentity } from './identity.js';
-import { loadOrCreateTlsIdentity, type TlsIdentity } from './tls.js';
-import { loadFreshClientCert } from './client-cert.js';
-import { createClientCertEnrollment } from './client-cert-enrollment.js';
+import { createSessionKeyHolder } from './session-key-holder.js';
 import { createCoordinatorFetch } from './coordinator-fetch.js';
 import { loadCoordinatorTrust } from './coordinator-trust.js';
 import { logger } from './logger.js';
-import { signBeaconPayload } from './verification.js';
 import {
   EXTENSION_PROTOCOL_VERSION,
   type DroneExtensionCapability,
@@ -167,79 +164,52 @@ export async function createExtensionNode(
     opts.dataDir,
     'node-identity.json'
   );
-  const tlsIdentity: TlsIdentity = await loadOrCreateTlsIdentity(
-    opts.dataDir,
-    'node'
-  );
   const pinnedCertPem =
     opts.expectedCoordinatorCertPem ??
     (await loadCoordinatorTrust(opts.dataDir))?.tlsCertPem;
-  // ADR 317: present the CA-issued client cert when one was captured at
-  // redemption and is still valid; otherwise fall back to the legacy RSA
-  // identity (transition path). The holder below is mutated in place by the
-  // renewal loop; both presentation paths (the pinned fetch above and the
-  // WS options in connect()) read it, so a renewed cert presents without
-  // re-wiring.
-  const clientCert = await loadFreshClientCert(opts.dataDir);
-  const clientIdentity: { certPem: string; keyPem: string } = {
-    certPem: clientCert?.certPem ?? tlsIdentity.certPem,
-    keyPem: clientCert?.keyPem ?? tlsIdentity.keyPem,
-  };
+
+  // ADR 333: a session key is the wire credential for an HTTPS coordinator
+  // link. The holder is created up-front (empty) and filled by issueSessionKey
+  // below, before the first registration and before the reverse-channel
+  // socket opens (D6). Both presentation paths (the pinned fetch and the WS
+  // options in connect()) read the holder's `current` object per request, so
+  // a reissue presents without re-wiring. On plain HTTP the node claims its
+  // id instead (ADR 257) and no key is issued.
+  const certless = !opts.coordinatorUrl.startsWith('https:');
+  const sessionKeys = createSessionKeyHolder({
+    nodeId: opts.id,
+    identity,
+    issue: async (csrPem, sig, timestamp) => {
+      const res = await cfetch(
+        `${opts.coordinatorUrl}/api/beacons/trust/issue`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            nodeId: opts.id,
+            timestamp,
+            csrPem,
+            sig,
+            profile: 'session',
+          }),
+        }
+      );
+      if (!res.ok) {
+        return undefined;
+      }
+      return (await res.json()) as { certPem: string; notAfter: number };
+    },
+  });
   const cfetch = createCoordinatorFetch(
     opts.coordinatorUrl,
     pinnedCertPem,
-    clientIdentity,
-    opts.requestTimeoutMs
+    certless ? undefined : sessionKeys.current,
+    opts.requestTimeoutMs,
+    () => void sessionKeys.reissue()
   );
-  // ADR 317: keep the client cert enrolled and renewed like the beacon.
-  // HTTPS only — on plain HTTP there is nothing to present a client
-  // certificate to (the node claims its id instead, ADR 257). Starts even
-  // when registration failed — the timer retries every 60 s until the node
-  // holds a cert.
-  let issueStreakLogged = false;
-  const reportIssueFailure = (message: string): void => {
-    if (issueStreakLogged) {
-      logger.debug(message);
-      return;
-    }
-    logger.warn(message);
-    issueStreakLogged = true;
-  };
-  const enrollment = opts.coordinatorUrl.startsWith('https:')
-    ? createClientCertEnrollment({
-        configDir: opts.dataDir,
-        nodeId: opts.id,
-        identity,
-        holder: clientIdentity,
-        reportIssueFailure,
-        issue: async csrPem => {
-          const timestamp = Date.now();
-          const sig = signBeaconPayload(
-            identity.privateKeyPem,
-            `${opts.id}:${timestamp}:${csrPem}`
-          );
-          const res = await cfetch(
-            `${opts.coordinatorUrl}/api/beacons/trust/issue`,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                nodeId: opts.id,
-                timestamp,
-                csrPem,
-                sig,
-              }),
-            }
-          );
-          if (!res.ok) {
-            return undefined;
-          }
-          issueStreakLogged = false;
-          return (await res.json()) as { certPem: string; notAfter: number };
-        },
-      })
-    : undefined;
-  enrollment?.start();
+  if (!certless) {
+    await sessionKeys.start();
+  }
 
   let manifest: DroneExtensionManifest = {
     protocolVersion: EXTENSION_PROTOCOL_VERSION,
@@ -358,7 +328,6 @@ export async function createExtensionNode(
   const connect = (): void => {
     if (stopped) return;
     const wsUrl = opts.coordinatorUrl.replace(/^http/, 'ws') + '/ws/beacon';
-    const certless = !opts.coordinatorUrl.startsWith('https:');
     const target = certless
       ? `${wsUrl}?beaconId=${encodeURIComponent(opts.id)}`
       : wsUrl;
@@ -370,9 +339,17 @@ export async function createExtensionNode(
           // chains to it.
           ca: pinnedCertPem,
           checkServerIdentity: () => undefined as unknown as boolean,
-          cert: clientIdentity.certPem,
-          key: clientIdentity.keyPem,
         };
+    // The session-key holder starts empty and is filled after issuance, so
+    // present a client cert only once one exists (ADR 333).
+    if (
+      !certless &&
+      sessionKeys.current.certPem &&
+      sessionKeys.current.keyPem
+    ) {
+      wsOptions.cert = sessionKeys.current.certPem;
+      wsOptions.key = sessionKeys.current.keyPem;
+    }
     try {
       ws = new WebSocket(target, wsOptions);
     } catch (err) {
@@ -588,7 +565,7 @@ export async function createExtensionNode(
     },
     async stop() {
       stopped = true;
-      enrollment?.stop();
+      sessionKeys.stop();
       if (reconnectTimer) {
         clearTimeout(reconnectTimer);
         reconnectTimer = null;

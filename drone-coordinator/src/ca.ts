@@ -25,7 +25,20 @@ export function setClientCertTtlHours(hours: number): void {
   clientCertTtlHours = hours;
 }
 
+/** Leaf cert lifetime in hours for CA-issued session keys (default 1). */
+let sessionCertTtlHours = 1;
+
 /** The configured leaf cert lifetime in hours. */
 export function getClientCertTtlHours(): number {
   return clientCertTtlHours;
+}
+
+/** Set the session-key leaf lifetime from `ca.sessionCertTtlHours`. */
+export function setSessionCertTtlHours(hours: number): void {
+  sessionCertTtlHours = hours;
+}
+
+/** The configured session-key lifetime in hours. */
+export function getSessionCertTtlHours(): number {
+  return sessionCertTtlHours;
 }

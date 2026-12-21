@@ -21,6 +21,8 @@ export interface OutboxFlusherOptions {
   expectedCoordinatorCertPem?: string;
   /** Request timeout for outbound coordinator HTTP calls, in milliseconds. */
   timeoutMs?: number;
+  /** Invoked on a 401 — the presented session key no longer resolves (ADR 333). */
+  onUnauthorized?: () => void;
   intervalMs: number;
   batchSize?: number;
   maxAttempts?: number;
@@ -108,7 +110,8 @@ export function createOutboxFlusher(
       baseUrl,
       options.expectedCoordinatorCertPem,
       options.tlsIdentity,
-      options.timeoutMs
+      options.timeoutMs,
+      options.onUnauthorized
     );
     const entries = dequeueDueOutbox(
       batchSize,

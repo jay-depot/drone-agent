@@ -3,10 +3,10 @@ import { EventEmitter } from 'node:events';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { verifyBeaconSignature } from '../src/verification.js';
-import { readClientCertCache } from '../src/client-cert.js';
 
 class FakeWebSocket extends EventEmitter {
   static instances: FakeWebSocket[] = [];
@@ -95,6 +95,7 @@ const captured: {
   issueStatus: number;
   issueCalls: Array<Record<string, unknown>>;
   nextIssueCert: (() => Promise<{ certPem: string; notAfter: number }>) | null;
+  onUnauthorized: (() => void) | undefined;
 } = {
   urls: [],
   bodies: [],
@@ -105,11 +106,13 @@ const captured: {
   issueStatus: 403,
   issueCalls: [],
   nextIssueCert: null,
+  onUnauthorized: undefined,
 };
 
 vi.mock('../src/coordinator-fetch.js', () => ({
   createCoordinatorFetch: (...args: unknown[]) => {
     captured.fetchArgs.push(args);
+    captured.onUnauthorized = args[4] as (() => void) | undefined;
     return async (url: string, init?: RequestInit) => {
       if (captured.gate) await captured.gate;
       captured.urls.push(url);
@@ -171,60 +174,6 @@ function toOpenSSLDate(epochMs: number): string {
   return (
     new Date(epochMs).toISOString().replace(/[-:T]/g, '').slice(0, 14) + 'Z'
   );
-}
-
-/** Write a <dir>/node-client-cert.pem cache entry; returns the cert PEM. */
-async function forgeCacheEntry(
-  dir: string,
-  dates: { notBefore: number; notAfter: number }
-): Promise<string> {
-  const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'drone-ext-leaf-'));
-  const keyPath = path.join(tmpDir, 'k.pem');
-  const csrPath = path.join(tmpDir, 'r.pem');
-  const leafPath = path.join(tmpDir, 'leaf.pem');
-  try {
-    await execFileAsync('openssl', [
-      'genpkey',
-      '-algorithm',
-      'ed25519',
-      '-out',
-      keyPath,
-    ]);
-    await execFileAsync('openssl', [
-      'req',
-      '-new',
-      '-key',
-      keyPath,
-      '-subj',
-      '/CN=forge',
-      '-out',
-      csrPath,
-    ]);
-    await execFileAsync('openssl', [
-      'x509',
-      '-req',
-      '-in',
-      csrPath,
-      '-signkey',
-      keyPath,
-      '-not_before',
-      toOpenSSLDate(dates.notBefore),
-      '-not_after',
-      toOpenSSLDate(dates.notAfter),
-      '-out',
-      leafPath,
-    ]);
-    const leafPem = await readFile(leafPath, 'utf-8');
-    const keyPem = await readFile(keyPath, 'utf-8');
-    await writeFile(
-      path.join(dir, 'node-client-cert.pem'),
-      `${leafPem}\n${keyPem}`,
-      { mode: 0o600 }
-    );
-    return leafPem;
-  } finally {
-    await rm(tmpDir, { recursive: true, force: true });
-  }
 }
 
 /**
@@ -703,7 +652,7 @@ describe('createExtensionNode', () => {
     await node.stop();
   });
 
-  it('targets the socket with a client cert and no query over https', async () => {
+  it('targets the socket with a pinned ca and no session key over https', async () => {
     const node = await createExtensionNode({
       ...baseOpts,
       dataDir,
@@ -715,46 +664,44 @@ describe('createExtensionNode', () => {
     expect(
       (options as Record<string, unknown>).checkServerIdentity
     ).toBeInstanceOf(Function);
-    expect(options).toHaveProperty('cert');
-    expect(options).toHaveProperty('key');
+    // Issuance is refused (403 by default), so no session key is presented.
+    expect(options).not.toHaveProperty('cert');
+    expect(options).not.toHaveProperty('key');
     await node.stop();
   });
 
-  it('presents a fresh CA client cert from the cache over https', async () => {
-    const certPem = await forgeCacheEntry(dataDir, {
-      notBefore: Date.now() - 60_000,
-      notAfter: Date.now() + 3_600_000,
-    });
+  it('issues a session key before opening the socket over https', async () => {
+    issueOk(Date.now() + 3_600_000);
     const node = await createExtensionNode({
       ...baseOpts,
       dataDir,
       coordinatorUrl: 'https://127.0.0.1:3456',
     });
+    expect(captured.issueCalls.length).toBeGreaterThanOrEqual(1);
     const [, options] = FakeWebSocket.args[0] as [
       string,
       Record<string, unknown>,
     ];
-    expect(options.cert).toBe(certPem);
+    expect(String(options.cert)).toContain('BEGIN CERTIFICATE');
+    expect(String(options.key)).toContain('PRIVATE KEY');
     await node.stop();
   });
 
-  it('falls back to the RSA identity when the cached client cert is expired', async () => {
-    const expiredPem = await forgeCacheEntry(dataDir, {
-      notBefore: Date.now() - 3_600_000,
-      notAfter: Date.now() - 60_000,
-    });
+  it('issues the session key before registration over https', async () => {
+    issueOk(Date.now() + 3_600_000);
     const node = await createExtensionNode({
       ...baseOpts,
       dataDir,
       coordinatorUrl: 'https://127.0.0.1:3456',
     });
-    const [, options] = FakeWebSocket.args[0] as [
-      string,
-      Record<string, unknown>,
-    ];
-    expect(options.cert).not.toBe(expiredPem);
-    expect(options.cert).toContain('BEGIN CERTIFICATE');
-    expect(options.key).toBeTruthy();
+    const issueIdx = captured.urls.findIndex(u =>
+      u.includes('/api/beacons/trust/issue')
+    );
+    const registerIdx = captured.urls.findIndex(u =>
+      u.endsWith('/api/beacons')
+    );
+    expect(issueIdx).toBeGreaterThanOrEqual(0);
+    expect(issueIdx).toBeLessThan(registerIdx);
     await node.stop();
   });
 
@@ -849,7 +796,7 @@ describe('createExtensionNode', () => {
     vi.useRealTimers();
   });
 
-  describe('client-cert renewal loop (ADR 317 follow-up)', () => {
+  describe('session-key holder (ADR 333)', () => {
     async function startHttpsNode() {
       return createExtensionNode({
         ...baseOpts,
@@ -858,13 +805,14 @@ describe('createExtensionNode', () => {
       });
     }
 
-    it('sends a correctly signed issue payload through the pinned fetch', async () => {
+    it('sends a session-profile issue payload signed by the identity key', async () => {
       vi.useFakeTimers();
       issueOk(Date.now() + 3_600_000);
       const node = await startHttpsNode();
       await until(() => captured.issueCalls.length >= 1);
       const body = captured.issueCalls[0];
       expect(body.nodeId).toBe('node-1');
+      expect(body.profile).toBe('session');
       expect(Math.abs((body.timestamp as number) - Date.now())).toBeLessThan(
         300_000
       );
@@ -885,75 +833,43 @@ describe('createExtensionNode', () => {
       vi.useRealTimers();
     });
 
-    it('presents the renewed cert on the next socket after a successful pass', async () => {
-      vi.useFakeTimers();
-      // A stale-but-valid cache: the renewal pass must replace it.
-      const oldPem = await forgeCacheEntry(dataDir, {
-        notBefore: Date.now() - 18 * 3_600_000,
-        notAfter: Date.now() + 6 * 3_600_000,
-      });
-      issueOk(Date.now() + 6 * 3_600_000);
-      const node = await startHttpsNode();
-      const firstOptions = FakeWebSocket.args[0][1] as Record<string, unknown>;
-      expect(firstOptions.cert).toBe(oldPem);
-      await until(() => captured.issueCalls.length >= 1);
-      // The holder mutation lands only after the real openssl+cache work
-      // inside the pass settles; wait for the cache to hold the new cert
-      // before cycling the socket.
-      await until(async () => {
-        const cached = await readClientCertCache(dataDir);
-        return cached !== undefined && cached.certPem !== firstOptions.cert;
-      });
-      FakeWebSocket.instances[0].emit('close', 1000, Buffer.from(''));
-      await vi.advanceTimersByTimeAsync(1000);
-      const nextOptions = FakeWebSocket.args.at(-1)![1] as Record<
-        string,
-        unknown
-      >;
-      expect(nextOptions.cert).not.toBe(firstOptions.cert);
-      expect(String(nextOptions.cert)).toContain('BEGIN CERTIFICATE');
-      await node.stop();
-      vi.useRealTimers();
-    });
-
-    it('keeps presenting the old cert when issuance fails (fail-soft)', async () => {
-      vi.useFakeTimers();
-      const node = await startHttpsNode();
-      const firstOptions = FakeWebSocket.args[0][1] as Record<string, unknown>;
-      await until(() => captured.issueCalls.length >= 1);
-      FakeWebSocket.instances[0].emit('close', 1000, Buffer.from(''));
-      await vi.advanceTimersByTimeAsync(1000);
-      const nextOptions = FakeWebSocket.args.at(-1)![1] as Record<
-        string,
-        unknown
-      >;
-      expect(nextOptions.cert).toBe(firstOptions.cert);
-      await node.stop();
-      vi.useRealTimers();
-    });
-
-    it('enrolls a legacy install (no cache) on the timer without restart', async () => {
+    it('never writes the ephemeral private key to disk', async () => {
       vi.useFakeTimers();
       issueOk(Date.now() + 3_600_000);
       const node = await startHttpsNode();
-      const firstOptions = FakeWebSocket.args[0][1] as Record<string, unknown>;
       await until(() => captured.issueCalls.length >= 1);
-      await until(async () => {
-        const cached = await readClientCertCache(dataDir);
-        return cached !== undefined && cached.certPem !== firstOptions.cert;
-      });
-      FakeWebSocket.instances[0].emit('close', 1000, Buffer.from(''));
-      await vi.advanceTimersByTimeAsync(1000);
-      const nextOptions = FakeWebSocket.args.at(-1)![1] as Record<
-        string,
-        unknown
-      >;
-      expect(nextOptions.cert).not.toBe(firstOptions.cert);
+      const presentedKey = String(
+        (FakeWebSocket.args[0][1] as Record<string, unknown>).key
+      );
+      const dir = await readdir(dataDir);
+      for (const name of dir) {
+        const content = await readFile(path.join(dataDir, name), 'utf-8');
+        expect(content).not.toContain(presentedKey);
+      }
       await node.stop();
       vi.useRealTimers();
     });
 
-    it('retries about every 60 s while unenrolled', async () => {
+    it('reissues the session key when a call answers 401', async () => {
+      vi.useFakeTimers();
+      issueOk(Date.now() + 3_600_000);
+      const node = await startHttpsNode();
+      await until(() => captured.issueCalls.length >= 1);
+      const before = captured.issueCalls.length;
+      expect(typeof captured.onUnauthorized).toBe('function');
+      captured.onUnauthorized?.();
+      // A 401 triggers a fresh issuance request on the session profile. (The
+      // harness cans CSR minting, so a new CSR body cannot be distinguished;
+      // the fresh-key property is proven in session-key.test.ts.)
+      await until(() => captured.issueCalls.length > before);
+      expect(captured.issueCalls.at(-1)?.profile).toBe('session');
+      // A 401 does not stop the holder: it keeps the node running.
+      expect(FakeWebSocket.instances.length).toBeGreaterThan(0);
+      await node.stop();
+      vi.useRealTimers();
+    });
+
+    it('retries about every 60 s while issuance is refused', async () => {
       vi.useFakeTimers();
       const node = await startHttpsNode();
       await until(() => captured.issueCalls.length >= 1);
@@ -964,7 +880,7 @@ describe('createExtensionNode', () => {
       vi.useRealTimers();
     });
 
-    it('does not re-issue while the cached cert is fresh (holding cadence)', async () => {
+    it('does not re-issue while the key is fresh (holding cadence)', async () => {
       vi.useFakeTimers();
       issueOk(Date.now() + 3_600_000);
       const node = await startHttpsNode();
@@ -974,8 +890,6 @@ describe('createExtensionNode', () => {
       await node.stop();
       vi.useRealTimers();
     });
-    // The min(span/4, 1h) renewal-delay math is covered directly against the
-    // shared module by drone-beacon/test/client-cert-enrollment.test.ts.
 
     it('stop() stops the renewal passes', async () => {
       vi.useFakeTimers();
@@ -983,36 +897,11 @@ describe('createExtensionNode', () => {
       await until(() => captured.issueCalls.length >= 1);
       await node.stop();
       const atStop = captured.issueCalls.length;
-      // Advance well past two retry periods while yielding real time per
-      // turn: a not-stopped loop would fire passes at +60 s and +120 s and
-      // complete their real async work, growing issueCalls.
       for (let i = 0; i < 200; i++) {
         await vi.advanceTimersByTimeAsync(1000);
         await realSleep(2);
       }
       expect(captured.issueCalls).toHaveLength(atStop);
-      vi.useRealTimers();
-    });
-
-    it('warns once per failure streak, then quiet; success resets the guard', async () => {
-      vi.useFakeTimers();
-      const node = await startHttpsNode();
-      await until(() => captured.issueCalls.length >= 3, 200);
-      const warnCount = () =>
-        logger.warn.mock.calls.filter(c => String(c[0]).includes('Client-cert'))
-          .length;
-      expect(warnCount()).toBe(1);
-      // A success resets the streak: approve with an immediately stale cert,
-      // then refuse again — the reissue failure must warn a second time.
-      issueOk(Date.now() + 10_000);
-      // Passes land ~60 fake seconds apart (60 s initial delay, then 60 s
-      // retries): phase 2 success ~turn 240, phase 3 failure ~turn 300.
-      await until(() => captured.issueCalls.length >= 4, 260);
-      captured.issueStatus = 403;
-      captured.nextIssueCert = null;
-      await until(() => captured.issueCalls.length >= 5, 350);
-      expect(warnCount()).toBe(2);
-      await node.stop();
       vi.useRealTimers();
     });
   });

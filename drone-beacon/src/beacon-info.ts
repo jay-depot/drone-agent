@@ -17,13 +17,26 @@ let beaconInfo: BeaconInfo = {
   coordinatorHost: null,
   coordinatorPort: null,
   coordinatorLink: { configured: false, connected: false },
+  sessionKeyDisplacedAt: null,
 };
 
-export function setBeaconInfo(info: Omit<BeaconInfo, 'coordinatorLink'>) {
+export function setBeaconInfo(
+  info: Omit<BeaconInfo, 'coordinatorLink' | 'sessionKeyDisplacedAt'>
+) {
   beaconInfo = {
     ...info,
     coordinatorLink: { configured: false, connected: false },
+    sessionKeyDisplacedAt: null,
   };
+}
+
+/**
+ * Record that the coordinator displaced this node's session key. Set once at
+ * the moment the holder reissues after a 401 (ADR 333 D9); the agent turns it
+ * into a TUI alert.
+ */
+export function setSessionKeyDisplaced(at: number) {
+  beaconInfo = { ...beaconInfo, sessionKeyDisplacedAt: at };
 }
 
 /**

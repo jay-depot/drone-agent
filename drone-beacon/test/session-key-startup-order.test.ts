@@ -1,0 +1,27 @@
+import { describe, expect, it } from 'vitest';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/**
+ * Startup ordering proof (ADR 333 D6): the beacon must issue its session key
+ * BEFORE it opens the reverse-channel WebSocket and BEFORE it registers. The
+ * beacon's `main()` is integration-level (it binds sockets and spawns
+ * processes), so this asserts on source order rather than running it.
+ */
+const here = path.dirname(fileURLToPath(import.meta.url));
+const beaconMain = path.join(here, '../src/index.ts');
+
+describe('beacon session-key startup order', () => {
+  it('issues the session key before opening the reverse-channel WS and registering', async () => {
+    const src = await readFile(beaconMain, 'utf-8');
+    const issueAt = src.indexOf('await sessionKeyHolder.start()');
+    const wsAt = src.indexOf('startCoordinatorWsClient(');
+    const registerAt = src.indexOf('await coordinatorClient.registerBeacon(');
+    expect(issueAt).toBeGreaterThanOrEqual(0);
+    expect(wsAt).toBeGreaterThanOrEqual(0);
+    expect(registerAt).toBeGreaterThanOrEqual(0);
+    expect(issueAt).toBeLessThan(wsAt);
+    expect(issueAt).toBeLessThan(registerAt);
+  });
+});

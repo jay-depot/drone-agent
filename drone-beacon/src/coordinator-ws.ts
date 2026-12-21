@@ -108,7 +108,9 @@ function connect(): void {
     ca: coordinatorCertPem,
     checkServerIdentity: () => undefined as unknown as boolean,
   };
-  if (tlsIdentity) {
+  // The session-key holder starts empty and is filled after issuance, so
+  // present a client cert only once one exists (ADR 333).
+  if (tlsIdentity?.certPem && tlsIdentity?.keyPem) {
     options.cert = tlsIdentity.certPem;
     options.key = tlsIdentity.keyPem;
   }

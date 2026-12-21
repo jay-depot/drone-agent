@@ -82,6 +82,13 @@ export interface IssueClientCertBody {
   timestamp: number;
   csrPem: string;
   sig: string;
+  /**
+   * `identity` (default) resolves the CSR by its own public key against
+   * `beacon_trust`. `session` issues a session key: the CSR holds an
+   * ephemeral key, so the request is authenticated by the identity-key
+   * signature and the node is resolved by `nodeId` (ADR 333).
+   */
+  profile?: 'identity' | 'session';
 }
 
 export interface BeaconSession {

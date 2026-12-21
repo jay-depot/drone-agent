@@ -23,9 +23,9 @@ design (D1–D20).
 
 An extension registers exactly like a beacon (`POST /api/beacons`), advertising
 `extension: { protocolVersion: 1 }` in the registration payload. On the primary
-port the request is mTLS-authenticated with an Ed25519 identity + TLS cert, and
-the coordinator resolves the node by the presented client certificate's leaf
-public key (ADR [317](../adr/317-swarm-ca-node-identity.md)). On the unencrypted
+port the request is mTLS-authenticated with a CA-issued session key, and the
+coordinator resolves the node by the presented client certificate's leaf
+public key (ADR [333](../adr/333-ram-only-session-keys.md)). On the unencrypted
 web port there is no client certificate, so the node id is claimed and the
 coordinator trusts it because the port is bound to loopback
 (ADR [257](../adr/257-extension-node-web-port-transport.md)).
@@ -41,15 +41,6 @@ An extension connects to the coordinator's **primary (swarm) port** — the same
 port a beacon uses, `https://` and 3456 by default. The node presents an mTLS
 client certificate and holds a pinned copy of the coordinator certificate as
 its `ca` value, so there is no trust-on-first-use window.
-
-Two things make that work end to end. The SDK **does** implement the enrollment
-loop: when `coordinatorUrl` is `https:`, `createExtensionNode` runs
-`createClientCertEnrollment`, retries every 60 s until it holds a CA-issued
-certificate, then renews it (ADR [317](../adr/317-swarm-ca-node-identity.md)).
-And **pre-approval tokens** close the approval gap for a node the coordinator
-has never seen: the node redeems a token once and the coordinator marks it
-approved (ADR [258](../adr/258-pre-approval-tokens.md)). See
-[Pre-approval tokens](#pre-approval-tokens) below.
 
 Same-host auto-approval uses the two-signal rule (local socket address AND the
 public key on disk) for extensions exactly as for beacons
@@ -389,27 +380,28 @@ that file when it receives no explicit certificate PEM. The node **pins** the
 coordinator's TLS certificate PEM as the `ca` value, so there is no
 trust-on-first-use window. A mismatch is refused.
 
-### The node client certificate (ADR 317)
+### Session keys (ADR 333)
 
-The one-shot redemption run also offers a CSR over the node's Ed25519 identity
-key. When the coordinator issues a client certificate in the redemption
-response, the run writes it to `<dataDir>/node-client-cert.pem` (mode `0600`).
-`createExtensionNode` loads that cache into a mutable identity holder that
-both presentation paths read: the pinned HTTP fetch and the reverse-channel
-WebSocket options. A missing or expired cache seeds the holder with the legacy
-RSA TLS identity (transition path).
+An extension's wire credential is a **session key**, exactly as for a beacon.
+When `coordinatorUrl` is `https:`, `createExtensionNode` mints an ephemeral
+Ed25519 key pair in memory, requests a CA signature over its CSR (`profile:
+'session'`), and presents the result as its mTLS client certificate. The
+ephemeral **private** key never touches the disk — there is no
+`node-client-cert.pem` cache any more.
 
-**Renewal loop:** when the coordinator URL is `https:`, the node runs the same
-enrollment loop as the beacon (`createClientCertEnrollment` in
-`drone-swarm-common`). It retries every 60 s until the node holds a
-certificate, then renews every `min(span/4, 1 h)`. A renewed cert is swapped
-into the holder and presents on the node's next connection — no restart and
-no forced reconnect (TLS validates the client cert at handshake only). A
-failed reissue keeps presenting a still-valid cached cert; only an
-expired-or-absent cert falls back to the RSA identity. Issuance failures warn
-once per contiguous failure streak, then drop to debug until a success resets
-the guard. `stop()` clears the renewal timer. Over plain HTTP there is no
-client-cert presentation, so the loop does not start.
+`createSessionKeyHolder` fills a mutable holder that both presentation paths
+read: the pinned HTTP fetch and the reverse-channel WebSocket options. The
+holder is started **before** the first registration and before the socket
+opens, so the key is in place from the first dial.
+
+**Renewal loop:** the node retries every 60 s until the coordinator issues a
+key, then renews every `min(span/4, 1 h)`. A renewed key is swapped into the
+holder and presents on the node's next connection — no restart and no forced
+reconnect (TLS validates the client cert at handshake only). A failed reissue
+keeps the previous key. On a **401** (the key was displaced or expired) the
+node reissues at once and keeps running. `stop()` clears the renewal timer.
+Over plain HTTP there is no client-cert presentation, so the holder does not
+start and the node claims its id instead (ADR 257).
 
 ## Constraints (v0)
 
