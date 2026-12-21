@@ -6,6 +6,8 @@ import {
   type DroneLlmProvider,
 } from 'drone-core';
 import { stdout as output } from 'node:process';
+import os from 'node:os';
+import path from 'node:path';
 import { createBuiltInPlugins } from './plugins/index.js';
 import { runStartupSessionImport } from './startup-import.js';
 import { runStartupCheckpointRestore } from './startup-checkpoint.js';
@@ -17,6 +19,7 @@ import { createTui } from './tui/index.js';
 import { createConversationService } from './runtime/conversation-service.js';
 import { createContextBudgetService } from './runtime/context-budget-service.js';
 import { loadAgentConfig } from './runtime/config.js';
+import { CONFIG_DIRECTORY_NAME, CONFIG_FILE_NAME } from './runtime/config.js';
 import { createReferenceCapability } from './runtime/reference-expansion/index.js';
 import { createDronePluginEngine } from './runtime/plugin-engine.js';
 import { createSessionManager } from './runtime/session-manager.js';
@@ -35,6 +38,7 @@ import {
 } from './interactive.js';
 import { runMigrate } from './migrate.js';
 import { applyWorkingDir } from './working-dir.js';
+import { loadEnvFile, resolveEnvFilePath } from './runtime/env-file.js';
 
 async function main(): Promise<void> {
   const invocation = parseCliArgs(process.argv.slice(2));
@@ -46,6 +50,11 @@ async function main(): Promise<void> {
   const logger = createConsoleLogger('drone-agent', {
     toStderr: invocation.options.outputJson,
   });
+  const envFilePath = resolveEnvFilePath(
+    invocation.options.configDir,
+    invocation.options.envFile
+  );
+  await loadEnvFile(envFilePath, logger);
   function createLlmGetters(engineRef: {
     current: ReturnType<typeof createDronePluginEngine> | undefined;
   }) {
@@ -122,6 +131,11 @@ async function main(): Promise<void> {
     ...createLlmGetters(engineRef),
     resolveContextWindow: () => budgetService.resolveContextWindow(),
     runHooks: hookName => getEngine().runHooks(hookName),
+    userConfigPath: path.join(
+      invocation.options.configDir ?? os.homedir(),
+      CONFIG_DIRECTORY_NAME,
+      CONFIG_FILE_NAME
+    ),
     herdrDeps: {
       modelOverride: invocation.options.modelOverride,
       beaconHost: invocation.options.beaconHost,
@@ -458,11 +472,14 @@ async function main(): Promise<void> {
   if (!hasUserLayer && !invocation.options.modelOverride) {
     const llm = getLlmCapability(engine);
     if (llm) {
-      await runFirstRunSetup(engine, conversation, logger);
+      await runFirstRunSetup(engine, conversation, logger, {
+        configDir: invocation.options.configDir,
+      });
     }
   }
 
-  const activeModel = conversation.getModel();
+  const activeModel =
+    getLlmCapability(engine)?.getActiveModelFullId() ?? conversation.getModel();
   const activeProviderId =
     getLlmCapability(engine)?.getActiveProviderId() ?? 'unknown';
   logger.info(`registered plugins: ${registeredPlugins.length}`);

@@ -58,6 +58,7 @@ function createRegistrationCapture() {
       model: 'claude-sonnet-4-6',
     }),
     getActiveProviderId: () => 'anthropic',
+    getActiveModelFullId: () => 'anthropic/fake',
     getAvailableProviders: () => [{ id: 'anthropic', precedence: 1000 }],
     activateProvider: () => {},
     getModel: () => 'claude-sonnet-4-6',
@@ -106,6 +107,8 @@ function createRegistrationCapture() {
     getCliFlags: () => ({}),
     requestElicitation: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
   };
 
   return {

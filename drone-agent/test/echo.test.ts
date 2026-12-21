@@ -21,6 +21,7 @@ function createMockRegistration(): {
       throw new Error('not used in test');
     },
     getActiveProviderId: () => 'echo',
+    getActiveModelFullId: () => 'echo/fake',
     getAvailableProviders: () => [],
     activateProvider: () => {},
     getModel: () => 'echo-model',
@@ -68,6 +69,8 @@ function createMockRegistration(): {
     getCliFlags: () => ({}),
     requestElicitation: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
     mountTool: () => undefined,
     unmountTool: () => ({ unmounted: true }),
     unregisterPluginTools: () => {},

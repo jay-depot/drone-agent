@@ -63,7 +63,9 @@ the models by provider, and `/model <id>` selects one.
 4. Point `llm.active` at `<provider>/<model>`.
 
 You can ask the agent to do this for you with `config__set` or `config__merge`.
-Store the key as `${ENV_VAR}`, never as a literal secret.
+Store the key as `${ENV_VAR}`, never as a literal secret. The value usually
+comes from the env file, `~/.drone-agent/env` (see the configuration reference
+item).
 
 ## Model metadata
 

@@ -40,6 +40,8 @@ function makeRegistration(): DronePluginRegistration {
     getCliFlags: () => ({}),
     requestElicitation: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
   };
 }
 

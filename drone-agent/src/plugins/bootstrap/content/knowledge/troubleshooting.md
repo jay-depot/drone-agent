@@ -69,3 +69,11 @@ These are current bugs with workarounds. Each one has a symptom and a fix.
      musl system, and the startup log shows an ONNX or glibc error.
    - Workaround: set `embedding.enabled` to `false`, or switch the embedding
      backend to `ollama`.
+2. **An unset environment variable at startup.**
+   - Symptom: the agent stops with the message
+     `references unset environment variable <NAME>` while it reads a config
+     file.
+   - Fix: a config value uses `${NAME}` but the variable is empty. Put
+     `NAME=value` in the env file, `~/.drone-agent/env`, or export it in the
+     shell that starts the agent. The first-run setup writes a cloud API key
+     there for you.

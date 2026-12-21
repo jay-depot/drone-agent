@@ -437,6 +437,8 @@ async function getCapability(
     getCliFlags: () => ({}),
     requestElicitation: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
   });
   if (!cap) throw new Error('Capability not offered');
   return { cap, onSessionClear };

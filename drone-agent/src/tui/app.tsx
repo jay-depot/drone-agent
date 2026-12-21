@@ -474,13 +474,10 @@ export function App(opts: DroneTuiOptions): React.JSX.Element {
   // local id (initial activation); normalize for display.
   const llmCapForStatus = opts.engine.getCapability<{
     getActiveProviderId: () => string;
+    getActiveModelFullId?: () => string;
   }>('llm');
-  const model = (() => {
-    const raw = opts.conversation.getModel();
-    const providerId = llmCapForStatus?.getActiveProviderId();
-    if (!providerId || raw.includes('/')) return raw;
-    return `${providerId}/${raw}`;
-  })();
+  const model =
+    llmCapForStatus?.getActiveModelFullId?.() ?? opts.conversation.getModel();
   const pluginCount = opts.engine.getRegisteredPluginCount();
   const totalTools = opts.engine.getRegisteredToolCount();
   const allToolsDescs = opts.engine.listTools();

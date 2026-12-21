@@ -52,6 +52,8 @@ function captureLspTools(): Map<
     getCliFlags: () => ({}),
     requestElicitation: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
   };
   lspPlugin.register(registration);
   return tools;
@@ -114,6 +116,8 @@ describe('lsp plugin integration', () => {
       getCliFlags: () => ({}),
       requestElicitation: () => undefined,
       listPlugins: () => [],
+      enablePlugin: async () => false,
+      resolvePluginEnableClosure: () => [],
     };
 
     await lspPlugin.register(registration);

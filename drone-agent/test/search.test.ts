@@ -77,6 +77,8 @@ function captureRegistration(): {
     getCliFlags: () => ({}),
     requestElicitation: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
   };
   return {
     registration,
@@ -229,6 +231,8 @@ describe('search plugin — semantic exclude passthrough', () => {
       getCliFlags: () => ({}),
       requestElicitation: () => undefined,
       listPlugins: () => [],
+      enablePlugin: async () => false,
+      resolvePluginEnableClosure: () => [],
     };
 
     await searchPlugin.register(registration);
@@ -402,6 +406,8 @@ describe('search plugin — /search-files slash command', () => {
       getCliFlags: () => ({}),
       requestElicitation: () => undefined,
       listPlugins: () => [],
+      enablePlugin: async () => false,
+      resolvePluginEnableClosure: () => [],
     };
     return { registration, slashCommands };
   }

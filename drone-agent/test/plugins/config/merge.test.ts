@@ -9,13 +9,13 @@ import path from 'node:path';
 import { createDefaultAgentConfig, toToolResultContent } from 'drone-core';
 
 import { createTestEngine, silentLogger } from '../../helpers.js';
-import { configPlugin } from '../../../src/plugins/config/index.js';
+import { createConfigPlugin } from '../../../src/plugins/config/index.js';
 
 function makeEngine() {
   const config = createDefaultAgentConfig();
   config.enabledPlugins = { config: true };
   return createTestEngine({
-    plugins: [configPlugin],
+    plugins: [createConfigPlugin()],
     config,
     logger: silentLogger(),
   });

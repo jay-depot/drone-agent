@@ -55,6 +55,24 @@ in the form `${ENV_VAR}`. For example:
 drone-agent replaces `${OPENAI_API_KEY}` with the value of that variable when it
 loads the file.
 
+## The env file
+
+The agent reads an env file at startup, before it loads the config, and sets
+each variable into the process environment. The default path is
+`~/.drone-agent/env`. The `--env-file <path>` flag overrides it.
+
+The file holds one `KEY=VALUE` pair for each line. Blank lines and lines that
+start with `#` are ignored. Matching quotes around a value are stripped.
+
+```sh
+# ~/.drone-agent/env
+OPENAI_API_KEY=sk-...
+```
+
+A variable that is already set in your shell wins over the file, so an exported
+variable is never overwritten. The first-run setup writes a cloud API key to
+this file for you, so you do not need to export it by hand.
+
 ## Tools that write config
 
 - `config__get` reads the active config and shows which layer each key came

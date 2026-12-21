@@ -10,7 +10,7 @@ import { bootstrapPlugin } from '../../../src/plugins/bootstrap/index.js';
 import { filePlugin } from '../../../src/plugins/file.js';
 import { execPlugin } from '../../../src/plugins/exec.js';
 import { cronPlugin } from '../../../src/plugins/cron/index.js';
-import { configPlugin } from '../../../src/plugins/config/index.js';
+import { createConfigPlugin } from '../../../src/plugins/config/index.js';
 import {
   isAlwaysAvailable,
   itemsByKind,
@@ -53,7 +53,7 @@ describe('playbook tool availability', () => {
         filePlugin,
         execPlugin,
         cronPlugin,
-        configPlugin,
+        createConfigPlugin(),
       ],
       config,
       logger: silentLogger(),

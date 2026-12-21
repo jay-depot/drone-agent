@@ -414,8 +414,13 @@ export async function createExtensionNode(
         // wait for the tools to be *live* rather than merely sent.
         const payload = msg.payload as
           { id?: string; applied?: boolean } | undefined;
-        if (payload?.id) {
-          pendingInjectAcks.get(payload.id)?.(payload.applied === true);
+        const settle = payload?.id
+          ? pendingInjectAcks.get(payload.id)
+          : undefined;
+        // `payload.id` is coordinator-controlled, so confirm the lookup
+        // produced a function before invoking it.
+        if (typeof settle === 'function') {
+          settle(payload?.applied === true);
         }
       } else if (msg.type === 'event') {
         dispatchEvent(
