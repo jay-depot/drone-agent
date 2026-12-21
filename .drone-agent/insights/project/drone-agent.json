@@ -2032,5 +2032,9 @@
   {
     "timestamp": "2026-12-19T01:32:53.509Z",
     "insight": "When a commit carries no ADR, the ingest writes one (ADR-288/328/312 precedent). The decision hinges on whether the change ships a real design choice, NOT on size: the CodeQL js/unvalidated-dynamic-method-call fix (de87d325, \"guard dynamic method call\") is behavior-preserving but carries a non-obvious evidence claim — its discriminating evidence is the next default-branch CodeQL scan, NOT any unit test (verified by reverting the source; the new tests passed on the vulnerable code too). That \"a passing suite is not proof\" claim is exactly what belongs in an ADR, so the ingest minted ADR 331. Rule refined: write the ADR when the commit's correctness rests on evidence a future reader cannot reconstruct from the code — not only when the code shape changes."
+  },
+  {
+    "timestamp": "2026-12-21T18:28:06.282Z",
+    "insight": "Before scoping an item whose stated goal is \"a stolen key cannot access session content\", find where the content actually lives and whether the wire is already protected. Here TLS already gives wire forward secrecy; the gap is cleartext-at-rest (swarm_events.payload, blobs/, beacon outbox) plus an FTS5 index over the same text. Content encryption would break search/transcript/chat-feed. This split a vague \"session keys\" item into a bounded connection-credential plan (chosen) versus a content-encryption project (deferred). Always separate \"the wire\" from \"the store\" before designing a key."
   }
 ]
