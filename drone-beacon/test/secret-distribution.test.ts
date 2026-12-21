@@ -175,9 +175,7 @@ describe('Coordinator config sync with an empty distribution', () => {
       resolvedEntry('providers.openrouter', 'sk-live-1234', true),
       resolvedEntry('llm.active', '"openrouter/main"', false),
     ]);
-    expect(overlayEntries().map(e => e.key)).toEqual([
-      'providers.openrouter',
-    ]);
+    expect(overlayEntries().map(e => e.key)).toEqual(['providers.openrouter']);
 
     // `getCoordinatorDistribution()` answers `[]` — it does not throw — when
     // the swarm is not ready. The boot sync races ahead of approval, so this
@@ -185,9 +183,7 @@ describe('Coordinator config sync with an empty distribution', () => {
     // "no news", never "delete everything".
     await fakeSyncEntries([]);
 
-    expect(overlayEntries().map(e => e.key)).toEqual([
-      'providers.openrouter',
-    ]);
+    expect(overlayEntries().map(e => e.key)).toEqual(['providers.openrouter']);
     expect(overlayEntries()[0]?.value).toBe('sk-live-1234');
     const rows = getDatabase()
       .prepare('SELECT key, value FROM beacon_config')
@@ -209,9 +205,7 @@ describe('Coordinator config sync with an empty distribution', () => {
     // still gets its credentials.
     await fakeSyncEntries([]);
 
-    expect(overlayEntries().map(e => e.key)).toEqual([
-      'providers.openrouter',
-    ]);
+    expect(overlayEntries().map(e => e.key)).toEqual(['providers.openrouter']);
     expect(overlayEntries()[0]?.value).toBe('sk-carried-over');
   });
 });

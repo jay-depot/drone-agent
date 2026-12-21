@@ -536,7 +536,9 @@ describe('createMtlsMiddleware', () => {
 
 describe('diagnoseCertResolution', () => {
   const PK = Buffer.from('spki-der-diagnose').toString('base64');
-  const SESSION_PK = Buffer.from('spki-der-diagnose-session').toString('base64');
+  const SESSION_PK = Buffer.from('spki-der-diagnose-session').toString(
+    'base64'
+  );
 
   it('names "no certificate presented" when the socket carries none', () => {
     const d = diagnoseCertResolution(makeReq('/api/personas', 'GET'));
@@ -572,16 +574,22 @@ describe('diagnoseCertResolution', () => {
     const presented = Buffer.from('spki-der-stale').toString('base64');
 
     const d = diagnoseCertResolution(
-      makeReq('/api/personas', 'GET', undefined, {}, presented, true, 'diag-node')
+      makeReq(
+        '/api/personas',
+        'GET',
+        undefined,
+        {},
+        presented,
+        true,
+        'diag-node'
+      )
     );
     expect(d.certPresented).toBe(true);
     expect(d.authorized).toBe(true);
     expect(d.commonName).toBe('diag-node');
     expect(d.commonNameRegistered).toBe(true);
     expect(d.presentedFingerprint).toBe(fingerprintPublicKey(presented));
-    expect(d.activeSessionFingerprint).toBe(
-      fingerprintPublicKey(SESSION_PK)
-    );
+    expect(d.activeSessionFingerprint).toBe(fingerprintPublicKey(SESSION_PK));
     // The two fingerprints differ -- which is exactly the displacement signal
     // the bare 401 used to hide.
     expect(d.presentedFingerprint).not.toBe(d.activeSessionFingerprint);

@@ -27,7 +27,9 @@ describe('session-summary never reaches the instruction channel', () => {
     });
 
     expect(request.system ?? '').not.toContain('<session-summary');
-    expect(request.system ?? '').not.toContain('We refactored the compaction plugin');
+    expect(request.system ?? '').not.toContain(
+      'We refactored the compaction plugin'
+    );
   });
 
   it('still carries genuine system instructions in request.system', () => {

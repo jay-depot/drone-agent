@@ -1462,12 +1462,9 @@ describe('CompactionCapability extensions', () => {
 
   it('getStatus returns correct counts and full summary text', async () => {
     const sessionManager = createSessionManager();
-    sessionManager.prependHeadTurn(
-      'Summary one content. ' + 'A'.repeat(120),
-      {
-        kind: 'summary',
-      }
-    );
+    sessionManager.prependHeadTurn('Summary one content. ' + 'A'.repeat(120), {
+      kind: 'summary',
+    });
     sessionManager.prependHeadTurn('Summary two content.', {
       kind: 'summary',
     });
