@@ -130,21 +130,44 @@ export function isClientCertAuthorized(req: FastifyRequest): boolean {
 }
 
 /**
- * The TLS-layer proof a presented client certificate offers, decoupled from
- * any route's policy (ADR 317, ADR 332). `ca-issued` means the cert chains to
- * the swarm CA and carries the leaf public key — the only identity proof.
- * Anything else (no cert, or a cert that does not chain to the CA) is treated
- * as no certificate presented.
+ * What a registration request's client certificate proves about the node it
+ * claims (ADR 317, ADR 332, ADR 333).
+ *
+ * A certificate that chains to the swarm CA is the only identity proof, and it
+ * proves the claim in either of two ways:
+ *
+ * 1. Its leaf key IS the identity key the request carries. This covers the
+ *    first registration of a node that already holds a CA-issued identity
+ *    certificate: no trust row exists yet for `resolveCertNodeId` to find, and
+ *    the CA only signs a key it was asked to certify, so the match is
+ *    self-proving (ADR 317, ADR 332).
+ * 2. It resolves to the claimed node through `resolveCertNodeId` — the identity
+ *    profile (registered leaf public key) or the session profile (CN names the
+ *    node and the leaf key is its active session key). Delegation is
+ *    deliberate: a session key is ephemeral and never equals the identity key
+ *    in the body, so this branch cannot be a public-key comparison.
+ *
+ * A CA-issued certificate that satisfies neither is a spoof attempt. A
+ * certificate that does not chain to the CA proves nothing and is treated as
+ * absent, so a first registration still lands `pending`.
  */
-export type ClientCertProof =
-  { kind: 'none-presented' } | { kind: 'ca-issued'; publicKey: string };
+export type RegistrationProof =
+  { kind: 'none-presented' } | { kind: 'proven' } | { kind: 'unproven' };
 
-export function evaluateClientCertProof(req: FastifyRequest): ClientCertProof {
+export function evaluateRegistrationProof(
+  req: FastifyRequest,
+  claimed: { nodeId: string; publicKey?: string }
+): RegistrationProof {
   const publicKey = getClientCertPublicKeyBase64(req);
-  if (publicKey && isClientCertAuthorized(req)) {
-    return { kind: 'ca-issued', publicKey };
+  if (!publicKey || !isClientCertAuthorized(req)) {
+    return { kind: 'none-presented' };
   }
-  return { kind: 'none-presented' };
+  if (claimed.publicKey && publicKey === claimed.publicKey) {
+    return { kind: 'proven' };
+  }
+  return resolveCertNodeId(req) === claimed.nodeId
+    ? { kind: 'proven' }
+    : { kind: 'unproven' };
 }
 
 /**
@@ -187,6 +210,60 @@ function resolveRequestNodeIdUncached(req: FastifyRequest): string | undefined {
     return getBeaconTrust(query) ? query : undefined;
   }
   return undefined;
+}
+
+/**
+ * Explain WHY `resolveCertNodeId` rejected a request, for the 401 log line.
+ *
+ * Deliberately separate from `resolveCertNodeId`: that runs on every request
+ * and must stay cheap, so this is called only on the failure path. Everything
+ * returned is public material (SHA-256 fingerprints and CNs) -- never a secret.
+ *
+ * The fields map 1:1 onto the branches `resolveCertNodeId` tries, so a logged
+ * diagnosis names the branch that failed instead of just "no cert resolved".
+ */
+export interface CertResolutionDiagnosis {
+  /** True when a certificate was presented on the socket at all. */
+  certPresented: boolean;
+  /** True when the presented chain validates against the CA bundle. */
+  authorized: boolean;
+  /** SHA-256 (hex) of the presented leaf SPKI key. */
+  presentedFingerprint?: string;
+  /** CN of the presented leaf. */
+  commonName?: string;
+  /** Node resolved by the identity profile (registered leaf public key). */
+  identityMatch?: string;
+  /** Stored ACTIVE session key fingerprint for the CN node, if any. */
+  activeSessionFingerprint?: string;
+  /** True when the CN names a node that exists in beacon_trust. */
+  commonNameRegistered?: boolean;
+}
+
+export function diagnoseCertResolution(
+  req: FastifyRequest
+): CertResolutionDiagnosis {
+  const publicKey = getClientCertPublicKeyBase64(req);
+  const fingerprint = getClientCertFingerprint(req);
+  const commonName = getClientCertCommonName(req);
+
+  const diagnosis: CertResolutionDiagnosis = {
+    certPresented: Boolean(publicKey || fingerprint),
+    authorized: isClientCertAuthorized(req),
+    presentedFingerprint: publicKey
+      ? fingerprintPublicKey(publicKey)
+      : undefined,
+    commonName,
+  };
+
+  if (publicKey) {
+    diagnosis.identityMatch = getBeaconTrustByPublicKey(publicKey)?.beaconId;
+  }
+  if (commonName) {
+    diagnosis.commonNameRegistered = Boolean(getBeaconTrust(commonName));
+    diagnosis.activeSessionFingerprint =
+      getSessionKey(commonName)?.publicKeyFingerprint;
+  }
+  return diagnosis;
 }
 
 /**
@@ -246,6 +323,16 @@ export function createMtlsMiddleware(opts?: { httpsEnabled?: boolean }) {
 
     const beaconId = resolveCertNodeId(req);
     if (!beaconId) {
+      // Previously this 401 carried no reason at all, so a sync that silently
+      // stopped resolving its client certificate was indistinguishable from
+      // "no cert presented" -- and every caller downstream gates on a soft
+      // empty result, so nothing else surfaced it either. Log which of the two
+      // resolution branches failed. Only public material (SHA-256
+      // fingerprints, CNs) is logged, never a key.
+      logger.warn(
+        `401 on ${req.method} ${req.url}: client certificate did not resolve ` +
+          `to a registered node: ${JSON.stringify(diagnoseCertResolution(req))}`
+      );
       return reply.code(401).send({
         error: 'Unauthorized',
         message: 'A valid client certificate is required',

@@ -17,11 +17,20 @@ describe('beacon session-key startup order', () => {
     const src = await readFile(beaconMain, 'utf-8');
     const issueAt = src.indexOf('await sessionKeyHolder.start()');
     const wsAt = src.indexOf('startCoordinatorWsClient(');
-    const registerAt = src.indexOf('await coordinatorClient.registerBeacon(');
+    const registerAt = src.indexOf('registration.start()');
     expect(issueAt).toBeGreaterThanOrEqual(0);
     expect(wsAt).toBeGreaterThanOrEqual(0);
     expect(registerAt).toBeGreaterThanOrEqual(0);
     expect(issueAt).toBeLessThan(wsAt);
     expect(issueAt).toBeLessThan(registerAt);
+  });
+
+  it('passes the session-keyed client identity to the reverse channel', async () => {
+    const src = await readFile(beaconMain, 'utf-8');
+    // The WS must present the same RAM-only session key the HTTP client uses,
+    // falling back to the TLS identity only on a plain-HTTP link.
+    expect(src).toContain(
+      'sessionKeyHolder?.current ?? tlsIdentity,\n      coordinatorCertPem'
+    );
   });
 });

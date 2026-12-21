@@ -284,12 +284,24 @@ export async function triggerCoordinatorSync(): Promise<{
     // (`containsSecrets`) are held memory-only and never persisted — a
     // beacon compromise at rest yields zero secret material. On throw, BOTH
     // stores are left untouched (no partial update).
+    //
+    // Treat an EMPTY distribution as "no news", not "delete everything".
+    // `getCoordinatorDistribution()` returns `[]` (rather than throwing) when
+    // the swarm is not ready — the same soft gate every `fetchX` uses — and
+    // the boot sync races ahead of approval (registration is fire-and-forget
+    // and approval polling is independent). Replacing the stores with nothing
+    // there would erase a secret overlay that only a successful sync can
+    // refill, so the agent would run with no injected credentials until the
+    // next 5-minute sync landed. Mirrors the `skills.length > 0` /
+    // `macros.length > 0` / `knowledge.length > 0` guards above.
     let configCount = 0;
     try {
       const configs = await client.getCoordinatorDistribution();
-      db.replaceSwarmConfig(configs.filter(e => !e.containsSecrets));
-      setSecretOverlay(configs.filter(e => e.containsSecrets));
-      configCount = configs.length;
+      if (configs.length > 0) {
+        db.replaceSwarmConfig(configs.filter(e => !e.containsSecrets));
+        setSecretOverlay(configs.filter(e => e.containsSecrets));
+        configCount = configs.length;
+      }
     } catch (err) {
       logger.warn(`Coordinator config sync failed: ${err}`);
     }
