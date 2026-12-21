@@ -150,7 +150,7 @@ describe('createApprovalHandler', () => {
   let approved: boolean;
   let setApproved: (v: boolean) => void;
   let isApproved: () => boolean;
-  let onApproved: ReturnType<typeof vi.fn>;
+  let onApproved: ReturnType<typeof vi.fn<() => void>>;
 
   beforeEach(() => {
     approved = false;
@@ -158,7 +158,7 @@ describe('createApprovalHandler', () => {
       approved = v;
     };
     isApproved = () => approved;
-    onApproved = vi.fn();
+    onApproved = vi.fn<() => void>();
   });
 
   function handler() {
