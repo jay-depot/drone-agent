@@ -374,3 +374,30 @@ Run every item in section 6. Do not report the plan complete until every item pa
 10. Displacement is loud: a replacement while the previous key is connected raises a `node.sessionKeyDisplaced` event. A clean restart does not. Prove both with a test.
 11. A node whose key stops resolving (401) reissues and recovers. Prove this with a test.
 12. The beacon issues its session key before it opens the reverse-channel WebSocket. Prove this with a test (or a log-order assertion).
+
+## 7. Execution summary (completed 2026-12-21)
+
+Executed all 13 steps. Commit `a27d1f16` (45 files, +1663/−1208) on `rc/beta-1`.
+
+What landed:
+
+- **Step 1** — `node_session_keys` table (`identity_id` PK, `public_key_fingerprint`, `issued_at`, `updated_at`) in `db/init.ts`; `db/session-keys.ts` (`getSessionKey`/`setSessionKey`/`clearSessionKey`, upsert returns the previous row); exported from `db/index.ts`; `test/db/session-keys.test.ts`.
+- **Step 2** — `mtls.ts`: `getClientCertCommonName`, `fingerprintPublicKey` (SHA-256 of base64-decoded SPKI DER, hex), and a two-path `resolveCertNodeId` (identity pubkey → session CN + active-fingerprint check). The "one active key" rule is enforced at presentation time.
+- **Step 3** — `IssueClientCertBody.profile`; `issueSessionKey` helper (nodeId-resolved, identity-signature verified, `profile: 'session'`); `ca.sessionCertTtlHours` (default 1) in `ca.ts` + `config-file.ts` (`CaConfig`, `defaultCaConfig`, validation).
+- **Step 4** — `session-displacement.ts` (`reportSessionKeyReplacement`, rate window 60 s / threshold 2, `node.sessionKeyDisplaced` publish); wired from the issue route with `isBeaconConnected`.
+- **Step 5** — `drone-swarm-common/src/session-key.ts` (`issueSessionKey`); barrel export; `test/session-key.test.ts`.
+- **Step 6** — `session-key-holder.ts` (`createSessionKeyHolder`: blocking `start()`, `reissue()`, `min(span/4,1h)` renewal, `onDisplaced`); `coordinator-fetch.ts` `onUnauthorized` 401 hook; `test/session-key-holder.test.ts`.
+- **Step 7** — `client-cert.ts` reduced to `generateCsr`; `client-cert-enrollment.ts` deleted; `node-client-cert.pem` retired; beacon `index.ts` + `extension-server.ts` wired to the holder (issuance awaited before WS/registration).
+- **Step 8** — dial sites present the holder: coordinator-fetch, beacon `coordinator-ws.ts`, `outbox-flusher.ts`, extension-server (empty-holder guarded).
+- **Step 9** — beacon `beacon-info.ts` `setSessionKeyDisplaced` + `sessionKeyDisplacedAt` on `BeaconInfo`; agent `status-alert.ts` raises `swarm-session-key-displaced` (error, 5-min window).
+- **Step 10** — coordinator UI `use-session-key-alerts.ts` hook + `session-key-alert-bar.tsx`, rendered in `App.tsx`.
+- **Step 11** — new: `session-key-issue.test.ts`, `session-displacement.test.ts`, `session-key-startup-order.test.ts` (source-order proof), displacement cases in `info.test.ts`/`status-alert.test.ts`; updated `mtls.test.ts`, `ca-issue`-adjacent, `extension-server.test.ts`, `client-cert.test.ts`, `pre-approval-redeem.test.ts`, `config-file.test.ts`; deleted `client-cert-enrollment.test.ts`.
+- **Step 12** — `swarm-plugin.md` and `swarm-extensions.md` rewritten for session keys; new `docs/adr/333-ram-only-session-keys.md` + index row.
+- **Step 13** — all validation criteria pass (see below).
+
+Validation: LSP clean; `pnpm run lint` 0 errors; `pnpm -r run build` OK; `pnpm run test` 427 files / 5416 tests passed (5/19 skipped); `tsc -p tsconfig.test.json` clean; no `node-client-cert` source hits outside `docs/`/`.drone-agent/`; no `loadOrIssueClientCert`/`createClientCertEnrollment`/`writeClientCertCache` hits.
+
+Notes / deviations:
+- Feature branch, so work is committed on `rc/beta-1`.
+- The extension `issue(profile:'session')` closes over `cfetch` before assignment; safe because it only runs after `createCoordinatorFetch` (TDZ avoided by call order).
+- The extension-server test harness cans CSR minting (constant `FORGED_CSR`), so the 401 reissue test asserts a second issue-call on the session profile rather than a distinct CSR body; the fresh-key property is proven in `session-key.test.ts`.
