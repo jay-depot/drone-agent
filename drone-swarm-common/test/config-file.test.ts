@@ -307,6 +307,24 @@ describe('validateConfigFile', () => {
     expect(defaultCaConfig()).toEqual({ clientCertTtlHours: 24 });
   });
 
+  it('accepts a valid localNodeDirs array', () => {
+    expect(
+      validateConfigFile({ localNodeDirs: ['~/.drone-beacon', '/srv/node'] })
+    ).toEqual([]);
+  });
+
+  it('rejects a malformed localNodeDirs value', () => {
+    expect(validateConfigFile({ localNodeDirs: 'nope' })).toEqual([
+      '"localNodeDirs" must be an array of non-empty strings',
+    ]);
+    expect(validateConfigFile({ localNodeDirs: [''] })).toEqual([
+      '"localNodeDirs" must be an array of non-empty strings',
+    ]);
+    expect(validateConfigFile({ localNodeDirs: [42] })).toEqual([
+      '"localNodeDirs" must be an array of non-empty strings',
+    ]);
+  });
+
   it('rejects a non-positive clientCertTtlHours', () => {
     expect(validateConfigFile({ ca: { clientCertTtlHours: 0 } })).toEqual([
       '"ca.clientCertTtlHours" must be a positive finite number',

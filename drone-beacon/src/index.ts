@@ -499,10 +499,7 @@ export async function main() {
     );
 
     try {
-      const result = await coordinatorClient.registerBeacon(
-        identity,
-        tlsIdentity.fingerprint
-      );
+      const result = await coordinatorClient.registerBeacon(identity);
 
       if (result.status === 'approved') {
         setBeaconApproved(true);
@@ -645,11 +642,9 @@ export async function main() {
   let spawnRootsRescanInterval: NodeJS.Timeout | undefined;
   if (config.spawnRoots) {
     setSpawnRootsChangeListener(() => {
-      coordinatorClient
-        ?.registerBeacon(identity, tlsIdentity.fingerprint)
-        .catch(err => {
-          logger.warn(`Failed to re-advertise spawn roots: ${err}`);
-        });
+      coordinatorClient?.registerBeacon(identity).catch(err => {
+        logger.warn(`Failed to re-advertise spawn roots: ${err}`);
+      });
     });
     const rescanMs = config.syncIntervalMinutes * 60 * 1000;
     spawnRootsRescanInterval = setInterval(() => {

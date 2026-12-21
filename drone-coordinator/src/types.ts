@@ -27,7 +27,6 @@ export interface RegisterBeaconRequest {
   host: string;
   port?: number;
   publicKey?: string; // Ed25519 public key (base64)
-  tlsFingerprint?: string; // SHA-256 of TLS cert for pinning
   fingerprintConfirmed?: boolean; // Beacon has confirmed coordinator fingerprint (TOFU)
   spawnRoots?: string[];
   defaultSpawnRoot?: string;
@@ -50,7 +49,6 @@ export interface BeaconTrust {
   port: number | null;
   status: BeaconTrustStatus;
   approvedAt: number | null;
-  tlsFingerprint: string | null;
   fingerprintConfirmedAt: number | null;
   createdAt: number;
   updatedAt: number;
@@ -62,7 +60,6 @@ export interface RegisterBeaconTrustRequest {
   host: string;
   port?: number;
   publicKey: string;
-  tlsFingerprint?: string;
   fingerprintConfirmed?: boolean; // Beacon has confirmed coordinator fingerprint (TOFU)
   /**
    * Present when the caller is a swarm extension: it declares a capability

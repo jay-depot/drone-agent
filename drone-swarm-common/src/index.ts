@@ -27,3 +27,4 @@ export * from './pre-approval.js';
 export * from './coordinator-trust.js';
 export * from './pre-approval-redeem.js';
 export * from './macro.js';
+export * from './local-address.js';

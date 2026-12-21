@@ -265,7 +265,6 @@ export async function createExtensionNode(
         name: opts.name,
         host,
         publicKey: identity.publicKey,
-        tlsFingerprint: tlsIdentity.fingerprint,
         fingerprintConfirmed: false,
         extension: { protocolVersion: EXTENSION_PROTOCOL_VERSION },
       }),

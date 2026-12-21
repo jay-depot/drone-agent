@@ -131,8 +131,15 @@ export interface ServerConfigFile {
   ranking?: RankingConfig;
   wikiIndex?: WikiIndexConfig;
   ca?: CaConfig;
+  localNodeDirs?: string[];
   [key: string]: unknown;
 }
+
+/**
+ * Default node data directories the coordinator scans for local node identity
+ * files when deciding whether to auto-approve a same-host registration (D6).
+ */
+export const DEFAULT_LOCAL_NODE_DIRS = ['~/.drone-beacon'];
 
 const ALLOWED_KEYS: ReadonlySet<string> = new Set([
   'port',
@@ -147,6 +154,7 @@ const ALLOWED_KEYS: ReadonlySet<string> = new Set([
   'ranking',
   'wikiIndex',
   'ca',
+  'localNodeDirs',
 ]);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -447,6 +455,16 @@ export function validateConfigFile(value: unknown): string[] {
   }
   if (value.ca !== undefined) {
     validateCa(value.ca, errors);
+  }
+  if (value.localNodeDirs !== undefined) {
+    if (
+      !Array.isArray(value.localNodeDirs) ||
+      !value.localNodeDirs.every(
+        p => typeof p === 'string' && p.trim().length > 0
+      )
+    ) {
+      errors.push('"localNodeDirs" must be an array of non-empty strings');
+    }
   }
   return errors;
 }

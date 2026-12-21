@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach, afterEach } from 'vitest';
+import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -60,12 +60,12 @@ describe('Coordinator Trust', () => {
     expect(getCoordinatorCertPem()).toBe(PEM);
   });
 
-  it('reads the loopback coordinator certificate and persists it', async () => {
+  it('reads the local coordinator certificate and persists it', async () => {
     await writeFile(path.join(certDir, 'coordinator-cert.pem'), PEM);
     await initCoordinatorTrust({
       configDir,
-      coordinatorUrl: 'https://localhost:3456',
-      coordinatorHost: 'localhost',
+      coordinatorUrl: 'https://127.0.0.1:3456',
+      coordinatorHost: '127.0.0.1',
       coordinatorCertDir: certDir,
     });
     expect(isCoordinatorTrusted()).toBe(true);
@@ -74,12 +74,52 @@ describe('Coordinator Trust', () => {
     expect(stored?.tlsCertPem).toBe(PEM);
   });
 
-  it('does not read the loopback certificate for a remote host', async () => {
+  it('reads the coordinator certificate for a local non-loopback address', async () => {
+    await writeFile(path.join(certDir, 'coordinator-cert.pem'), PEM);
+    const spy = vi.spyOn(os, 'networkInterfaces').mockReturnValue({
+      eth0: [
+        {
+          address: '192.168.50.10',
+          netmask: '255.255.255.0',
+          family: 'IPv4',
+          mac: '00:00:00:00:00:00',
+          internal: false,
+          cidr: '192.168.50.10/24',
+        },
+      ],
+    });
+    try {
+      await initCoordinatorTrust({
+        configDir,
+        coordinatorUrl: 'https://192.168.50.10:3456',
+        coordinatorHost: '192.168.50.10',
+        coordinatorCertDir: certDir,
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(isCoordinatorTrusted()).toBe(true);
+    expect(getCoordinatorCertPem()).toBe(PEM);
+  });
+
+  it('does not read the coordinator certificate for a remote host', async () => {
     await writeFile(path.join(certDir, 'coordinator-cert.pem'), PEM);
     await initCoordinatorTrust({
       configDir,
       coordinatorUrl: 'https://10.0.0.5:3456',
       coordinatorHost: '10.0.0.5',
+      coordinatorCertDir: certDir,
+    });
+    expect(isCoordinatorTrusted()).toBe(false);
+    expect(getCoordinatorCertPem()).toBeUndefined();
+  });
+
+  it('does not read the coordinator certificate for a hostname', async () => {
+    await writeFile(path.join(certDir, 'coordinator-cert.pem'), PEM);
+    await initCoordinatorTrust({
+      configDir,
+      coordinatorUrl: 'https://localhost:3456',
+      coordinatorHost: 'localhost',
       coordinatorCertDir: certDir,
     });
     expect(isCoordinatorTrusted()).toBe(false);
@@ -93,8 +133,8 @@ describe('Coordinator Trust', () => {
     await writeFile(path.join(certDir, 'coordinator-cert.pem'), PEM);
     await initCoordinatorTrust({
       configDir,
-      coordinatorUrl: 'https://localhost:3456',
-      coordinatorHost: 'localhost',
+      coordinatorUrl: 'https://127.0.0.1:3456',
+      coordinatorHost: '127.0.0.1',
       coordinatorCertDir: certDir,
     });
     expect(isSwarmReady()).toBe(true);

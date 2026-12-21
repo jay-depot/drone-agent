@@ -1,9 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 import { publishMutationEvent } from '../ws-pubsub.js';
 import { EXTENSION_PROTOCOL_VERSION } from 'drone-core';
-import { evaluateClientCertProof, getClientCertFingerprint } from '../mtls.js';
+import { evaluateClientCertProof } from '../mtls.js';
 import { buildBeaconView } from '../beacon-view.js';
-import { isLoopbackIp } from '../ip.js';
+import { isLocalAddress } from 'drone-swarm-common';
+import { localNodeKeyMatches } from '../local-node.js';
 import type {
   RegisterBeaconRequest,
   RegisterBeaconTrustRequest,
@@ -36,22 +37,14 @@ export default function beaconRoutes(app: FastifyInstance) {
           });
         }
         // Verify the presented client certificate proves the claimed TLS
-        // identity (ADR 317). A CA-issued cert whose leaf public key matches
-        // body.publicKey is the strong proof — it wins even over a stale
-        // fingerprint claim, and the presented cert's own fingerprint is
-        // what gets recorded. The legacy fingerprint comparison still admits
-        // not-yet-enrolled nodes. Any other certificate presentation is
-        // treated as a spoof attempt.
-        const proof = evaluateClientCertProof(
-          request,
-          request.body.tlsFingerprint
-        );
-        const caKeyMatchesClaim =
-          proof.kind === 'ca-issued' &&
-          proof.publicKey === request.body.publicKey;
+        // identity (ADR 317, ADR 332). A CA-issued cert whose leaf public key
+        // matches body.publicKey is the only proof. A certificate that does
+        // not chain to the CA is treated as no certificate. A CA cert that
+        // wraps a different key is a spoof attempt.
+        const proof = evaluateClientCertProof(request);
         if (
-          proof.kind === 'mismatch' ||
-          (proof.kind === 'ca-issued' && !caKeyMatchesClaim)
+          proof.kind === 'ca-issued' &&
+          proof.publicKey !== request.body.publicKey
         ) {
           return reply.code(403).send({
             error: 'Client certificate does not prove the claimed TLS identity',
@@ -63,17 +56,14 @@ export default function beaconRoutes(app: FastifyInstance) {
           host: request.body.host,
           port: request.body.port,
           publicKey: request.body.publicKey,
-          tlsFingerprint:
-            proof.kind === 'ca-issued'
-              ? getClientCertFingerprint(request)
-              : request.body.tlsFingerprint,
           fingerprintConfirmed: request.body.fingerprintConfirmed,
           extension: request.body.extension,
         };
         try {
-          const trust = db.registerBeaconTrust(trustReq, {
-            socketIsLocal: isLoopbackIp(request.ip),
-          });
+          const autoApprove =
+            isLocalAddress(request.ip) &&
+            (await localNodeKeyMatches(request.body.publicKey));
+          const trust = db.registerBeaconTrust(trustReq, { autoApprove });
           // Also register in the beacons table so GET /beacons returns it
           db.registerBeacon({
             id: request.body.id,
@@ -189,9 +179,10 @@ export default function beaconRoutes(app: FastifyInstance) {
     '/beacons/trust',
     async (request, reply) => {
       try {
-        const trust = db.registerBeaconTrust(request.body, {
-          socketIsLocal: isLoopbackIp(request.ip),
-        });
+        const autoApprove =
+          isLocalAddress(request.ip) &&
+          (await localNodeKeyMatches(request.body.publicKey));
+        const trust = db.registerBeaconTrust(request.body, { autoApprove });
         const response: BeaconStatusResponse = { status: trust.status };
         return reply.code(201).send(response);
       } catch (err) {

@@ -34,7 +34,6 @@ export interface Beacon {
 
 export interface BeaconDetail extends Beacon {
   beaconId?: string;
-  tlsFingerprint?: string | null;
   fingerprintConfirmed?: boolean | null;
 }
 

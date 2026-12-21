@@ -51,10 +51,14 @@ has never seen: the node redeems a token once and the coordinator marks it
 approved (ADR [258](../adr/258-pre-approval-tokens.md)). See
 [Pre-approval tokens](#pre-approval-tokens) below.
 
+Same-host auto-approval uses the two-signal rule (local socket address AND the
+public key on disk) for extensions exactly as for beacons
+(ADR [332](../adr/332-ca-only-identity-and-symmetric-filesystem-trust.md)).
 The **web port** is the older transport, kept for a node on the coordinator
-host. It is unencrypted, bound to loopback, registration is auto-approved as a
-loopback caller, and the reverse-channel socket claims its node id (via
-`?beaconId=` and the `x-node-id` header). It does not work for a remote node.
+host. It is unencrypted, bound to loopback, and the reverse-channel socket
+claims its node id (via `?beaconId=` and the `x-node-id` header). A same-host
+node on this port is auto-approved by the two-signal rule (local socket address
+AND the identity key found on disk). It does not work for a remote node.
 Pointing an extension at it, or at the primary port with no way to obtain a
 pinned certificate, leaves the node unable to reach the coordinator or stuck
 pending forever.

@@ -47,6 +47,7 @@ Do not publish `drone-coordinator-ui`. Bundle its build output into the `drone-c
 ---
 
 ## Current position (2026-12-21)
+
 The first beta is PUBLISHED, and `0.1.1` is now PUBLISHED too. All seven packages serve `0.1.1` on the `beta` dist-tag (verified 2026-12-21 with `npm view <pkg>@beta version`). `drone-agent`'s `latest` tag still points at `0.1.0`; only `beta` moved. Every workstream is complete, and the networking/security overhaul (ADRs 313–317) is MERGED into `rc/beta-1` — commit `1415996a` ("Swarm CA node identity + `ca`-based TLS pinning (ADR 316/317) (#178)", merged 2026-12-10). The `feat/swarm-ca`, `feat/tls-pinning-via-ca`, and `feat/extension-cert-renewal` branches are leftovers: each carries only memory/doc commits ahead of `rc/beta-1`.
 The tree has moved on since this memory was written. The workspace is at `0.1.1`, and ADRs 318–331 have landed (see "Landed after the last update" and "Landed 2026-12-15 → 2026-12-21" below). Nine unconsumed changesets sit in `.changeset/` for the next release (`0.1.2`).
 
@@ -65,7 +66,7 @@ The tree has moved on since this memory was written. The workspace is at `0.1.1`
 
 | Workstream                 | Status                                                                                                                                                                                                         |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1 — Packaging and publish  | COMPLETE (2026-12-08) — 0.1.0 published (ADR 298); 0.1.1 published 2026-12-21. Item 13 (CI release workflow) still deferred.                                                                                 |
+| 1 — Packaging and publish  | COMPLETE (2026-12-08) — 0.1.0 published (ADR 298); 0.1.1 published 2026-12-21. Item 13 (CI release workflow) still deferred.                                                                                   |
 | 2 — Coordinator UI bundle  | COMPLETE (2026-12-06, `5239086`).                                                                                                                                                                              |
 | 3 — Coordinator UI cleanup | COMPLETE (2026-12-06, `e619f80`).                                                                                                                                                                              |
 | 4 — TUI feedback fixes     | COMPLETE (2026-12-05, `49088f8`, `03cfeef`).                                                                                                                                                                   |

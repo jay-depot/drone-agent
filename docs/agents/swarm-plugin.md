@@ -217,18 +217,29 @@ Either side can be satisfied first. Connecting agents surface **both** halves, s
 
 The beacon pins the coordinator's certificate PEM as the `ca` value. The PEM comes from one of:
 
-- **The shared trust file** — `<beacon-config-dir>/coordinator-trust.json`, written by a pre-approval token redemption or by a loopback certificate read.
-- **A loopback coordinator** — when the coordinator host is loopback (`localhost`, `127.0.0.1`, `::1`), the beacon reads `coordinator-cert.pem` from the coordinator's config directory (default `~/.drone-coordinator/`) and saves the trust record.
+- **The shared trust file** — `<beacon-config-dir>/coordinator-trust.json`, written by a pre-approval token redemption or by a local certificate read.
+- **A local coordinator** — when the coordinator host is an IP literal on a local interface (`127.0.0.1`, `::1`, or the host's own LAN address), the beacon reads `coordinator-cert.pem` from the coordinator's config directory (default `~/.drone-coordinator/`) and saves the trust record. A hostname is not matched (the check is an IP-literal compare, no DNS resolution).
 - **A pre-approval token** — a remote beacon run with `--pre-approval-token-path` redeems the token, which carries the coordinator certificate PEM.
 
 Connecting agents surface a `[SECURITY]` warning when either gate half is unmet.
 
 ### Approving a pending beacon
 
-A non-local beacon registers as `pending` in the coordinator. Approve it by **ID** (there is no approval token) with either:
+A beacon that is not auto-approved registers as `pending` in the coordinator. Approve it by **ID** (there is no approval token) with either:
 
 - **Web UI:** on the beacon detail page or topology view, click **Approve**. Verify the beacon's identity (name/id/host) before approving.
 - **CLI:** `drone-coordinator --approve-beacon <id>`.
+
+### Same-host auto-approval (two-signal rule, ADR 332)
+
+The coordinator auto-approves a registration only when **both** signals hold:
+
+1. **The socket peer address is local** — loopback or an address on one of the coordinator host's network interfaces (`isLocalAddress` in `drone-swarm-common`). The peer address comes from the socket, never from the request body.
+2. **The registration public key is on disk** — the key is found in a node identity file (`beacon-identity.json` or `node-identity.json`) inside one of the configured `localNodeDirs` (coordinator config key `localNodeDirs`, default `['~/.drone-beacon']`).
+
+This rule replaces the older loopback-only auto-approve, for **beacons and extensions alike**. A caller that satisfies only one signal stays `pending`. An auto-approved row also sets `fingerprintConfirmedAt` (the same-host filesystem is the out-of-band channel). The signed `confirm-fingerprint` announce remains the fallback for manual approval.
+
+> **Limit:** `isLocalAddress` accepts an IP literal only. A hostname (`localhost`) does not match, so a coordinator reached by name is not auto-approved. Use the IP address.
 
 ### Rotating the coordinator's TLS certificate
 
@@ -243,9 +254,9 @@ To rotate the certificate (e.g. after a reinstall, or to regenerate a compromise
    ```
 3. **Restart the coordinator.** It generates a new self-signed certificate with a **new fingerprint** (logged at startup and available via `drone-coordinator --show-fingerprint` / `GET /health`).
 4. **The beacon's pinned PEM now mismatches.** Node rejects the coordinator's new certificate, so swarm sync stops. This is expected — the beacon still holds the old PEM.
-5. **Re-pin the new certificate.** Delete `<beacon-config-dir>/coordinator-trust.json`, then re-run the beacon with a fresh pre-approval token, or restart it on a loopback coordinator host so it re-reads `coordinator-cert.pem`.
+5. **Re-pin the new certificate.** Delete `<beacon-config-dir>/coordinator-trust.json`, then re-run the beacon with a fresh pre-approval token, or restart it on a local coordinator host so it re-reads `coordinator-cert.pem`.
 
-> **Note:** The beacon's pinned certificate PEM lives in `coordinator-trust.json` in the beacon's config directory (default `~/.drone-beacon/`). The pre-approval token redemption and the loopback certificate read both replace it.
+> **Note:** The beacon's pinned certificate PEM lives in `coordinator-trust.json` in the beacon's config directory (default `~/.drone-beacon/`). The pre-approval token redemption and the local certificate read both replace it.
 
 ## Node identity: the swarm CA (ADR 317)
 
@@ -262,13 +273,13 @@ is only a cache; the durable credential is the identity file.
   (5-minute freshness window) and only for rows with `status === 'approved'`.
   Leaf lifetime is `ca.clientCertTtlHours` (default 24 h). Redemption of a
   pre-approval token also issues when the redeem body carries a CSR (ADR 258).
-- **Resolution order** — the coordinator resolves an inbound client certificate
-  by its leaf public key against `beacon_trust.public_key` first; the legacy
-  `tls_fingerprint` lookup is the fallback for not-yet-enrolled nodes. At
-  registration, a CA-issued cert whose leaf public key matches the claimed
-  `publicKey` passes without a fingerprint claim (the server trusts the swarm
-  CA bundle, so `socket.authorized` is the chain proof), and the presented
-  cert's own fingerprint is recorded.
+- **Resolution** — the coordinator resolves an inbound client certificate by its
+  leaf public key against `beacon_trust.public_key` only. A certificate that does
+  not chain to the swarm CA, or whose leaf key is unregistered, proves nothing
+  and is treated as no certificate presented. At registration, a CA-issued cert
+  whose leaf public key matches the claimed `publicKey` passes (the server trusts
+  the swarm CA bundle, so `socket.authorized` is the chain proof); a CA cert that
+  wraps a different key is rejected with 403.
 - **Renewal** — the beacon re-issues when less than half the cert's lifetime
   remains (checked every `min(span/4, 1h)`; every 60 s while unenrolled or
   over a plain-HTTP link, fail-soft). The cert is swapped into a mutable holder

@@ -234,3 +234,7 @@ When working on the project, proactively log insights using `self-improvement.in
 ## Special note (for drone-agent working on itself):
 
 If you _are_ drone-agent, know that the "project memory," and all other `.drone-agent` contents besides config.json itself, for this project are _checked into version control intentionally_, so that other users working on the project can share the same library of plans, skills, insights, other project memories and eventually principles. When these files are unstaged, always check them in with your next set of changes. Wait to make your final commit until _after_ you are done logging insights and project memories. If you leave uncommitted memories, skills, insights, or principles, and we are on a feature branch, check them in. Only leave them "hanging" unstaged if we're on the main branch or if we're not on a named branch at all (e.g. detached HEAD). Do not commit them to main.
+
+### Stale LSP Results
+
+Stale LSP results can be resolved by running `pnpm -r run clean && pnpm install && pnpm -r run build` in the project root. LSP resolves cross-package imports in the monorepo against compiled outputs, so cleaning and rebuilding is the only way to resolve stale messages that arise from cross-package imports.

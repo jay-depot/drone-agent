@@ -281,14 +281,6 @@ export default function BeaconDetailPage() {
                 </p>
               </div>
             )}
-            {beacon.tlsFingerprint && (
-              <div className="col-span-2">
-                <span className="text-muted-foreground">TLS Fingerprint</span>
-                <p className="font-mono text-xs mt-0.5 break-all">
-                  {beacon.tlsFingerprint}
-                </p>
-              </div>
-            )}
             {beacon.publicKey && (
               <div className="col-span-2">
                 <span className="text-muted-foreground">Public Key</span>

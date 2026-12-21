@@ -11,6 +11,7 @@ import {
   DEFAULT_COORDINATOR_PORT,
   DEFAULT_COORDINATOR_USE_HTTPS,
   defaultCaConfig,
+  DEFAULT_LOCAL_NODE_DIRS,
   type CaConfig,
   type ServerConfigFile,
   type SessionEndTrigger,
@@ -79,6 +80,7 @@ import {
 } from './default-assets.js';
 import { configureSessionEndHook } from './session-end.js';
 import { setAutoApproveBeacons } from './auto-approve.js';
+import { setLocalNodeDirs } from './local-node.js';
 import { initExtensionBundleStorage } from './extension-bundles.js';
 import { registerBundleServingRoutes } from './routes/bundle-serving.js';
 
@@ -104,6 +106,7 @@ interface Config {
   sessionEnd?: SessionEndTrigger;
   autoApproveBeacons?: boolean;
   ca?: CaConfig;
+  localNodeDirs: string[];
   command:
     | 'serve'
     | 'approve-beacon'
@@ -134,6 +137,7 @@ async function parseArgs(): Promise<Config> {
     useHttps: DEFAULT_COORDINATOR_USE_HTTPS,
     rateLimitMax: DEFAULT_RATE_LIMIT_MAX,
     rateLimitWindowMs: DEFAULT_RATE_LIMIT_WINDOW_MS,
+    localNodeDirs: [...DEFAULT_LOCAL_NODE_DIRS],
     command: 'serve',
   };
 
@@ -589,6 +593,7 @@ export async function main() {
     setAutoApproveBeacons(true);
     logger.info('Beacon auto-approval enabled (test/integration mode)');
   }
+  setLocalNodeDirs(config.localNodeDirs);
 
   if (config.sessionEnd) {
     if (config.sessionEnd.type === 'spawn' && !config.sessionEnd.beaconId) {

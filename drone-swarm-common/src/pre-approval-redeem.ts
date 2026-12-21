@@ -68,7 +68,6 @@ export async function redeemPreApprovalToken(
       host: opts.host ?? '127.0.0.1',
       port: opts.port,
       publicKey: identity.publicKey,
-      tlsFingerprint: tlsIdentity.fingerprint,
       fingerprintConfirmed: false,
       extension: { protocolVersion: EXTENSION_PROTOCOL_VERSION },
     }),

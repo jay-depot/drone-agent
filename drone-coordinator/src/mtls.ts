@@ -1,10 +1,6 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import crypto from 'node:crypto';
-import {
-  listBeaconTrust,
-  getBeaconTrust,
-  getBeaconTrustByPublicKey,
-} from './db/index.js';
+import { getBeaconTrust, getBeaconTrustByPublicKey } from './db/index.js';
 import { logger } from './logger.js';
 
 /**
@@ -25,18 +21,6 @@ export function getClientCertFingerprint(
   const raw = cert.fingerprint256;
   if (!raw) return undefined;
   return raw.replace(/:/g, '').toLowerCase();
-}
-
-/**
- * Find a beacon trust record whose TLS fingerprint matches the presented
- * client certificate. Returns the beaconId when found.
- */
-export function resolveBeaconIdByFingerprint(
-  fingerprint: string
-): string | undefined {
-  const trustList = listBeaconTrust();
-  const match = trustList.find(t => t.tlsFingerprint === fingerprint);
-  return match?.beaconId;
 }
 
 /**
@@ -75,21 +59,15 @@ export function getClientCertPublicKeyBase64(
 
 /**
  * Resolve a node id from the presented client certificate: the leaf public
- * key is the primary identity proof (CA-issued cert wraps the node's
- * registered Ed25519 key, ADR 317); the legacy fingerprint lookup is the
- * fallback for not-yet-enrolled nodes. The legacy path cannot match a CA
- * cert — the pre-CA TLS key is RSA while the CA is Ed25519 — so the two
- * orders are not interchangeable.
+ * key is the only identity proof (a CA-issued cert wraps the node's
+ * registered Ed25519 key, ADR 317). A certificate that does not resolve to a
+ * registered public key proves nothing.
  */
 export function resolveCertNodeId(req: FastifyRequest): string | undefined {
   const publicKey = getClientCertPublicKeyBase64(req);
-  if (publicKey) {
-    const byKey = getBeaconTrustByPublicKey(publicKey);
-    if (byKey) return byKey.beaconId;
-  }
-  const fingerprint = getClientCertFingerprint(req);
-  if (!fingerprint) return undefined;
-  return resolveBeaconIdByFingerprint(fingerprint);
+  if (!publicKey) return undefined;
+  const byKey = getBeaconTrustByPublicKey(publicKey);
+  return byKey?.beaconId;
 }
 
 /** True when the presented client certificate chains to a CA the server
@@ -103,41 +81,20 @@ export function isClientCertAuthorized(req: FastifyRequest): boolean {
 
 /**
  * The TLS-layer proof a presented client certificate offers, decoupled from
- * any route's policy (ADR 317). `ca-issued` means the cert chains to the
- * swarm CA and carries the leaf public key — the strong identity proof, and
- * it wins even when a stale fingerprint claim disagrees. `legacy-fingerprint`
- * means the presented fingerprint matches the caller's claim. `mismatch`
- * means a certificate was presented but proves nothing the caller claims —
- * the spoof case. `none-presented` means no certificate at all (plain HTTP or
- * a test injection), where claim-based registration proceeds unproven.
+ * any route's policy (ADR 317, ADR 332). `ca-issued` means the cert chains to
+ * the swarm CA and carries the leaf public key — the only identity proof.
+ * Anything else (no cert, or a cert that does not chain to the CA) is treated
+ * as no certificate presented.
  */
 export type ClientCertProof =
-  | { kind: 'none-presented' }
-  | { kind: 'ca-issued'; publicKey: string }
-  | { kind: 'legacy-fingerprint' }
-  | { kind: 'mismatch' };
+  { kind: 'none-presented' } | { kind: 'ca-issued'; publicKey: string };
 
-export function evaluateClientCertProof(
-  req: FastifyRequest,
-  claimedTlsFingerprint?: string
-): ClientCertProof {
+export function evaluateClientCertProof(req: FastifyRequest): ClientCertProof {
   const publicKey = getClientCertPublicKeyBase64(req);
-  const presentedFingerprint = getClientCertFingerprint(req);
-  if (!publicKey && !presentedFingerprint) {
-    return { kind: 'none-presented' };
-  }
   if (publicKey && isClientCertAuthorized(req)) {
     return { kind: 'ca-issued', publicKey };
   }
-  if (
-    presentedFingerprint &&
-    claimedTlsFingerprint &&
-    presentedFingerprint ===
-      claimedTlsFingerprint.replace(/:/g, '').toLowerCase()
-  ) {
-    return { kind: 'legacy-fingerprint' };
-  }
-  return { kind: 'mismatch' };
+  return { kind: 'none-presented' };
 }
 
 /**
@@ -184,14 +141,15 @@ function resolveRequestNodeIdUncached(req: FastifyRequest): string | undefined {
 
 /**
  * Create an onRequest hook that authenticates requests to the coordinator's
- * primary API via mutual TLS. The presented client certificate's fingerprint
- * is pinned against the beacon's stored TLS fingerprint (beacon_trust).
+ * primary API via mutual TLS. The presented client certificate must chain to
+ * the swarm CA and its leaf public key must resolve to a registered node
+ * (ADR 317, ADR 332).
  *
  * Exemptions:
  * - /health — health checks and the smoke test hit this without a client cert.
  * - POST /api/beacons — beacon registration is verified in-route (the beacon
- *   presents its cert and the handler checks the fingerprint matches the
- *   tlsFingerprint in the request body).
+ *   presents its cert and the handler checks its leaf public key matches the
+ *   publicKey in the request body).
  *
  * When HTTPS is disabled the primary port is unauthenticated; a warning is
  * logged so operators know the exposure.
@@ -245,7 +203,7 @@ export function createMtlsMiddleware(opts?: { httpsEnabled?: boolean }) {
     }
 
     // Approval status is enforced here: a PENDING beacon's certificate is in
-    // beacon_trust (so the fingerprint resolves), but it must not reach data
+    // beacon_trust (so its public key resolves), but it must not reach data
     // routes until the coordinator's operator has approved it. The beacon
     // completes the bootstrap handshake on the exempt routes above.
     const trust = getBeaconTrust(beaconId);

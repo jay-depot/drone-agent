@@ -1,9 +1,14 @@
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 import Database from 'better-sqlite3';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { setupDb, teardownDb } from './setup.js';
 import {
   createPersona,
   getDatabase,
+  initDatabase,
+  closeDatabase,
   makeBeaconPortOptional,
   migrateSwarmSessionColumns,
   backfillPersonaMetadata,
@@ -411,7 +416,7 @@ describe('Beacon Trust', () => {
     await teardownDb();
   });
 
-  it('should auto-approve beacons from a loopback socket', () => {
+  it('should auto-approve a beacon when the autoApprove flag is set', () => {
     const trust = registerBeaconTrust(
       {
         id: 'b1',
@@ -421,32 +426,16 @@ describe('Beacon Trust', () => {
         publicKey: 'key1',
       },
       {
-        socketIsLocal: true,
+        autoApprove: true,
       }
     );
     expect(trust.status).toBe('approved');
     expect(trust.approvedAt).not.toBeNull();
   });
 
-  it('should auto-approve 127.0.0.1 beacons from a loopback socket', () => {
-    const trust = registerBeaconTrust(
-      {
-        id: 'b1',
-        name: 'B1',
-        host: '127.0.0.1',
-        port: 3457,
-        publicKey: 'key1',
-      },
-      {
-        socketIsLocal: true,
-      }
-    );
-    expect(trust.status).toBe('approved');
-  });
-
-  it('should NOT auto-approve a body-claimed localhost from a non-loopback socket', () => {
-    // Regression for the spoof: host is a body claim; locality must come from
-    // the socket. A remote attacker POSTing host:"localhost" stays pending.
+  it('should leave a beacon pending without the autoApprove flag', () => {
+    // Regression for the spoof: the body host is a claim; the coordinator only
+    // auto-approves when the route resolved BOTH signals (ADR 332).
     const trust = registerBeaconTrust({
       id: 'b1',
       name: 'B1',
@@ -458,7 +447,7 @@ describe('Beacon Trust', () => {
     expect(trust.approvedAt).toBeNull();
   });
 
-  it('should mark a loopback beacon fingerprint confirmed at registration', () => {
+  it('should mark the fingerprint confirmed at registration when auto-approved', () => {
     const trust = registerBeaconTrust(
       {
         id: 'b1',
@@ -468,7 +457,7 @@ describe('Beacon Trust', () => {
         publicKey: 'key1',
       },
       {
-        socketIsLocal: true,
+        autoApprove: true,
       }
     );
     expect(trust.fingerprintConfirmedAt).not.toBeNull();
@@ -547,7 +536,7 @@ describe('Beacon Trust', () => {
         publicKey: 'key1',
       },
       {
-        socketIsLocal: true,
+        autoApprove: true,
       }
     );
     const updated = registerBeaconTrust({
@@ -670,7 +659,7 @@ describe('Beacon Trust', () => {
         publicKey: 'key1',
       },
       {
-        socketIsLocal: true,
+        autoApprove: true,
       }
     );
     // Already auto-approved; re-approving is a no-op returning null.
@@ -1466,7 +1455,7 @@ describe('Beacon port optional + merge-on-omit', () => {
   it('stores null for a trust record registered without a port', () => {
     const trust = registerBeaconTrust(
       { id: 'ext', name: 'Ext', host: '127.0.0.1', publicKey: 'k' },
-      { socketIsLocal: true }
+      { autoApprove: true }
     );
     expect(trust.port).toBeNull();
     expect(getBeaconTrust('ext')!.port).toBeNull();
@@ -1523,12 +1512,11 @@ describe('makeBeaconPortOptional migration', () => {
         port INTEGER NOT NULL,
         status TEXT NOT NULL DEFAULT 'pending',
         approved_at INTEGER,
-        tls_fingerprint TEXT,
         fingerprint_confirmed_at INTEGER,
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
       );
-      INSERT INTO beacon_trust VALUES ('b1', 'B1', 'k', 'localhost', 3457, 'approved', 3, NULL, 4, 1, 2);
+      INSERT INTO beacon_trust VALUES ('b1', 'B1', 'k', 'localhost', 3457, 'approved', 3, 4, 1, 2);
     `);
 
     makeBeaconPortOptional(legacy);
@@ -1563,6 +1551,53 @@ describe('makeBeaconPortOptional migration', () => {
       notnull: number;
     }>;
     expect(cols.find(c => c.name === 'port')?.notnull).toBe(0);
+  });
+});
+
+describe('tls_fingerprint drop migration', () => {
+  let dir: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(path.join(tmpdir(), 'drone-coordinator-legacy-'));
+  });
+
+  afterEach(async () => {
+    closeDatabase();
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it('drops tls_fingerprint from a legacy beacon_trust table', () => {
+    const dbPath = path.join(dir, 'legacy.db');
+    const legacy = new Database(dbPath);
+    legacy.exec(`
+      CREATE TABLE beacon_trust (
+        beacon_id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        public_key TEXT NOT NULL,
+        host TEXT NOT NULL,
+        port INTEGER,
+        status TEXT NOT NULL DEFAULT 'pending',
+        approved_at INTEGER,
+        tls_fingerprint TEXT,
+        fingerprint_confirmed_at INTEGER,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      INSERT INTO beacon_trust VALUES ('b1', 'B1', 'k', 'localhost', 3457, 'approved', 3, 'deadbeef', 4, 1, 2);
+    `);
+    legacy.close();
+
+    const db = initDatabase(dbPath);
+    const cols = db.prepare('PRAGMA table_info(beacon_trust)').all() as Array<{
+      name: string;
+    }>;
+    expect(cols.some(c => c.name === 'tls_fingerprint')).toBe(false);
+    // The row survives the drop, minus the column.
+    const row = db
+      .prepare('SELECT * FROM beacon_trust WHERE beacon_id = ?')
+      .get('b1') as { beacon_id: string; fingerprint_confirmed_at: number };
+    expect(row.beacon_id).toBe('b1');
+    expect(row.fingerprint_confirmed_at).toBe(4);
   });
 });
 

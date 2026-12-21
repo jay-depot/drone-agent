@@ -362,10 +362,7 @@ describe('Coordinator Client', () => {
         { identity, tlsIdentity, useHttps: false }
       );
 
-      const result = await client.registerBeacon(
-        identity,
-        tlsIdentity.fingerprint
-      );
+      const result = await client.registerBeacon(identity);
       expect(result.status).toBe('approved');
       // Re-announces fingerprint confirmation state: once the beacon has
       // confirmed the coordinator fingerprint (TOFU), the registration body
@@ -405,9 +402,7 @@ describe('Coordinator Client', () => {
         { identity, tlsIdentity, useHttps: false }
       );
 
-      await expect(
-        client.registerBeacon(identity, tlsIdentity.fingerprint)
-      ).rejects.toThrow();
+      await expect(client.registerBeacon(identity)).rejects.toThrow();
     });
   });
 

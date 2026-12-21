@@ -12,7 +12,7 @@ tags:
   - drone-swarm-common
   - beta
 created: 2026-12-21T18:27:19.907Z
-updated: 2026-12-21T18:27:19.907Z
+updated: 2026-12-21T19:10:51.194Z
 ---
 
 # Plan: Remove `beacon_trust.tls_fingerprint`, Enforce CA-Only Identity, Add Symmetric Filesystem Trust
@@ -114,7 +114,9 @@ In `drone-swarm-common/src/config-file.ts`:
 if (value.localNodeDirs !== undefined) {
   if (
     !Array.isArray(value.localNodeDirs) ||
-    !value.localNodeDirs.every(p => typeof p === 'string' && p.trim().length > 0)
+    !value.localNodeDirs.every(
+      p => typeof p === 'string' && p.trim().length > 0
+    )
   ) {
     errors.push('"localNodeDirs" must be an array of non-empty strings');
   }
@@ -209,8 +211,7 @@ export function resolveCertNodeId(req: FastifyRequest): string | undefined {
 
 ```ts
 export type ClientCertProof =
-  | { kind: 'none-presented' }
-  | { kind: 'ca-issued'; publicKey: string };
+  { kind: 'none-presented' } | { kind: 'ca-issued'; publicKey: string };
 
 export function evaluateClientCertProof(req: FastifyRequest): ClientCertProof {
   const publicKey = getClientCertPublicKeyBase64(req);
@@ -343,6 +344,7 @@ Rewrite these tests for the new contract. Do `mtls.test.ts` first; it asserts `e
 - `drone-swarm-common/test/extension-server.test.ts`, `pre-approval-redeem.test.ts` — the body without `tlsFingerprint`.
 
 Add new tests:
+
 - Auto-approve requires BOTH signals. A local address with no key file stays `pending`. A key file with a remote address stays `pending`. Both together gives `approved`.
 - Auto-approve sets `fingerprintConfirmedAt`.
 - The beacon disk read fires for a local non-loopback address, and does not fire for a remote address or a hostname.
@@ -369,3 +371,32 @@ Run every item in section 6. Do not report the plan complete until every item pa
 8. The `beacon_trust` table, after `initDatabase`, has no `tls_fingerprint` column. Prove this with a test.
 9. A same-host node (local address AND a matching identity file) auto-approves. A node with only one signal stays `pending`. Prove both with tests.
 10. A registration body without `tlsFingerprint` succeeds. A `ca-issued` certificate that wraps a different public key returns 403.
+
+## 7. Execution summary (2026-12-21)
+
+Executed end to end on branch `rc/beta-1`. All 15 steps done, all 10 validation criteria pass.
+
+**Landed:**
+- `drone-swarm-common/src/local-address.ts` (new) — `isLocalAddress` (loops back or a local interface address; normalises `::ffff:` and `[]`). Exported from `index.ts`.
+- `drone-swarm-common/src/config-file.ts` — `localNodeDirs` key + `DEFAULT_LOCAL_NODE_DIRS = ['~/.drone-beacon']` + validation.
+- `drone-coordinator/src/local-node.ts` (new) — `setLocalNodeDirs`/`getLocalNodeDirs`/`localNodeKeyMatches`.
+- `drone-coordinator/src/index.ts` — `localNodeDirs` config field, file merge, `setLocalNodeDirs` at serve.
+- `drone-coordinator/src/mtls.ts` — deleted `resolveBeaconIdByFingerprint`; public-key-only `resolveCertNodeId`; two-kind `ClientCertProof` union + `evaluateClientCertProof(req)` (dropped the second arg).
+- `drone-coordinator/src/db/init.ts` — column removed from the DDL and the port-rebuild DDL; idempotent `DROP COLUMN tls_fingerprint` migration added BEFORE the `approval_token` drop (same column snapshot).
+- `drone-coordinator/src/db/beacon-trust.ts` — column removed from row/select/insert/update; option renamed `socketIsLocal` -> `autoApprove`.
+- `drone-coordinator/src/routes/beacons.ts` — both call sites compute `autoApprove = isLocalAddress(request.ip) && await localNodeKeyMatches(publicKey)`; 403 only when `ca-issued` key != claimed key.
+- `drone-coordinator/src/ip.ts` deleted (no test file existed).
+- `drone-beacon/src/coordinator-trust.ts` — deleted `isLoopbackHost`; gate is now `isLocalAddress(opts.coordinatorHost)`.
+- `drone-beacon/src/coordinator-client.ts` + `drone-beacon/src/index.ts` — `registerBeacon(identity)` (dropped the fingerprint arg) at both call sites.
+- `drone-swarm-common/src/extension-server.ts`, `pre-approval-redeem.ts` — `tlsFingerprint` dropped from registration bodies.
+- `drone-coordinator/src/types.ts`, `drone-coordinator-ui/src/lib/types.ts`, `beacon-detail.tsx` — `tlsFingerprint` removed.
+- `docs/agents/swarm-plugin.md` (two-signal rule + `localNodeDirs` + hostname limit), `docs/agents/swarm-extensions.md` (same-host extension uses the rule).
+- `docs/adr/332-ca-only-identity-and-symmetric-filesystem-trust.md` (new, D1-D10, departs from ADR 316 D6) + row in `docs/adr/index.md`.
+
+**Tests:** `isLocalAddress` unit test (new); `local-node` test (new); `config-file` `localNodeDirs` validation; `mtls.test.ts` rewritten to the two-kind union / public-key-only resolver; `registration-ca.test.ts` (non-CA cert -> 201 pending, CA cert wrapping a different key -> 403); `db.test.ts` (drop-migration test, renamed auto-approve tests, fixed port-rebuild fixture); `routes/beacons.test.ts` (two-signal auto-approve cases incl. local+key, remote+key, local extension, remote extension); `beacon-ws-web-port`, `ca-issue`, `rate-limit`, `routes/extensions` (`socketIsLocal` -> `autoApprove`); `drone-beacon/test/coordinator-trust.test.ts` (local non-loopback read, hostname no-read); `drone-beacon/test/coordinator-client.test.ts` (`registerBeacon(identity)`).
+
+**Validation (all pass):** LSP clean; `pnpm run lint` 0 errors; `pnpm -r run build` 0 errors; `pnpm run test` 5388 passed / 421 files; `tsc -p tsconfig.test.json` 0 errors; no `tls_fingerprint` source hits outside the mandated drop-migration + its test; no `resolveBeaconIdByFingerprint`/`isLoopbackIp` hits; drop-migration test proves the column is gone; two-signal auto-approve proven both ways; body without `tlsFingerprint` succeeds and a CA cert wrapping a different key returns 403.
+
+**Trap hit:** the LSP served a long-lived stale snapshot (old line numbers for `beacons.ts`/`beacon-trust.ts`, and `socketIsLocal` in already-rewritten test files) while `pnpm -r run build` and `npx tsc -p tsconfig.test.json` both returned 0 errors. A clean `rm -rf drone-coordinator/dist ... && pnpm -r run build` (per AGENTS.md "Stale LSP Results") cleared it. Trust the compiler over the language server.
+
+**Note:** the UI package (`drone-coordinator-ui`) has a pre-existing flaky failure (`React.act is not a function`), unaffected by this change — it moved between `wiki.test.tsx`/`App.test.tsx` across identical runs and passes on re-run.

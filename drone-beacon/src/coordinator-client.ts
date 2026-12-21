@@ -73,8 +73,7 @@ export interface BeaconStatusResponse {
 
 export interface CoordinatorClient {
   registerBeacon(
-    identity: BeaconIdentity,
-    tlsFingerprint: string
+    identity: BeaconIdentity
   ): Promise<{ status: 'pending' | 'approved' | 'rejected' }>;
   confirmFingerprint(): Promise<void>;
   pollForApproval(): Promise<BeaconStatusResponse>;
@@ -262,8 +261,7 @@ export function createCoordinatorClient(
     },
 
     async registerBeacon(
-      identity: BeaconIdentity,
-      tlsFingerprint: string
+      identity: BeaconIdentity
     ): Promise<{ status: 'pending' | 'approved' | 'rejected' }> {
       logger.info(`Registering beacon with coordinator at ${baseUrl}`);
 
@@ -276,7 +274,6 @@ export function createCoordinatorClient(
           host: config.host,
           port: config.port,
           publicKey: identity.publicKey,
-          tlsFingerprint,
           fingerprintConfirmed: isCoordinatorTrusted(),
           spawnRoots: getSpawnRoots(),
           defaultSpawnRoot: getDefaultSpawnRoot(),

@@ -59,7 +59,7 @@ afterEach(async () => {
 });
 
 describe('CA-issued registration (real TLS)', () => {
-  it('admits a CA-certed node with a stale fingerprint claim and records the presented fingerprint', async () => {
+  it('admits a CA-certed node and anchors it by its registered public key', async () => {
     const configDir = await mkdtemp(path.join(os.tmpdir(), 'drone-e2e-ca-'));
     dirs.push(configDir);
     const ca = await loadOrCreateCaIdentity(configDir);
@@ -103,21 +103,19 @@ describe('CA-issued registration (real TLS)', () => {
           host: '127.0.0.1',
           port: 3457,
           publicKey: identity.publicKey,
-          tlsFingerprint: 'stale-claim-fingerprint',
         }),
       });
       expect(res.status).toBe(201);
 
       const trust = getBeaconTrust('beacon-e2e');
       expect(trust).toBeDefined();
-      expect(trust?.tlsFingerprint).toBe(fingerprintCertPem(certPem));
-      expect(trust?.tlsFingerprint).not.toBe('stale-claim-fingerprint');
+      expect(trust?.publicKey).toBe(identity.publicKey);
     } finally {
       await app.close();
     }
   });
 
-  it('rejects a self-signed cert claiming an unproven identity (403)', async () => {
+  it('treats a non-CA (self-signed) cert as no certificate presented', async () => {
     const configDir = await mkdtemp(path.join(os.tmpdir(), 'drone-e2e-spoof-'));
     dirs.push(configDir);
     const ca = await loadOrCreateCaIdentity(configDir);
@@ -151,11 +149,16 @@ describe('CA-issued registration (real TLS)', () => {
           host: '127.0.0.1',
           port: 3457,
           publicKey: 'victim-public-key',
-          tlsFingerprint: 'unrelated-claim',
         }),
       });
-      expect(res.status).toBe(403);
-      expect(getBeaconTrust('beacon-spoof')).toBeUndefined();
+      // The rogue cert does not chain to the CA, so it proves nothing: the
+      // registration proceeds unproven and lands `pending`.
+      expect(res.status).toBe(201);
+      const body = (await res.json()) as { status: string };
+      expect(body.status).toBe('pending');
+      const trust = getBeaconTrust('beacon-spoof');
+      expect(trust?.publicKey).toBe('victim-public-key');
+      expect(trust?.status).toBe('pending');
     } finally {
       await app.close();
     }

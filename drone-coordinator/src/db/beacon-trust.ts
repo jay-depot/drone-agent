@@ -15,7 +15,6 @@ interface BeaconTrustRow {
   port: number | null;
   status: BeaconTrustStatus;
   approved_at: number | null;
-  tls_fingerprint: string | null;
   fingerprint_confirmed_at: number | null;
   created_at: number;
   updated_at: number;
@@ -30,7 +29,6 @@ function rowToBeaconTrust(row: BeaconTrustRow): BeaconTrust {
     port: row.port,
     status: row.status,
     approvedAt: row.approved_at,
-    tlsFingerprint: row.tls_fingerprint,
     fingerprintConfirmedAt: row.fingerprint_confirmed_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
@@ -39,7 +37,7 @@ function rowToBeaconTrust(row: BeaconTrustRow): BeaconTrust {
 
 export function registerBeaconTrust(
   req: RegisterBeaconTrustRequest,
-  opts: { socketIsLocal?: boolean } = {}
+  opts: { autoApprove?: boolean } = {}
 ): BeaconTrust {
   const now = Date.now();
 
@@ -65,7 +63,7 @@ export function registerBeaconTrust(
     // Update connection info but preserve status and public key
     const stmt = getDatabase().prepare(`
       UPDATE beacon_trust 
-      SET host = @host, port = @port, tls_fingerprint = @tlsFingerprint, fingerprint_confirmed_at = @fingerprintConfirmedAt, updated_at = @updatedAt
+      SET host = @host, port = @port, fingerprint_confirmed_at = @fingerprintConfirmedAt, updated_at = @updatedAt
       WHERE beacon_id = @beaconId
     `);
 
@@ -73,7 +71,6 @@ export function registerBeaconTrust(
       beaconId: existing.beaconId,
       host: req.host,
       port,
-      tlsFingerprint: req.tlsFingerprint ?? null,
       fingerprintConfirmedAt,
       updatedAt: now,
     });
@@ -86,23 +83,23 @@ export function registerBeaconTrust(
       ...existing,
       host: req.host,
       port,
-      tlsFingerprint: req.tlsFingerprint ?? null,
       fingerprintConfirmedAt,
       updatedAt: now,
     };
   }
 
-  const isLocal = opts.socketIsLocal === true;
+  const autoApprove = opts.autoApprove === true;
 
   // Test/integration deployments opt into auto-approval (setAutoApproveBeacons
-  // at startup); the mTLS fingerprint-vs-claim anti-spoof check is unaffected.
+  // at startup). A same-host registration also auto-approves when the caller
+  // presents a local address AND its public key is found on disk (ADR 332).
   const status: BeaconTrustStatus =
-    isLocal || isAutoApproveBeacons() ? 'approved' : 'pending';
-  const approvedAt = isLocal || isAutoApproveBeacons() ? now : null;
-  // A localhost beacon is the same host as the coordinator (no MITM channel),
-  // so its fingerprint is considered confirmed at registration (locked Q4).
+    autoApprove || isAutoApproveBeacons() ? 'approved' : 'pending';
+  const approvedAt = autoApprove || isAutoApproveBeacons() ? now : null;
+  // A same-host node is on the coordinator's own machine (no MITM channel), so
+  // its identity is considered confirmed at registration (ADR 332).
   const fingerprintConfirmedAt =
-    req.fingerprintConfirmed === true || isLocal ? now : null;
+    req.fingerprintConfirmed === true || autoApprove ? now : null;
 
   const trust: BeaconTrust = {
     beaconId: req.id,
@@ -112,7 +109,6 @@ export function registerBeaconTrust(
     port: req.port ?? null,
     status,
     approvedAt,
-    tlsFingerprint: req.tlsFingerprint ?? null,
     fingerprintConfirmedAt,
     createdAt: now,
     updatedAt: now,
@@ -120,8 +116,8 @@ export function registerBeaconTrust(
 
   const stmt = getDatabase().prepare(`
     INSERT INTO beacon_trust 
-    (beacon_id, name, public_key, host, port, status, approved_at, tls_fingerprint, fingerprint_confirmed_at, created_at, updated_at)
-    VALUES (@beaconId, @name, @publicKey, @host, @port, @status, @approvedAt, @tlsFingerprint, @fingerprintConfirmedAt, @createdAt, @updatedAt)
+    (beacon_id, name, public_key, host, port, status, approved_at, fingerprint_confirmed_at, created_at, updated_at)
+    VALUES (@beaconId, @name, @publicKey, @host, @port, @status, @approvedAt, @fingerprintConfirmedAt, @createdAt, @updatedAt)
   `);
 
   stmt.run({
@@ -132,7 +128,6 @@ export function registerBeaconTrust(
     port: trust.port,
     status: trust.status,
     approvedAt: trust.approvedAt,
-    tlsFingerprint: trust.tlsFingerprint,
     fingerprintConfirmedAt: trust.fingerprintConfirmedAt,
     createdAt: trust.createdAt,
     updatedAt: trust.updatedAt,

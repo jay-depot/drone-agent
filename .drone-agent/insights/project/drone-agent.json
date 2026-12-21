@@ -2036,5 +2036,9 @@
   {
     "timestamp": "2026-12-21T18:28:06.282Z",
     "insight": "Before scoping an item whose stated goal is \"a stolen key cannot access session content\", find where the content actually lives and whether the wire is already protected. Here TLS already gives wire forward secrecy; the gap is cleartext-at-rest (swarm_events.payload, blobs/, beacon outbox) plus an FTS5 index over the same text. Content encryption would break search/transcript/chat-feed. This split a vague \"session keys\" item into a bounded connection-credential plan (chosen) versus a content-encryption project (deferred). Always separate \"the wire\" from \"the store\" before designing a key."
+  },
+  {
+    "timestamp": "2026-12-21T19:11:11.473Z",
+    "insight": "Removing a column from a `beacon_trust` CREATE TABLE also requires updating every test fixture that hand-rolls that table with the old shape. `drone-coordinator/test/db.test.ts` had two: the `makeBeaconPortOptional` port-normalization fixture (its rebuild DDL no longer carries `tls_fingerprint`, so `INSERT INTO beacon_trust_new (names) SELECT names` would fail at runtime) and the new drop-migration fixture (which must KEEP the column to exercise the ALTER). A grep for the column name across `test/` catches these; a typecheck does not, because the DDL is a runtime string."
   }
 ]

@@ -77,7 +77,6 @@ export function initDatabase(dataPath: string): Database.Database {
       port INTEGER,
       status TEXT NOT NULL DEFAULT 'pending',
       approved_at INTEGER,
-      tls_fingerprint TEXT,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
     );
@@ -267,6 +266,9 @@ export function initDatabase(dataPath: string): Database.Database {
   if (beaconTrustCols.some(c => c.name === 'approval_token')) {
     db.exec('ALTER TABLE beacon_trust DROP COLUMN approval_token');
   }
+  if (beaconTrustCols.some(c => c.name === 'tls_fingerprint')) {
+    db.exec('ALTER TABLE beacon_trust DROP COLUMN tls_fingerprint');
+  }
 
   // Idempotent migration: add spawn_roots + default_spawn_root to beacons.
   const beaconCols = db.prepare('PRAGMA table_info(beacons)').all() as Array<{
@@ -361,7 +363,6 @@ export function makeBeaconPortOptional(db: Database.Database): void {
              port INTEGER,
              status TEXT NOT NULL DEFAULT 'pending',
              approved_at INTEGER,
-             tls_fingerprint TEXT,
              fingerprint_confirmed_at INTEGER,
              created_at INTEGER NOT NULL,
              updated_at INTEGER NOT NULL

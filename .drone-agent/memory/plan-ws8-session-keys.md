@@ -88,7 +88,9 @@ A session certificate has `CN=<nodeId>`. The coordinator resolves it to a node i
 Add to `drone-coordinator/src/mtls.ts`:
 
 ```ts
-export function getClientCertCommonName(req: FastifyRequest): string | undefined {
+export function getClientCertCommonName(
+  req: FastifyRequest
+): string | undefined {
   const socket = req.socket as unknown as {
     getPeerCertificate?: () => { subject?: { CN?: string } } | false;
   };
@@ -113,9 +115,7 @@ export function resolveCertNodeId(req: FastifyRequest): string | undefined {
     if (cn && getBeaconTrust(cn)) {
       // The presented session key must be the ACTIVE one for this identity.
       const active = getSessionKey(cn);
-      const presented = publicKey
-        ? fingerprintPublicKey(publicKey)
-        : undefined;
+      const presented = publicKey ? fingerprintPublicKey(publicKey) : undefined;
       if (active && presented && active.publicKeyFingerprint === presented) {
         return cn;
       }

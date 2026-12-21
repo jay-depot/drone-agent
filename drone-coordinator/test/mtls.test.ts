@@ -6,14 +6,10 @@ import {
   getClientCertFingerprint,
   getClientCertPublicKeyBase64,
   evaluateClientCertProof,
-  resolveBeaconIdByFingerprint,
   resolveCertNodeId,
   resolveRequestNodeId,
 } from '../src/mtls.js';
 import { registerBeaconTrust, approveBeaconById } from '../src/db/index.js';
-
-const TEST_FP =
-  'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899';
 
 function makeReq(
   url: string,
@@ -75,41 +71,18 @@ describe('getClientCertFingerprint', () => {
   });
 });
 
-describe('resolveBeaconIdByFingerprint', () => {
-  it('returns the beaconId for a matching registered fingerprint', () => {
-    registerBeaconTrust({
-      id: 'b-mtls',
-      name: 'MTLS Beacon',
-      host: 'localhost',
-      port: 3457,
-      publicKey: 'pubkey',
-      tlsFingerprint: TEST_FP,
-    });
-    expect(resolveBeaconIdByFingerprint(TEST_FP)).toBe('b-mtls');
-  });
-
-  it('returns undefined for an unknown fingerprint', () => {
-    expect(resolveBeaconIdByFingerprint('unknown')).toBeUndefined();
-  });
-});
-
 describe('certificate public-key resolution', () => {
   const PK_A = Buffer.from('spki-der-a').toString('base64');
   const PK_B = Buffer.from('spki-der-b').toString('base64');
   const FP_B = 'bb'.repeat(32);
 
-  function registerWithKey(
-    id: string,
-    publicKey: string,
-    tlsFingerprint?: string
-  ) {
+  function registerWithKey(id: string, publicKey: string) {
     registerBeaconTrust({
       id,
       name: id,
       host: 'localhost',
       port: 3457,
       publicKey,
-      tlsFingerprint,
     });
   }
 
@@ -129,26 +102,20 @@ describe('certificate public-key resolution', () => {
     ).toBe('beacon-a');
   });
 
-  it('falls back to the fingerprint when the pubkey is unregistered', () => {
-    registerWithKey('beacon-b', PK_B, FP_B);
-    expect(resolveCertNodeId(makeReq('/api/x', 'GET', FP_B, {}, PK_A))).toBe(
-      'beacon-b'
-    );
-  });
-
-  it('returns undefined when neither pubkey nor fingerprint matches', () => {
-    registerWithKey('beacon-b', PK_B, FP_B);
+  it('returns undefined when the leaf public key is unregistered', () => {
+    registerWithKey('beacon-b', PK_B);
     expect(
-      resolveCertNodeId(makeReq('/api/x', 'GET', 'deadbeef', {}, PK_A))
+      resolveCertNodeId(makeReq('/api/x', 'GET', undefined, {}, PK_A))
     ).toBeUndefined();
   });
 
-  it('prefers the pubkey match over the fingerprint match', () => {
-    registerWithKey('beacon-a', PK_A);
-    registerWithKey('beacon-b', PK_B, FP_B);
-    expect(resolveCertNodeId(makeReq('/api/x', 'GET', FP_B, {}, PK_A))).toBe(
-      'beacon-a'
-    );
+  it('ignores a presented fingerprint with no resolvable public key', () => {
+    registerWithKey('beacon-b', PK_B);
+    expect(resolveCertNodeId(makeReq('/api/x', 'GET', FP_B))).toBeUndefined();
+  });
+
+  it('returns undefined when no certificate is presented', () => {
+    expect(resolveCertNodeId(makeReq('/api/x'))).toBeUndefined();
   });
 
   it('resolves a pubkey-only cert in resolveRequestNodeId and fails closed against claims', () => {
@@ -185,77 +152,78 @@ describe('evaluateClientCertProof', () => {
 
   it('returns ca-issued with the leaf pubkey for an authorized cert', () => {
     expect(
-      evaluateClientCertProof(
-        makeReq('/api/beacons', 'POST', FP, {}, PK, true),
-        FP
-      )
+      evaluateClientCertProof(makeReq('/api/beacons', 'POST', FP, {}, PK, true))
     ).toEqual({ kind: 'ca-issued', publicKey: PK });
   });
 
-  it('ca-issued wins even when the fingerprint claim disagrees', () => {
+  it('treats a non-CA certificate as no certificate presented', () => {
     expect(
       evaluateClientCertProof(
-        makeReq('/api/beacons', 'POST', FP, {}, PK, true),
-        'stale-claim'
+        makeReq('/api/beacons', 'POST', FP, {}, PK, false)
       )
-    ).toEqual({ kind: 'ca-issued', publicKey: PK });
+    ).toEqual({ kind: 'none-presented' });
   });
 
-  it('returns legacy-fingerprint when the presented cert matches the claim', () => {
-    expect(
-      evaluateClientCertProof(makeReq('/api/beacons', 'POST', FP), FP)
-    ).toEqual({ kind: 'legacy-fingerprint' });
-  });
-
-  it('returns mismatch when a cert is presented but proves nothing', () => {
+  it('treats a fingerprint-only cert as no certificate presented', () => {
     expect(
       evaluateClientCertProof(
-        makeReq('/api/beacons', 'POST', FP, {}, PK, false),
-        'other-claim'
+        makeReq('/api/beacons', 'POST', FP, {}, undefined)
       )
-    ).toEqual({ kind: 'mismatch' });
-    expect(
-      evaluateClientCertProof(makeReq('/api/beacons', 'POST', FP))
-    ).toEqual({ kind: 'mismatch' });
+    ).toEqual({ kind: 'none-presented' });
   });
 });
 
 describe('resolveRequestNodeId', () => {
-  function registerLocal(id: string, tlsFingerprint?: string) {
+  function registerLocal(id: string) {
     registerBeaconTrust(
-      {
-        id,
-        name: id,
-        host: 'localhost',
-        port: 3457,
-        publicKey: `key-${id}`,
-        tlsFingerprint,
-      },
-      { socketIsLocal: true }
+      { id, name: id, host: 'localhost', port: 3457, publicKey: `key-${id}` },
+      { autoApprove: true }
     );
   }
 
-  it('resolves a registered certificate by fingerprint', () => {
-    registerLocal('b-cert', TEST_FP);
-    expect(resolveRequestNodeId(makeReq('/ws/beacon', 'GET', TEST_FP))).toBe(
-      'b-cert'
-    );
+  const PK_CERT = Buffer.from('spki-der-cert').toString('base64');
+
+  it('resolves a registered certificate by public key', () => {
+    registerBeaconTrust({
+      id: 'b-cert',
+      name: 'b-cert',
+      host: 'localhost',
+      port: 3457,
+      publicKey: PK_CERT,
+    });
+    expect(
+      resolveRequestNodeId(makeReq('/ws/beacon', 'GET', undefined, {}, PK_CERT))
+    ).toBe('b-cert');
   });
 
   it('lets the certificate win when a claim disagrees', () => {
-    registerLocal('b-cert', TEST_FP);
-    registerLocal('b-claim');
-    const req = makeReq('/ws/beacon?beaconId=b-claim', 'GET', TEST_FP, {
-      'x-node-id': 'b-claim',
+    registerBeaconTrust({
+      id: 'b-cert',
+      name: 'b-cert',
+      host: 'localhost',
+      port: 3457,
+      publicKey: PK_CERT,
     });
+    registerLocal('b-claim');
+    const req = makeReq(
+      '/ws/beacon?beaconId=b-claim',
+      'GET',
+      undefined,
+      { 'x-node-id': 'b-claim' },
+      PK_CERT
+    );
     expect(resolveRequestNodeId(req)).toBe('b-cert');
   });
 
   it('fails closed when a certificate does not resolve, ignoring a claim', () => {
     registerLocal('b-claim');
-    const req = makeReq('/ws/beacon?beaconId=b-claim', 'GET', 'deadbeef', {
-      'x-node-id': 'b-claim',
-    });
+    const req = makeReq(
+      '/ws/beacon?beaconId=b-claim',
+      'GET',
+      undefined,
+      { 'x-node-id': 'b-claim' },
+      'unregistered-key'
+    );
     expect(resolveRequestNodeId(req)).toBeUndefined();
   });
 
@@ -286,6 +254,8 @@ describe('resolveRequestNodeId', () => {
 });
 
 describe('createMtlsMiddleware', () => {
+  const PK = Buffer.from('spki-der-middleware').toString('base64');
+
   it('exempts /health', async () => {
     const middleware = createMtlsMiddleware({ httpsEnabled: true });
     const reply = makeReply();
@@ -314,14 +284,10 @@ describe('createMtlsMiddleware', () => {
       host: '10.0.0.1',
       port: 3457,
       publicKey: 'pubkey',
-      tlsFingerprint: TEST_FP,
     });
     const middleware = createMtlsMiddleware({ httpsEnabled: true });
     const reply = makeReply();
-    await middleware(
-      makeReq('/api/beacons/trust/b-mtls', 'GET', TEST_FP),
-      reply
-    );
+    await middleware(makeReq('/api/beacons/trust/b-mtls', 'GET'), reply);
     expect(reply._code()).toBe(0);
   });
 
@@ -332,12 +298,11 @@ describe('createMtlsMiddleware', () => {
       host: '10.0.0.1',
       port: 3457,
       publicKey: 'pubkey',
-      tlsFingerprint: TEST_FP,
     });
     const middleware = createMtlsMiddleware({ httpsEnabled: true });
     const reply = makeReply();
     await middleware(
-      makeReq('/api/beacons/trust/b-mtls/confirm-fingerprint', 'POST', TEST_FP),
+      makeReq('/api/beacons/trust/b-mtls/confirm-fingerprint', 'POST'),
       reply
     );
     expect(reply._code()).toBe(0);
@@ -360,7 +325,10 @@ describe('createMtlsMiddleware', () => {
   it('blocks API requests with an unknown client cert', async () => {
     const middleware = createMtlsMiddleware({ httpsEnabled: true });
     const reply = makeReply();
-    await middleware(makeReq('/api/personas', 'GET', 'deadbeef'), reply);
+    await middleware(
+      makeReq('/api/personas', 'GET', undefined, {}, 'deadbeef'),
+      reply
+    );
     expect(reply._code()).toBe(401);
   });
 
@@ -371,14 +339,13 @@ describe('createMtlsMiddleware', () => {
         name: 'MTLS Beacon',
         host: 'localhost',
         port: 3457,
-        publicKey: 'pubkey',
-        tlsFingerprint: TEST_FP,
+        publicKey: PK,
       },
-      { socketIsLocal: true }
+      { autoApprove: true }
     );
     const middleware = createMtlsMiddleware({ httpsEnabled: true });
     const reply = makeReply();
-    await middleware(makeReq('/api/personas', 'GET', TEST_FP), reply);
+    await middleware(makeReq('/api/personas', 'GET', undefined, {}, PK), reply);
     expect(reply._code()).toBe(0);
   });
 
@@ -388,12 +355,11 @@ describe('createMtlsMiddleware', () => {
       name: 'MTLS Beacon',
       host: '10.0.0.1',
       port: 3457,
-      publicKey: 'pubkey',
-      tlsFingerprint: TEST_FP,
+      publicKey: PK,
     });
     const middleware = createMtlsMiddleware({ httpsEnabled: true });
     const reply = makeReply();
-    await middleware(makeReq('/api/personas', 'GET', TEST_FP), reply);
+    await middleware(makeReq('/api/personas', 'GET', undefined, {}, PK), reply);
     expect(reply._code()).toBe(403);
   });
 
@@ -403,28 +369,10 @@ describe('createMtlsMiddleware', () => {
       name: 'MTLS Beacon',
       host: '10.0.0.1',
       port: 3457,
-      publicKey: 'pubkey',
-      tlsFingerprint: TEST_FP,
-      fingerprintConfirmed: true,
-    });
-    approveBeaconById('b-mtls');
-    const middleware = createMtlsMiddleware({ httpsEnabled: true });
-    const reply = makeReply();
-    await middleware(makeReq('/api/personas', 'GET', TEST_FP), reply);
-    expect(reply._code()).toBe(0);
-  });
-
-  it('allows API requests presenting a registered CA-cert public key', async () => {
-    const PK = Buffer.from('spki-der-approved').toString('base64');
-    registerBeaconTrust({
-      id: 'b-ca',
-      name: 'CA Beacon',
-      host: 'localhost',
-      port: 3457,
       publicKey: PK,
       fingerprintConfirmed: true,
     });
-    approveBeaconById('b-ca');
+    approveBeaconById('b-mtls');
     const middleware = createMtlsMiddleware({ httpsEnabled: true });
     const reply = makeReply();
     await middleware(makeReq('/api/personas', 'GET', undefined, {}, PK), reply);
@@ -432,25 +380,13 @@ describe('createMtlsMiddleware', () => {
   });
 
   it('blocks API requests with an unregistered public key (401)', async () => {
-    const PK = Buffer.from('spki-der-stranger').toString('base64');
+    const stranger = Buffer.from('spki-der-stranger').toString('base64');
     const middleware = createMtlsMiddleware({ httpsEnabled: true });
     const reply = makeReply();
-    await middleware(makeReq('/api/personas', 'GET', undefined, {}, PK), reply);
+    await middleware(
+      makeReq('/api/personas', 'GET', undefined, {}, stranger),
+      reply
+    );
     expect(reply._code()).toBe(401);
-  });
-
-  it('blocks API data routes for a PENDING beacon resolved by public key (403)', async () => {
-    const PK = Buffer.from('spki-der-pending').toString('base64');
-    registerBeaconTrust({
-      id: 'b-ca-pending',
-      name: 'CA Pending',
-      host: '10.0.0.1',
-      port: 3457,
-      publicKey: PK,
-    });
-    const middleware = createMtlsMiddleware({ httpsEnabled: true });
-    const reply = makeReply();
-    await middleware(makeReq('/api/personas', 'GET', undefined, {}, PK), reply);
-    expect(reply._code()).toBe(403);
   });
 });

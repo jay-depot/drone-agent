@@ -122,7 +122,7 @@ describe('POST /api/beacons/trust/issue', () => {
         port: 3457,
         publicKey: identity.publicKey,
       },
-      { socketIsLocal: false }
+      { autoApprove: false }
     );
     const res = await app.inject({
       method: 'POST',
