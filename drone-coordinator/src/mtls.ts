@@ -130,21 +130,44 @@ export function isClientCertAuthorized(req: FastifyRequest): boolean {
 }
 
 /**
- * The TLS-layer proof a presented client certificate offers, decoupled from
- * any route's policy (ADR 317, ADR 332). `ca-issued` means the cert chains to
- * the swarm CA and carries the leaf public key — the only identity proof.
- * Anything else (no cert, or a cert that does not chain to the CA) is treated
- * as no certificate presented.
+ * What a registration request's client certificate proves about the node it
+ * claims (ADR 317, ADR 332, ADR 333).
+ *
+ * A certificate that chains to the swarm CA is the only identity proof, and it
+ * proves the claim in either of two ways:
+ *
+ * 1. Its leaf key IS the identity key the request carries. This covers the
+ *    first registration of a node that already holds a CA-issued identity
+ *    certificate: no trust row exists yet for `resolveCertNodeId` to find, and
+ *    the CA only signs a key it was asked to certify, so the match is
+ *    self-proving (ADR 317, ADR 332).
+ * 2. It resolves to the claimed node through `resolveCertNodeId` — the identity
+ *    profile (registered leaf public key) or the session profile (CN names the
+ *    node and the leaf key is its active session key). Delegation is
+ *    deliberate: a session key is ephemeral and never equals the identity key
+ *    in the body, so this branch cannot be a public-key comparison.
+ *
+ * A CA-issued certificate that satisfies neither is a spoof attempt. A
+ * certificate that does not chain to the CA proves nothing and is treated as
+ * absent, so a first registration still lands `pending`.
  */
-export type ClientCertProof =
-  { kind: 'none-presented' } | { kind: 'ca-issued'; publicKey: string };
+export type RegistrationProof =
+  { kind: 'none-presented' } | { kind: 'proven' } | { kind: 'unproven' };
 
-export function evaluateClientCertProof(req: FastifyRequest): ClientCertProof {
+export function evaluateRegistrationProof(
+  req: FastifyRequest,
+  claimed: { nodeId: string; publicKey?: string }
+): RegistrationProof {
   const publicKey = getClientCertPublicKeyBase64(req);
-  if (publicKey && isClientCertAuthorized(req)) {
-    return { kind: 'ca-issued', publicKey };
+  if (!publicKey || !isClientCertAuthorized(req)) {
+    return { kind: 'none-presented' };
   }
-  return { kind: 'none-presented' };
+  if (claimed.publicKey && publicKey === claimed.publicKey) {
+    return { kind: 'proven' };
+  }
+  return resolveCertNodeId(req) === claimed.nodeId
+    ? { kind: 'proven' }
+    : { kind: 'unproven' };
 }
 
 /**

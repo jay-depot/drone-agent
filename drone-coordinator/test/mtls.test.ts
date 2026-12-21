@@ -5,7 +5,7 @@ import {
   createMtlsMiddleware,
   getClientCertFingerprint,
   getClientCertPublicKeyBase64,
-  evaluateClientCertProof,
+  evaluateRegistrationProof,
   resolveCertNodeId,
   resolveRequestNodeId,
   fingerprintPublicKey,
@@ -211,34 +211,104 @@ describe('certificate public-key resolution', () => {
   });
 });
 
-describe('evaluateClientCertProof', () => {
+describe('evaluateRegistrationProof', () => {
   const PK = Buffer.from('spki-der-proof').toString('base64');
   const FP = 'cc'.repeat(32);
 
-  it('returns none-presented without a certificate', () => {
-    expect(evaluateClientCertProof(makeReq('/api/beacons', 'POST'))).toEqual({
-      kind: 'none-presented',
+  function registerWithKey(id: string, publicKey: string) {
+    registerBeaconTrust({
+      id,
+      name: id,
+      host: 'localhost',
+      port: 3457,
+      publicKey,
     });
+  }
+
+  it('returns none-presented without a certificate', () => {
+    expect(
+      evaluateRegistrationProof(makeReq('/api/beacons', 'POST'), {
+        nodeId: 'b1',
+      })
+    ).toEqual({ kind: 'none-presented' });
   });
 
-  it('returns ca-issued with the leaf pubkey for an authorized cert', () => {
+  it('proves a first registration whose CA cert wraps the claimed identity key', () => {
+    // No trust row exists yet, so resolution cannot help: the leaf key IS the
+    // claimed identity key, which the CA only signs on request (ADR 317).
     expect(
-      evaluateClientCertProof(makeReq('/api/beacons', 'POST', FP, {}, PK, true))
-    ).toEqual({ kind: 'ca-issued', publicKey: PK });
+      evaluateRegistrationProof(
+        makeReq('/api/beacons', 'POST', FP, {}, PK, true),
+        { nodeId: 'b1', publicKey: PK }
+      )
+    ).toEqual({ kind: 'proven' });
+  });
+
+  it('proves the claim when an identity cert resolves to the registered node', () => {
+    registerWithKey('b1', PK);
+    expect(
+      evaluateRegistrationProof(
+        makeReq('/api/beacons', 'POST', FP, {}, PK, true),
+        { nodeId: 'b1', publicKey: 'a-different-identity-key' }
+      )
+    ).toEqual({ kind: 'proven' });
+  });
+
+  it('proves the claim when a SESSION cert resolves to the claimed node (ADR 333)', () => {
+    // Regression: the session key is ephemeral, so its public key never
+    // equals the identity key the registration body carries. The proof must
+    // resolve the certificate instead of comparing public keys.
+    const SESSION_PK = Buffer.from('spki-der-session-proof').toString('base64');
+    registerWithKey('b1', PK);
+    setSessionKey('b1', fingerprintPublicKey(SESSION_PK));
+    expect(
+      evaluateRegistrationProof(
+        makeReq('/api/beacons', 'POST', undefined, {}, SESSION_PK, true, 'b1'),
+        { nodeId: 'b1', publicKey: PK }
+      )
+    ).toEqual({ kind: 'proven' });
+  });
+
+  it('refuses when the certificate resolves to a different node', () => {
+    registerWithKey('b2', PK);
+    expect(
+      evaluateRegistrationProof(
+        makeReq('/api/beacons', 'POST', FP, {}, PK, true),
+        { nodeId: 'b1' }
+      )
+    ).toEqual({ kind: 'unproven' });
+  });
+
+  it('proves by resolution when the body carries a different identity key', () => {
+    // A registered node's certificate is the authority, not the body: this is
+    // the session profile, where the body's publicKey is the identity key and
+    // the cert's leaf key is the ephemeral session key. `registerBeaconTrust`
+    // separately rejects any publicKey that disagrees with the stored row, so
+    // the body still cannot rewrite an existing identity.
+    registerWithKey('b1', PK);
+    const OTHER = Buffer.from('spki-der-other-key').toString('base64');
+    expect(
+      evaluateRegistrationProof(
+        makeReq('/api/beacons', 'POST', FP, {}, PK, true),
+        { nodeId: 'b1', publicKey: OTHER }
+      )
+    ).toEqual({ kind: 'proven' });
   });
 
   it('treats a non-CA certificate as no certificate presented', () => {
     expect(
-      evaluateClientCertProof(
-        makeReq('/api/beacons', 'POST', FP, {}, PK, false)
+      evaluateRegistrationProof(
+        makeReq('/api/beacons', 'POST', FP, {}, PK, false),
+        { nodeId: 'b1', publicKey: PK }
       )
     ).toEqual({ kind: 'none-presented' });
   });
 
   it('treats a fingerprint-only cert as no certificate presented', () => {
     expect(
-      evaluateClientCertProof(
-        makeReq('/api/beacons', 'POST', FP, {}, undefined)
+      evaluateRegistrationProof(
+        makeReq('/api/beacons', 'POST', FP, {}, undefined),
+        { nodeId: 'b1' }
       )
     ).toEqual({ kind: 'none-presented' });
   });

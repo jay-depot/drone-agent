@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { FastifyReply } from 'fastify';
 import { publishMutationEvent } from '../ws-pubsub.js';
 import { EXTENSION_PROTOCOL_VERSION } from 'drone-core';
-import { evaluateClientCertProof } from '../mtls.js';
+import { evaluateRegistrationProof } from '../mtls.js';
 import { buildBeaconView } from '../beacon-view.js';
 import { isLocalAddress } from 'drone-swarm-common';
 import { localNodeKeyMatches } from '../local-node.js';
@@ -114,16 +114,15 @@ export default function beaconRoutes(app: FastifyInstance) {
             error: `Unsupported extension protocol version: ${request.body.extension.protocolVersion}`,
           });
         }
-        // Verify the presented client certificate proves the claimed TLS
-        // identity (ADR 317, ADR 332). A CA-issued cert whose leaf public key
-        // matches body.publicKey is the only proof. A certificate that does
-        // not chain to the CA is treated as no certificate. A CA cert that
-        // wraps a different key is a spoof attempt.
-        const proof = evaluateClientCertProof(request);
-        if (
-          proof.kind === 'ca-issued' &&
-          proof.publicKey !== request.body.publicKey
-        ) {
+        // Verify the presented client certificate proves the claimed node id
+        // (ADR 317, ADR 332, ADR 333). A certificate that does not chain to
+        // the CA is treated as absent. A CA-issued certificate that resolves
+        // to a different node is a spoof attempt.
+        const proof = evaluateRegistrationProof(request, {
+          nodeId: request.body.id,
+          publicKey: request.body.publicKey,
+        });
+        if (proof.kind === 'unproven') {
           return reply.code(403).send({
             error: 'Client certificate does not prove the claimed TLS identity',
           });

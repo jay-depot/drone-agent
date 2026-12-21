@@ -62,6 +62,10 @@ import {
   setBeaconApproved,
   isCoordinatorTrusted,
 } from './coordinator-trust.js';
+import {
+  startBeaconRegistration,
+  type BeaconRegistration,
+} from './registration.js';
 import { announceFingerprint } from './fingerprint-announce.js';
 import {
   initSpawner,
@@ -437,6 +441,7 @@ export async function main() {
   // Set up coordinator client if configured
   let coordinatorClient: CoordinatorClient | undefined;
   let sessionKeyHolder: SessionKeyHolder | undefined;
+  let registration: BeaconRegistration | undefined;
   if (config.coordinatorHost && config.coordinatorPort) {
     const coordinatorBase = `${config.coordinatorUseHttps ? 'https' : 'http'}://${config.coordinatorHost}:${config.coordinatorPort}`;
 
@@ -515,63 +520,15 @@ export async function main() {
       coordinatorCertPem
     );
 
-    try {
-      const result = await coordinatorClient.registerBeacon(identity);
-
-      if (result.status === 'approved') {
-        setBeaconApproved(true);
-      }
-
-      if (result.status === 'pending') {
-        logger.info('Beacon pending approval.');
-        if (isCoordinatorTrusted()) {
-          logger.info(
-            'The beacon has confirmed the coordinator fingerprint — Approve is now enabled in the coordinator web UI.'
-          );
-        } else {
-          logger.info(
-            'The beacon has not yet confirmed the coordinator fingerprint; the coordinator cannot approve it until it does.'
-          );
-        }
-        logger.info(
-          'Approve via the coordinator web UI (beacon detail page) or: drone-coordinator --approve-beacon <id>'
-        );
-
-        // Remind the operator periodically until approved
-        const reminder = setInterval(() => {
-          logger.info(
-            '[REMINDER] Beacon still pending approval. Approve via the coordinator web UI (beacon detail page) or: drone-coordinator --approve-beacon <id>'
-          );
-        }, 60000);
-
-        // Poll for approval
-        const pollInterval = setInterval(async () => {
-          try {
-            // Re-announce (throttled) so a beacon that confirmed the
-            // fingerprint but whose announce never landed recovers within 5m.
-            announceFingerprint();
-            const status = await coordinatorClient!.pollForApproval();
-            if (status.status === 'approved') {
-              logger.info('Beacon approved!');
-              setBeaconApproved(true);
-              clearInterval(reminder);
-              clearInterval(pollInterval);
-            } else if (status.status === 'rejected') {
-              logger.error('Beacon rejected by coordinator');
-              setBeaconApproved(false);
-              clearInterval(reminder);
-              clearInterval(pollInterval);
-            }
-          } catch (err) {
-            logger.warn(`Polling error: ${err}`);
-          }
-        }, 30000);
-      }
-    } catch (err) {
-      logger.warn(
-        `Failed to register with coordinator: ${err}. Running in offline mode.`
-      );
-    }
+    registration = startBeaconRegistration({
+      registerBeacon: () => coordinatorClient!.registerBeacon(identity),
+      pollForApproval: () => coordinatorClient!.pollForApproval(),
+      announceFingerprint: () => announceFingerprint(),
+      setApproved: setBeaconApproved,
+      isTrusted: isCoordinatorTrusted,
+      logger,
+    });
+    registration.start();
   }
 
   // Create Fastify instance
@@ -690,6 +647,7 @@ export async function main() {
     }
     outboxFlusher?.stop();
     sessionKeyHolder?.stop();
+    registration?.stop();
 
     cleanupAllSpawns();
     await app.close();
