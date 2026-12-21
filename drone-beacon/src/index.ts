@@ -59,7 +59,9 @@ import { resolveDroneExecutable } from 'drone-core';
 import {
   initCoordinatorTrust,
   getCoordinatorCertPem,
+  createApprovalHandler,
   setBeaconApproved,
+  isBeaconApproved,
   isCoordinatorTrusted,
 } from './coordinator-trust.js';
 import {
@@ -524,7 +526,18 @@ export async function main() {
       registerBeacon: () => coordinatorClient!.registerBeacon(identity),
       pollForApproval: () => coordinatorClient!.pollForApproval(),
       announceFingerprint: () => announceFingerprint(),
-      setApproved: setBeaconApproved,
+      // Approval opens the sync gate; pull immediately on the pending ->
+      // approved edge so the gate opening and the swarm data landing are the
+      // same event, instead of waiting out a full sync interval.
+      setApproved: createApprovalHandler({
+        setApproved: setBeaconApproved,
+        isApproved: isBeaconApproved,
+        onApproved: () => {
+          void triggerCoordinatorSync().catch(err => {
+            logger.warn(`Post-approval sync failed: ${err}`);
+          });
+        },
+      }),
       isTrusted: isCoordinatorTrusted,
       logger,
     });

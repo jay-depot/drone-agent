@@ -6,6 +6,7 @@ import {
   initCoordinatorTrust,
   getCoordinatorCertPem,
   isCoordinatorTrusted,
+  createApprovalHandler,
   setBeaconApproved,
   isBeaconApproved,
   isSwarmReady,
@@ -142,5 +143,58 @@ describe('Coordinator Trust', () => {
 
     setBeaconApproved(false);
     expect(isSwarmReady()).toBe(false);
+  });
+});
+
+describe('createApprovalHandler', () => {
+  let approved: boolean;
+  let setApproved: (v: boolean) => void;
+  let isApproved: () => boolean;
+  let onApproved: ReturnType<typeof vi.fn>;
+
+  beforeEach(() => {
+    approved = false;
+    setApproved = v => {
+      approved = v;
+    };
+    isApproved = () => approved;
+    onApproved = vi.fn();
+  });
+
+  function handler() {
+    return createApprovalHandler({ setApproved, isApproved, onApproved });
+  }
+
+  it('pulls once when approval lands, so the gate opening and the data landing are one event', () => {
+    const set = handler();
+    expect(onApproved).not.toHaveBeenCalled();
+
+    set(true);
+
+    expect(approved).toBe(true);
+    expect(onApproved).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not pull on a rejection', () => {
+    const set = handler();
+    set(false);
+    expect(approved).toBe(false);
+    expect(onApproved).not.toHaveBeenCalled();
+  });
+
+  it('does not re-pull when approval is re-asserted, so a poller cannot restart the sync each tick', () => {
+    const set = handler();
+    set(true);
+    set(true);
+    set(true);
+    expect(onApproved).toHaveBeenCalledTimes(1);
+  });
+
+  it('pulls again only after approval has been lost and regained', () => {
+    const set = handler();
+    set(true);
+    set(false);
+    set(true);
+    expect(onApproved).toHaveBeenCalledTimes(2);
   });
 });

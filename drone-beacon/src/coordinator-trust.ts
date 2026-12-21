@@ -94,6 +94,35 @@ export function isBeaconApproved(): boolean {
 }
 
 /**
+ * Build the `setApproved` callback handed to the registration driver.
+ *
+ * Approving is what OPENS the sync gate, but on its own it does not make the
+ * swarm data appear: the periodic pull is the only other caller, so the first
+ * config/secret overlay would otherwise wait a full sync interval. The boot
+ * sync cannot cover the gap either — it runs before the registration
+ * handshake finishes and is routinely gated off a few milliseconds before
+ * approval lands. Any agent spawned in that window therefore runs with no
+ * swarm config at all (notably no provider credentials).
+ *
+ * So: pull on the pending -> approved EDGE, once. Repeated `true` deliveries
+ * (approval is also re-asserted by the poller) and rejections must not re-pull,
+ * which is why this is edge-triggered rather than truthy-triggered.
+ */
+export function createApprovalHandler(opts: {
+  setApproved: (approved: boolean) => void;
+  isApproved: () => boolean;
+  onApproved?: () => void;
+}): (approved: boolean) => void {
+  return (approved: boolean) => {
+    const wasApproved = opts.isApproved();
+    opts.setApproved(approved);
+    if (approved && !wasApproved) {
+      opts.onApproved?.();
+    }
+  };
+}
+
+/**
  * True when both sides of the trust gate are satisfied: a pinned coordinator
  * certificate is present AND the coordinator has approved this beacon.
  */
