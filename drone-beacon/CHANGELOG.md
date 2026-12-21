@@ -1,5 +1,19 @@
 # drone-beacon
 
+## 0.1.2
+
+### Patch Changes
+
+- d77e3c3: A tools injection now confirms end to end. drone-core: `DroneSwarmCapability` gains `sendWsFrame`, the outbound partner of `registerWsHandler`. drone-agent: the extensions plugin sends an `injectionAck` after it registers the tools. drone-beacon: the beacon waits for the ack before it relays, and it answers 200 (applied) or 202 (not applied), never a 5xx. drone-coordinator: the coordinator awaits the beacon and reports the result to the node. drone-swarm-common: `injectTools` returns `Promise<{applied}>` with an 8 s timeout. drone-gateway: the gateway registers a session only inside the confirmation callback. A new session no longer waits the full ~5 s readiness timeout. (ADR 325).
+- Updated dependencies [fea7e3e]
+- Updated dependencies [59872fd]
+- Updated dependencies [b596f6d]
+- Updated dependencies [d77e3c3]
+- Updated dependencies [59bf544]
+  - drone-core@0.1.2
+  - drone-swarm-common@0.1.2
+  - drone-common@0.1.2
+
 ## 0.1.1
 
 ### Patch Changes

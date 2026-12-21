@@ -1,5 +1,22 @@
 # drone-gateway
 
+## 0.1.2
+
+### Patch Changes
+
+- d77e3c3: drone-gateway: the idle timer is now an inactivity timer. It resets on any activity and on any message, and it fires only after total silence. A hard cap (`TURN_HARD_CAP_MS`, 3600000 ms) bounds one turn. The config key `idleTimeoutMs` (default 300000, `0` disables) controls the timer. A new `onActivity` seam reports activity. `killSession` is preemptive and off the tail, and each session delete is identity-guarded. A restart notice posts where a reply of that round would post. (ADR 323).
+- b596f6d: drone-gateway: inbound image attachments (ADR 326). A user can now attach an image to a Matrix message and the agent's turn carries it as a `DroneImageContent`. The adapter fetches the bytes (base64 in-band, no temp files) and the surface merges a batch's images onto the turn; a caption-less image still starts a turn, and E2EE media or an oversize image shows a visible notice instead of being dropped in silence. New per-adapter `media` config block `{ enabled: false, maxBytes: 20971520, maxImages: 20 }`. Local spawn mode only (coordinator mode warns once and drops). `drone-agent` widens `sendUserMessage` to `(prompt, onEvent?, images?)`.
+- d77e3c3: drone-gateway: the typing indicator and the read receipt now span the whole turn. The `ServiceAdapter` interface gains optional `setTyping` and `sendReadReceipt` methods. The engine calls `beginProcessing` at turn start and `endProcessing` at turn end. Typing is ref-counted for each adapter and conversation, and it refreshes every 15 s inside the Matrix expiry. An injected message does not start a turn, so it does not set the typing state. (ADR 324).
+- d77e3c3: drone-gateway: the Wake Tick can no longer fire one wake-up row more than once. `fireDue` claims a row before it runs the wake, and it skips a row that is already claimed. The claim is an in-memory set for each adapter. `remove` clears the claim. `fireDue` catches a throw, logs it, and continues. (ADR 321, DRONE-GW-BUG-014).
+- d77e3c3: drone-agent: the notepad prompt fragment and the `notepad__manage` tool description now state that the notepad belongs to the agent, and that the agent can clear or remove information that is no longer relevant. drone-gateway: the observer instruction now tells a silent observer that most room chatter is not addressed to it, that it must not perform an unassigned task, and that the turn is better spent on a core task. (ADR 322).
+- d77e3c3: A tools injection now confirms end to end. drone-core: `DroneSwarmCapability` gains `sendWsFrame`, the outbound partner of `registerWsHandler`. drone-agent: the extensions plugin sends an `injectionAck` after it registers the tools. drone-beacon: the beacon waits for the ack before it relays, and it answers 200 (applied) or 202 (not applied), never a 5xx. drone-coordinator: the coordinator awaits the beacon and reports the result to the node. drone-swarm-common: `injectTools` returns `Promise<{applied}>` with an 8 s timeout. drone-gateway: the gateway registers a session only inside the confirmation callback. A new session no longer waits the full ~5 s readiness timeout. (ADR 325).
+- Updated dependencies [fea7e3e]
+- Updated dependencies [59872fd]
+- Updated dependencies [b596f6d]
+- Updated dependencies [d77e3c3]
+  - drone-core@0.1.2
+  - drone-swarm-common@0.1.2
+
 ## 0.1.1
 
 ### Patch Changes

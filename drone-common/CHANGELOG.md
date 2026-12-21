@@ -1,5 +1,13 @@
 # drone-common
 
+## 0.1.2
+
+### Patch Changes
+
+- 59bf544: Version bump only — no runtime changes. Both packages move to `0.1.2` so the workspace
+  carries a single release line; neither changed since `0.1.1` (they are leaf packages, so no
+  dependency cascade would otherwise reach them).
+
 ## 0.1.1
 
 ### Patch Changes

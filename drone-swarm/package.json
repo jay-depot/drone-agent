@@ -1,6 +1,6 @@
 {
   "name": "drone-swarm",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Standalone REST CLI for the drone swarm (session pipeline + wiki)",
   "type": "module",
   "main": "./dist/index.js",

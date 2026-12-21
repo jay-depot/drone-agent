@@ -1,5 +1,24 @@
 # drone-agent
 
+## 0.1.2
+
+### Patch Changes
+
+- fea7e3e: The `bootstrap` plugin gains `bootstrap__enable_plugin`: enable one or more plugins in the running session, resolving the required dependency closure in one call, with an optional `persist` flag that writes `enabledPlugins.<id>` to a config file (ADR 330). drone-core: `DronePluginRegistration` gains `enablePlugin` and `resolvePluginEnableClosure`. drone-agent: the engine now tags each `onPluginsLoaded`/`onSessionStart` hook with its owning plugin id and runs only the newly-enabled plugin's hooks on enable, so enabling `search`, `prompt-file`, `mcp`, `self-improvement`, or `swarm` mid-session is safe.
+- 59872fd: drone-agent + drone-core: the first-run cloud setup (OpenAI, Anthropic, OpenRouter) now discovers the model catalog from the provider's own driver and shows a type-to-filter picker, instead of a stale hardcoded list. The chosen model is activated in the running session with no restart, through a new reusable `DroneConfigCapability.applyLive(partial)` seam (in-process, no disk). The live provider entry carries the literal API key (the in-memory config bypasses `${VAR}` interpolation); the config file keeps the `${VAR}` template and the key stays in the env file. The status bar and startup log show the full `<provider>/<model>` id via a new `DroneLlmCapability.getActiveModelFullId()`, replacing the `raw.includes('/')` heuristic. The config plugin now honours `--config-dir`. (ADR 329)
+- 6935c2a: drone-agent: first-run setup now saves a cloud API key to an env file (`~/.drone-agent/env`, override with `--env-file <path>`), which the agent loads at startup before it parses the config. Before this change the key was written nowhere, so the next launch failed with "references unset environment variable". The config file keeps the `${VAR}` template and stays shareable. (ADR 327)
+- b596f6d: drone-gateway: inbound image attachments (ADR 326). A user can now attach an image to a Matrix message and the agent's turn carries it as a `DroneImageContent`. The adapter fetches the bytes (base64 in-band, no temp files) and the surface merges a batch's images onto the turn; a caption-less image still starts a turn, and E2EE media or an oversize image shows a visible notice instead of being dropped in silence. New per-adapter `media` config block `{ enabled: false, maxBytes: 20971520, maxImages: 20 }`. Local spawn mode only (coordinator mode warns once and drops). `drone-agent` widens `sendUserMessage` to `(prompt, onEvent?, images?)`.
+- d77e3c3: drone-agent: the notepad prompt fragment and the `notepad__manage` tool description now state that the notepad belongs to the agent, and that the agent can clear or remove information that is no longer relevant. drone-gateway: the observer instruction now tells a silent observer that most room chatter is not addressed to it, that it must not perform an unassigned task, and that the turn is better spent on a core task. (ADR 322).
+- d77e3c3: A tools injection now confirms end to end. drone-core: `DroneSwarmCapability` gains `sendWsFrame`, the outbound partner of `registerWsHandler`. drone-agent: the extensions plugin sends an `injectionAck` after it registers the tools. drone-beacon: the beacon waits for the ack before it relays, and it answers 200 (applied) or 202 (not applied), never a 5xx. drone-coordinator: the coordinator awaits the beacon and reports the result to the node. drone-swarm-common: `injectTools` returns `Promise<{applied}>` with an 8 s timeout. drone-gateway: the gateway registers a session only inside the confirmation callback. A new session no longer waits the full ~5 s readiness timeout. (ADR 325).
+- Updated dependencies [fea7e3e]
+- Updated dependencies [59872fd]
+- Updated dependencies [b596f6d]
+- Updated dependencies [d77e3c3]
+- Updated dependencies [59bf544]
+  - drone-core@0.1.2
+  - drone-swarm-common@0.1.2
+  - drone-common@0.1.2
+
 ## 0.1.1
 
 ### Patch Changes
