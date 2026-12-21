@@ -7,7 +7,7 @@ tags:
   - packaging
   - npm
 created: 2026-06-24T01:49:32.293Z
-updated: 2026-12-21T17:13:08.877Z
+updated: 2026-12-21T22:09:21.253Z
 ---
 
 # Beta Release Blocker Map
@@ -20,7 +20,7 @@ The first beta release has one goal: a new user can install the software and use
 
 ## Release settings
 
-- Version of every published package: `0.1.0`
+- Version of every published package: `0.1.1` (published to the `beta` dist-tag, 2026-12-21). `0.1.2` is cut in-tree but not yet published.
 - npm dist-tag: `beta`
 - Version and changelog tool: changesets
 - First publish: manual, from a developer machine
@@ -49,14 +49,14 @@ Do not publish `drone-coordinator-ui`. Bundle its build output into the `drone-c
 ## Current position (2026-12-21)
 
 The first beta is PUBLISHED, and `0.1.1` is now PUBLISHED too. All seven packages serve `0.1.1` on the `beta` dist-tag (verified 2026-12-21 with `npm view <pkg>@beta version`). `drone-agent`'s `latest` tag still points at `0.1.0`; only `beta` moved. Every workstream is complete, and the networking/security overhaul (ADRs 313–317) is MERGED into `rc/beta-1` — commit `1415996a` ("Swarm CA node identity + `ca`-based TLS pinning (ADR 316/317) (#178)", merged 2026-12-10). The `feat/swarm-ca`, `feat/tls-pinning-via-ca`, and `feat/extension-cert-renewal` branches are leftovers: each carries only memory/doc commits ahead of `rc/beta-1`.
-The tree has moved on since this memory was written. The workspace is at `0.1.1`, and ADRs 318–331 have landed (see "Landed after the last update" and "Landed 2026-12-15 → 2026-12-21" below). Nine unconsumed changesets sit in `.changeset/` for the next release (`0.1.2`).
+The tree has moved on since this memory was written. ADRs 318–334 have landed (see "Landed after the last update" and "Landed 2026-12-15 → 2026-12-21" below). Every workspace package is now at `0.1.2` in-tree: the queued changesets were folded into a 0.1.2 cut on 2026-12-21 (commit `c1bc831f`). `0.1.2` is cut but NOT published.
 
-**NEXT ACTION ITEM — the three remaining Workstream 8 items** (delete `beacon_trust.tls_fingerprint` and flip the coordinator to CA-only enforcement; session-scoped, RAM-only session keys; the coordinator manages its own beacon). See Workstream 8.
+**NEXT ACTION ITEM — the last remaining Workstream 8 item:** the coordinator manages its own beacon (stdio key confirmation). The other two are DONE — deleting `beacon_trust.tls_fingerprint` + CA-only enforcement (ADR 332), and RAM-only session keys (ADR 333). See Workstream 8.
 
 **TABLED (keep visible, do not start yet):**
 
 - WS1 item 13 — CI release workflow (Trusted Publishing + `publishConfig.provenance`). Tabled until Workstream 8 is done.
-- Consume the nine pending `.changeset/*.md` files and publish the next release (`0.1.2`). Tabled until Workstream 8 is done.
+- **Publish `0.1.2`.** The release is CUT in-tree (all 12 packages at `0.1.2`, changeset queue empty) but not yet published to the `beta` dist-tag; the seven publishable packages still serve `0.1.1` on npm. Publish when ready.
 
 **CLOSED:**
 
@@ -250,6 +250,14 @@ This memory was last updated 2026-12-10; the tree has moved on. All of the follo
 - **ADR 331** — CodeQL `js/unvalidated-dynamic-method-call` guard on the extension node's `injectResult` drain. `de87d325`.
 - **Nine unconsumed changesets** in `.changeset/` (bootstrap-enable-plugin-tool, first-run-cloud-model-discovery, first-run-env-file, gateway-inactivity-timeout-safe-restart, gateway-inbound-image-attachments, gateway-typing-indicator-read-receipt, gateway-wakeup-in-flight-claim, prompt-notepad-and-observer-guidance, swarm-tool-injection-ack) — the next release consumes them.
 
+### Landed 2026-12-21 (the 0.1.2 cut)
+
+- **ADR 332** — CA-only node identity, drop `beacon_trust.tls_fingerprint`, two-signal same-host auto-approve (`92ff0883`).
+- **ADR 333** — RAM-only session keys, one-active-key displacement detection (`a27d1f16`).
+- **ADR 334** — compaction summaries as user turns in a `<session-summary>` envelope (`0664dca0`/`dd36d1a2`).
+- **0.1.2 cut** — all 12 workspace packages moved to `0.1.2` via changesets (`c1bc831f`, 2026-12-21); the 11 queued changesets were consumed. Two cut mechanics worth keeping: (a) `bootstrap-enable-plugin-tool` declared `drone-agent`/`drone-core` as `minor` (→ 0.2.0), which would have ended the 0.1.x lane — flipped to `patch` first (`59bf5447`); (b) `drone-common` and `drone-extension-ui-types` are leaf packages with no dependency cascade, so an explicit `patch` declaration (`workspace-version-alignment`) was added to move them onto the same line. `drone-coordinator-ui` and `drone-swarm` were reset from `1.0.1` to `0.1.1` first (`2307971a`); they are private and unpublished. **NOT published yet** (the seven publishable packages still serve `0.1.1` on `beta`).
+- **Coordinator UI sidebar shows the real version** (`7b8f57e9`): the footer hardcoded `v1.0.0`; it now reads the coordinator package version from a `version` field added to `GET /health`, via one shared `useCoordinatorHealth` hook that the settings page also uses. Files: `drone-coordinator/src/version.ts`, `drone-coordinator/src/routes/health.ts`, `drone-coordinator-ui/src/components/sidebar-version.tsx`, `drone-coordinator-ui/src/hooks/use-coordinator-health.ts`.
+
 ---
 
 ## Backlog (after the beta)
@@ -268,7 +276,7 @@ This memory was last updated 2026-12-10; the tree has moved on. All of the follo
   - Merge the two skill editors.
   - Move raw form controls to the shared components.
 - Publish the deferred packages: `drone-swarm-project`, `mcp-swarm`, `drone-swarm`, `drone-extension-ui-types`. (All four are still `private: true`; none is on npm. The `mcp-swarm@1.2.1` on npm belongs to an unrelated repo.)
-- Consume the nine pending `.changeset/*.md` files and publish the next release (`0.1.2`).
+- Publish the `0.1.2` cut (already in-tree; changeset queue empty). See the "Current position" TABLED list.
 - **POST-1.0: adopt the MCP SDK v2 package `@modelcontextprotocol/client` and move the MCP client onto the SDK.** Today the MCP plugin hand-rolls its transport and uses only the SDK's `client/auth` module (ADR 296, pinned `@modelcontextprotocol/sdk@1.32.1`). Moving the whole client onto SDK v2 would replace the hand-rolled transport and the deferred-loading plumbing. Priority: post-1.0.
 - **POST-1.0 / open question: CIMD (Client ID Metadata Documents).** CIMD needs a hosted HTTPS client-metadata document; drone-agent hosts none, so CIMD is not supported (ADR 296 limits). Keep the question open — adopting it needs an HTTPS-hosted metadata document.
 
@@ -290,4 +298,4 @@ These are the beta release gates. The beta has already been published (2026-12-0
 
 ---
 
-_Last updated: 2026-12-21. Workstream 5 is COMPLETE and MERGED; Workstream 8 (TLS trust chain / Swarm CA, ADRs 316/317) MERGED as `1415996a` (#178) on 2026-12-10 — the `feat/swarm-ca`, `feat/tls-pinning-via-ca`, and `feat/extension-cert-renewal` branches are now leftovers. The tree is at `0.1.1`, PUBLISHED to the `beta` dist-tag (verified 2026-12-21), with ADRs 318–331 landed (see "Landed after the last update" and "Landed 2026-12-15 → 2026-12-21"). NEXT ACTION ITEM: the three remaining Workstream 8 items (delete `beacon_trust.tls_fingerprint` + CA-only enforcement; RAM-only session keys; the coordinator manages its own beacon). TABLED until WS8 is done: WS1 item 13 (CI Trusted Publishing + `publishConfig.provenance`) and publishing `0.1.2`. CLOSED: the CodeQL `js/disabling-certificate-validation` alerts are confirmed clear (the CodeQL workflow scans `rc/*`, not only `main`)._
+_Last updated: 2026-12-21. Workstream 5 is COMPLETE and MERGED; Workstream 8 (TLS trust chain / Swarm CA, ADRs 316/317) MERGED as `1415996a` (#178) on 2026-12-10 — the `feat/swarm-ca`, `feat/tls-pinning-via-ca`, and `feat/extension-cert-renewal` branches are now leftovers. The tree is at `0.1.2` (all 12 packages, cut `c1bc831f`, 2026-12-21; ADRs 318–334 landed) but **`0.1.2` is NOT published** — the seven publishable packages still serve `0.1.1` on the `beta` dist-tag (verified 2026-12-21). `0.1.1` remains PUBLISHED. NEXT ACTION ITEM: the last remaining Workstream 8 item — the coordinator manages its own beacon (stdio key confirmation); the other two are DONE (ADR 332 dropped `beacon_trust.tls_fingerprint`; ADR 333 shipped RAM-only session keys). TABLED: WS1 item 13 (CI Trusted Publishing + `publishConfig.provenance`) and PUBLISHING the `0.1.2` cut. CLOSED: the CodeQL `js/disabling-certificate-validation` alerts are confirmed clear (the CodeQL workflow scans `rc/*`, not only `main`)._
