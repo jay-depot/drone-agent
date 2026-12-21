@@ -10,6 +10,7 @@ import {
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { ErrorBoundary } from '@/components/error-boundary';
+import { SidebarVersion } from '@/components/sidebar-version';
 import { SessionKeyAlertBar } from '@/components/session-key-alert-bar';
 import { ToastProvider } from '@/hooks/use-toast';
 import { WebSocketProvider } from '@/hooks/use-websocket';
@@ -154,7 +155,7 @@ function AppLayout() {
         <div className="p-3 border-t border-sidebar-border space-y-2">
           <DarkModeToggle />
           <div className="text-xs text-sidebar-foreground/40 text-center">
-            v1.0.0
+            <SidebarVersion />
           </div>
         </div>
       </aside>

@@ -141,3 +141,23 @@ describe('App macros navigation', () => {
     });
   });
 });
+
+describe('App sidebar version', () => {
+  it('shows the coordinator version reported by /health, not a hardcoded value', async () => {
+    window.history.pushState({}, '', '/');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: unknown) =>
+        String(url) === '/health'
+          ? jsonResponse(200, { status: 'ok', version: '7.7.7' })
+          : jsonResponse(404, {})
+      )
+    );
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText('v7.7.7')).toBeInTheDocument();
+    });
+  });
+});

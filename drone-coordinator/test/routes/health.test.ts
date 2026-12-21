@@ -1,4 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
+import { readFile } from 'node:fs/promises';
 import { setupDb, teardownDb } from '../setup.js';
 import { buildTestApp } from '../app-helper.js';
 import { setCoordinatorTls } from '../../src/coordinator-tls.js';
@@ -26,6 +27,18 @@ describe('GET /health', () => {
     const body = JSON.parse(res.body);
     expect(body.status).toBe('ok');
     expect(typeof body.timestamp).toBe('number');
+  });
+
+  it('reports the real coordinator package version', async () => {
+    const manifest = JSON.parse(
+      await readFile(new URL('../../package.json', import.meta.url), 'utf-8')
+    ) as { version: string };
+    const res = await app.inject({
+      method: 'GET',
+      url: '/health',
+    });
+    const body = JSON.parse(res.body);
+    expect(body.version).toBe(manifest.version);
   });
 
   it('returns the TLS fingerprint when set', async () => {
