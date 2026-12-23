@@ -7,7 +7,7 @@ tags:
   - packaging
   - npm
 created: 2026-06-24T01:49:32.293Z
-updated: 2026-12-21T22:09:21.253Z
+updated: 2026-12-23T03:43:53.185Z
 ---
 
 # Beta Release Blocker Map
@@ -279,6 +279,7 @@ This memory was last updated 2026-12-10; the tree has moved on. All of the follo
 - Publish the `0.1.2` cut (already in-tree; changeset queue empty). See the "Current position" TABLED list.
 - **POST-1.0: adopt the MCP SDK v2 package `@modelcontextprotocol/client` and move the MCP client onto the SDK.** Today the MCP plugin hand-rolls its transport and uses only the SDK's `client/auth` module (ADR 296, pinned `@modelcontextprotocol/sdk@1.32.1`). Moving the whole client onto SDK v2 would replace the hand-rolled transport and the deferred-loading plumbing. Priority: post-1.0.
 - **POST-1.0 / open question: CIMD (Client ID Metadata Documents).** CIMD needs a hosted HTTPS client-metadata document; drone-agent hosts none, so CIMD is not supported (ADR 296 limits). Keep the question open — adopting it needs an HTTPS-hosted metadata document.
+- **AFTER 0.1.x: file/buffer references in tool parameters.** Let the model pass a file (or any buffer) as a *reference* in place of an inline string in a tool parameter; the harness resolves it to bytes before dispatch, so the payload never enters the model's context or the token stream. Motivated by editing PR #176's ~46 KB body — the GitHub MCP `update_pull_request` tool takes the whole body inline, so a `curl` PATCH from a temp file was used instead — and by a correctness failure mode (bytes retyped through the token stream can arrive silently corrupt: the redmine-mcp-server 3,232-byte PNG case). Full research — prior-art table, the MCP `io.modelcontextprotocol/files` extension status, and design cautions — is in `idea-tool-parameter-file-references`. Deferred until the 0.1.x line is done; do not start before then.
 
 ---
 
