@@ -50,6 +50,7 @@ function makeBackend(overrides: Partial<SpawnBackend> = {}): SpawnBackend {
     sendMessage: vi.fn(async () => 'hello back'),
     exportContext: vi.fn(),
     importContext: vi.fn(),
+    onActivity: vi.fn(() => () => {}),
     terminateSession: vi.fn(async () => undefined),
     ...overrides,
   };

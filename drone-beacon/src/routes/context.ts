@@ -23,6 +23,7 @@ function coordinatorFetch(url: string, init?: RequestInit): Promise<Response> {
 let coordinatorClient: CoordinatorClient | undefined;
 let beaconHost = 'localhost';
 let beaconPort = 3457;
+let beaconUseHttps = false;
 
 export { setBeaconInfo, getBeaconInfo } from '../beacon-info.js';
 export type { BeaconInfo } from '../beacon-info.js';
@@ -68,8 +69,13 @@ export function setBeaconAddress(host: string, port: number) {
   beaconPort = port;
 }
 
+export function setBeaconUseHttps(useHttps: boolean) {
+  beaconUseHttps = useHttps;
+}
+
 export function getBeaconUrl(): string {
-  return `http://${beaconHost}:${beaconPort}`;
+  const scheme = beaconUseHttps ? 'https' : 'http';
+  return `${scheme}://${beaconHost}:${beaconPort}`;
 }
 
 /**
@@ -201,6 +207,7 @@ export async function triggerCoordinatorSync(): Promise<{
   synced?: {
     personas: number;
     skills: number;
+    macros: number;
     knowledge: number;
     fragments: number;
     configs: number;
@@ -236,6 +243,14 @@ export async function triggerCoordinatorSync(): Promise<{
       );
     }
 
+    const macros = await client.fetchMacros();
+    for (const macro of macros) {
+      db.upsertMacroFromCoordinator(macro);
+    }
+    if (macros.length > 0) {
+      db.deleteCoordinatorMacrosNotIn(new Set(macros.map(m => m.id)));
+    }
+
     // Sync knowledge from coordinator
     let knowledgeCount = 0;
     try {
@@ -269,24 +284,37 @@ export async function triggerCoordinatorSync(): Promise<{
     // (`containsSecrets`) are held memory-only and never persisted — a
     // beacon compromise at rest yields zero secret material. On throw, BOTH
     // stores are left untouched (no partial update).
+    //
+    // Treat an EMPTY distribution as "no news", not "delete everything".
+    // `getCoordinatorDistribution()` returns `[]` (rather than throwing) when
+    // the swarm is not ready — the same soft gate every `fetchX` uses — and
+    // the boot sync races ahead of approval (registration is fire-and-forget
+    // and approval polling is independent). Replacing the stores with nothing
+    // there would erase a secret overlay that only a successful sync can
+    // refill, so the agent would run with no injected credentials until the
+    // next 5-minute sync landed. Mirrors the `skills.length > 0` /
+    // `macros.length > 0` / `knowledge.length > 0` guards above.
     let configCount = 0;
     try {
       const configs = await client.getCoordinatorDistribution();
-      db.replaceSwarmConfig(configs.filter(e => !e.containsSecrets));
-      setSecretOverlay(configs.filter(e => e.containsSecrets));
-      configCount = configs.length;
+      if (configs.length > 0) {
+        db.replaceSwarmConfig(configs.filter(e => !e.containsSecrets));
+        setSecretOverlay(configs.filter(e => e.containsSecrets));
+        configCount = configs.length;
+      }
     } catch (err) {
       logger.warn(`Coordinator config sync failed: ${err}`);
     }
 
     logger.info(
-      `Synced ${personas.length} personas, ${skills.length} skills, ${knowledgeCount} knowledge entries, ${fragmentCount} fragments, and ${configCount} config entries from coordinator`
+      `Synced ${personas.length} personas, ${skills.length} skills, ${macros.length} macros, ${knowledgeCount} knowledge entries, ${fragmentCount} fragments, and ${configCount} config entries from coordinator`
     );
     return {
       success: true,
       synced: {
         personas: personas.length,
         skills: skills.length,
+        macros: macros.length,
         knowledge: knowledgeCount,
         fragments: fragmentCount,
         configs: configCount,

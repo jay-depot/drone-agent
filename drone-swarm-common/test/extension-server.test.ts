@@ -1,8 +1,12 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { verifyBeaconSignature } from '../src/verification.js';
 
 class FakeWebSocket extends EventEmitter {
   static instances: FakeWebSocket[] = [];
@@ -33,6 +37,49 @@ class FakeWebSocket extends EventEmitter {
   }
 }
 
+// Real CSR minting shells out to openssl (~tens of ms per pass), which
+// starves the fake-timer loop of settle time. The enrollment CSR is not
+// under test here (client-cert.test.ts covers real minting), so only the
+// enrollment path's openssl call (its drone-csr- tmpdir) is canned; every
+// other openssl invocation in this file stays real.
+const FORGED_CSR = [
+  '-----BEGIN CERTIFICATE REQUEST-----',
+  'canned-csr-not-parsed-by-anything-under-test',
+  '-----END CERTIFICATE REQUEST-----',
+  '',
+].join('\n');
+
+vi.mock('node:child_process', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  const realExecFile = actual.execFile as (
+    file: string,
+    args: readonly string[],
+    ...rest: unknown[]
+  ) => unknown;
+  const fsp = await import('node:fs/promises');
+  const stubbed = (
+    file: string,
+    args: readonly string[],
+    ...rest: unknown[]
+  ): unknown => {
+    if (
+      file === 'openssl' &&
+      args.includes('-new') &&
+      args.some(a => typeof a === 'string' && a.includes('drone-csr-'))
+    ) {
+      const outPath = args[args.indexOf('-out') + 1] as string;
+      const callback = rest[rest.length - 1] as (err: Error | null) => void;
+      void fsp.writeFile(outPath, FORGED_CSR).then(
+        () => callback(null),
+        err => callback(err as Error)
+      );
+      return undefined;
+    }
+    return realExecFile(file, args, ...rest);
+  };
+  return { ...actual, execFile: stubbed };
+});
+
 vi.mock('ws', () => ({ default: FakeWebSocket }));
 vi.mock('../src/logger.js', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
@@ -45,6 +92,10 @@ const captured: {
   failuresRemaining: number;
   gate: Promise<void> | null;
   fetchArgs: unknown[][];
+  issueStatus: number;
+  issueCalls: Array<Record<string, unknown>>;
+  nextIssueCert: (() => Promise<{ certPem: string; notAfter: number }>) | null;
+  onUnauthorized: (() => void) | undefined;
 } = {
   urls: [],
   bodies: [],
@@ -52,16 +103,31 @@ const captured: {
   failuresRemaining: 0,
   gate: null,
   fetchArgs: [],
+  issueStatus: 403,
+  issueCalls: [],
+  nextIssueCert: null,
+  onUnauthorized: undefined,
 };
 
 vi.mock('../src/coordinator-fetch.js', () => ({
   createCoordinatorFetch: (...args: unknown[]) => {
     captured.fetchArgs.push(args);
+    captured.onUnauthorized = args[4] as (() => void) | undefined;
     return async (url: string, init?: RequestInit) => {
       if (captured.gate) await captured.gate;
       captured.urls.push(url);
       if (init?.body) captured.bodies.push(JSON.parse(init.body as string));
       captured.headers.push((init?.headers as Record<string, unknown>) ?? {});
+      if (url.includes('/api/beacons/trust/issue')) {
+        captured.issueCalls.push(JSON.parse(init?.body as string));
+        if (captured.issueStatus !== 200 || !captured.nextIssueCert) {
+          return new Response('not approved', {
+            status: captured.issueStatus,
+          });
+        }
+        const issued = await captured.nextIssueCert();
+        return new Response(JSON.stringify(issued), { status: 200 });
+      }
       if (captured.failuresRemaining > 0) {
         captured.failuresRemaining--;
         return new Response('nope', { status: 503 });
@@ -71,7 +137,6 @@ vi.mock('../src/coordinator-fetch.js', () => ({
       });
     };
   },
-  buildCheckServerIdentity: () => () => undefined,
 }));
 
 const { createExtensionNode } = await import('../src/extension-server.js');
@@ -90,6 +155,9 @@ beforeEach(async () => {
   captured.failuresRemaining = 0;
   captured.gate = null;
   captured.fetchArgs = [];
+  captured.issueStatus = 403;
+  captured.issueCalls = [];
+  captured.nextIssueCert = null;
   logger.info.mockClear();
   logger.warn.mockClear();
   dataDir = await mkdtemp(path.join(os.tmpdir(), 'drone-ext-node-'));
@@ -97,7 +165,105 @@ beforeEach(async () => {
 
 afterEach(async () => {
   await rm(dataDir, { recursive: true, force: true });
+  vi.useRealTimers();
 });
+
+const execFileAsync = promisify(execFile);
+
+function toOpenSSLDate(epochMs: number): string {
+  return (
+    new Date(epochMs).toISOString().replace(/[-:T]/g, '').slice(0, 14) + 'Z'
+  );
+}
+
+/**
+ * Forge a standalone parseable leaf PEM (openssl self-signed) for mocking
+ * coordinator issue responses.
+ */
+async function forgeLeafPem(
+  privateKeyPem: string,
+  nodeId: string,
+  opts: { notBefore?: number; notAfter?: number } = {}
+): Promise<string> {
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'drone-ext-leaf2-'));
+  const keyPath = path.join(tmpDir, 'key.pem');
+  const csrPath = path.join(tmpDir, 'csr.pem');
+  const leafPath = path.join(tmpDir, 'leaf.pem');
+  try {
+    await writeFile(keyPath, privateKeyPem, { mode: 0o600 });
+    await execFileAsync('openssl', [
+      'req',
+      '-new',
+      '-key',
+      keyPath,
+      '-subj',
+      `/CN=${nodeId}`,
+      '-out',
+      csrPath,
+    ]);
+    const args = ['x509', '-req', '-in', csrPath, '-signkey', keyPath];
+    if (opts.notBefore !== undefined) {
+      args.push('-not_before', toOpenSSLDate(opts.notBefore));
+    }
+    if (opts.notAfter !== undefined) {
+      args.push('-not_after', toOpenSSLDate(opts.notAfter));
+    }
+    args.push('-out', leafPath);
+    await execFileAsync('openssl', args);
+    return await readFile(leafPath, 'utf-8');
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true });
+  }
+}
+
+/** Make the mocked coordinator approve the next issue calls. */
+function issueOk(notAfter: number): void {
+  captured.issueStatus = 200;
+  captured.nextIssueCert = async () => {
+    const identity = JSON.parse(
+      await readFile(path.join(dataDir, 'node-identity.json'), 'utf-8')
+    ) as { privateKeyPem: string };
+    return {
+      certPem: await forgeLeafPem(identity.privateKeyPem, 'node-1', {
+        notBefore: Date.now() - 60_000,
+        notAfter,
+      }),
+      notAfter,
+    };
+  };
+}
+
+/** Real setTimeout captured at module load, before any useFakeTimers call. */
+const realSetTimeout = globalThis.setTimeout.bind(globalThis);
+const realSleep = (ms: number): Promise<void> =>
+  new Promise(resolve => realSetTimeout(resolve, ms));
+
+/**
+ * Poll until cond holds. Each turn advances fake timers one second AND
+ * yields real event-loop time, so real async work inside timer callbacks
+ * (openssl spawns, cache writes) settles between advances. No fixed-tick
+ * barriers: the loop exits as soon as cond holds.
+ */
+async function until(
+  cond: () => boolean | Promise<boolean>,
+  maxTurns = 600
+): Promise<void> {
+  for (let turn = 0; turn < maxTurns; turn++) {
+    if (await cond()) {
+      await vi.advanceTimersByTimeAsync(0);
+      await realSleep(2);
+      return;
+    }
+    await vi.advanceTimersByTimeAsync(1000);
+    await realSleep(2);
+  }
+  throw new Error(
+    `until timeout after ${maxTurns} turns: urls=${captured.urls.length} ` +
+      `issue=${captured.issueCalls.length} warns=${logger.warn.mock.calls
+        .map(c => String(c[0]).slice(0, 70))
+        .join(' | ')}`
+  );
+}
 
 const baseOpts = {
   coordinatorUrl: 'http://127.0.0.1:3456',
@@ -290,6 +456,54 @@ describe('createExtensionNode', () => {
     await node.stop();
   });
 
+  it('drains the pending tools ack when the coordinator confirms injection', async () => {
+    const node = await createExtensionNode({ ...baseOpts, dataDir });
+    const ws = FakeWebSocket.instances[0];
+    ws.emit('open');
+    ws.sent = [];
+
+    const pending = node.injectTools({ target: 's1', capabilities: ['echo'] });
+    const frame = ws
+      .frames()
+      .find(f => f.type === 'inject' && f.kind === 'tools');
+    expect(frame).toBeDefined();
+
+    ws.emit(
+      'message',
+      Buffer.from(
+        JSON.stringify({
+          type: 'injectResult',
+          payload: { id: frame!.id, applied: true },
+        })
+      )
+    );
+
+    await expect(pending).resolves.toEqual({ applied: true });
+    await node.stop();
+  });
+
+  it('ignores an injectResult whose id was never registered', async () => {
+    const node = await createExtensionNode({ ...baseOpts, dataDir });
+    const ws = FakeWebSocket.instances[0];
+    ws.emit('open');
+
+    for (const id of ['tools:unknown', 'hasOwnProperty', '__proto__']) {
+      expect(() =>
+        ws.emit(
+          'message',
+          Buffer.from(
+            JSON.stringify({
+              type: 'injectResult',
+              payload: { id, applied: true },
+            })
+          )
+        )
+      ).not.toThrow();
+    }
+    await new Promise(r => setImmediate(r));
+    await node.stop();
+  });
+
   it('uploads a bundle over HTTP', async () => {
     const node = await createExtensionNode({ ...baseOpts, dataDir });
     const result = await node.uploadBundle({
@@ -407,7 +621,7 @@ describe('createExtensionNode', () => {
       dataDir,
       requestTimeoutMs: 1234,
     });
-    expect(captured.fetchArgs[0][4]).toBe(1234);
+    expect(captured.fetchArgs[0][3]).toBe(1234);
     await node.stop();
   });
 
@@ -438,7 +652,7 @@ describe('createExtensionNode', () => {
     await node.stop();
   });
 
-  it('targets the socket with a client cert and no query over https', async () => {
+  it('targets the socket with a pinned ca and no session key over https', async () => {
     const node = await createExtensionNode({
       ...baseOpts,
       dataDir,
@@ -446,9 +660,48 @@ describe('createExtensionNode', () => {
     });
     const [url, options] = FakeWebSocket.args[0];
     expect(url).toBe('wss://127.0.0.1:3456/ws/beacon');
-    expect(options).toMatchObject({ rejectUnauthorized: false });
-    expect(options).toHaveProperty('cert');
-    expect(options).toHaveProperty('key');
+    expect(options).not.toHaveProperty('rejectUnauthorized');
+    expect(
+      (options as Record<string, unknown>).checkServerIdentity
+    ).toBeInstanceOf(Function);
+    // Issuance is refused (403 by default), so no session key is presented.
+    expect(options).not.toHaveProperty('cert');
+    expect(options).not.toHaveProperty('key');
+    await node.stop();
+  });
+
+  it('issues a session key before opening the socket over https', async () => {
+    issueOk(Date.now() + 3_600_000);
+    const node = await createExtensionNode({
+      ...baseOpts,
+      dataDir,
+      coordinatorUrl: 'https://127.0.0.1:3456',
+    });
+    expect(captured.issueCalls.length).toBeGreaterThanOrEqual(1);
+    const [, options] = FakeWebSocket.args[0] as [
+      string,
+      Record<string, unknown>,
+    ];
+    expect(String(options.cert)).toContain('BEGIN CERTIFICATE');
+    expect(String(options.key)).toContain('PRIVATE KEY');
+    await node.stop();
+  });
+
+  it('issues the session key before registration over https', async () => {
+    issueOk(Date.now() + 3_600_000);
+    const node = await createExtensionNode({
+      ...baseOpts,
+      dataDir,
+      coordinatorUrl: 'https://127.0.0.1:3456',
+    });
+    const issueIdx = captured.urls.findIndex(u =>
+      u.includes('/api/beacons/trust/issue')
+    );
+    const registerIdx = captured.urls.findIndex(u =>
+      u.endsWith('/api/beacons')
+    );
+    expect(issueIdx).toBeGreaterThanOrEqual(0);
+    expect(issueIdx).toBeLessThan(registerIdx);
     await node.stop();
   });
 
@@ -541,5 +794,115 @@ describe('createExtensionNode', () => {
     expect(FakeWebSocket.instances).toHaveLength(1);
     await node.stop();
     vi.useRealTimers();
+  });
+
+  describe('session-key holder (ADR 333)', () => {
+    async function startHttpsNode() {
+      return createExtensionNode({
+        ...baseOpts,
+        dataDir,
+        coordinatorUrl: 'https://127.0.0.1:3456',
+      });
+    }
+
+    it('sends a session-profile issue payload signed by the identity key', async () => {
+      vi.useFakeTimers();
+      issueOk(Date.now() + 3_600_000);
+      const node = await startHttpsNode();
+      await until(() => captured.issueCalls.length >= 1);
+      const body = captured.issueCalls[0];
+      expect(body.nodeId).toBe('node-1');
+      expect(body.profile).toBe('session');
+      expect(Math.abs((body.timestamp as number) - Date.now())).toBeLessThan(
+        300_000
+      );
+      expect(String(body.csrPem)).toContain(
+        '-----BEGIN CERTIFICATE REQUEST-----'
+      );
+      const identity = JSON.parse(
+        await readFile(path.join(dataDir, 'node-identity.json'), 'utf-8')
+      ) as { publicKey: string };
+      expect(
+        verifyBeaconSignature(
+          identity.publicKey,
+          `${body.nodeId}:${body.timestamp}:${body.csrPem}`,
+          String(body.sig)
+        )
+      ).toBe(true);
+      await node.stop();
+      vi.useRealTimers();
+    });
+
+    it('never writes the ephemeral private key to disk', async () => {
+      vi.useFakeTimers();
+      issueOk(Date.now() + 3_600_000);
+      const node = await startHttpsNode();
+      await until(() => captured.issueCalls.length >= 1);
+      const presentedKey = String(
+        (FakeWebSocket.args[0][1] as Record<string, unknown>).key
+      );
+      const dir = await readdir(dataDir);
+      for (const name of dir) {
+        const content = await readFile(path.join(dataDir, name), 'utf-8');
+        expect(content).not.toContain(presentedKey);
+      }
+      await node.stop();
+      vi.useRealTimers();
+    });
+
+    it('reissues the session key when a call answers 401', async () => {
+      vi.useFakeTimers();
+      issueOk(Date.now() + 3_600_000);
+      const node = await startHttpsNode();
+      await until(() => captured.issueCalls.length >= 1);
+      const before = captured.issueCalls.length;
+      expect(typeof captured.onUnauthorized).toBe('function');
+      captured.onUnauthorized?.();
+      // A 401 triggers a fresh issuance request on the session profile. (The
+      // harness cans CSR minting, so a new CSR body cannot be distinguished;
+      // the fresh-key property is proven in session-key.test.ts.)
+      await until(() => captured.issueCalls.length > before);
+      expect(captured.issueCalls.at(-1)?.profile).toBe('session');
+      // A 401 does not stop the holder: it keeps the node running.
+      expect(FakeWebSocket.instances.length).toBeGreaterThan(0);
+      await node.stop();
+      vi.useRealTimers();
+    });
+
+    it('retries about every 60 s while issuance is refused', async () => {
+      vi.useFakeTimers();
+      const node = await startHttpsNode();
+      await until(() => captured.issueCalls.length >= 1);
+      const atFirst = captured.issueCalls.length;
+      // Pass 1 lands at the 60 s initial delay (~turn 60); pass 2 at ~turn 120.
+      await until(() => captured.issueCalls.length > atFirst, 150);
+      await node.stop();
+      vi.useRealTimers();
+    });
+
+    it('does not re-issue while the key is fresh (holding cadence)', async () => {
+      vi.useFakeTimers();
+      issueOk(Date.now() + 3_600_000);
+      const node = await startHttpsNode();
+      await until(() => captured.issueCalls.length >= 1);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(captured.issueCalls).toHaveLength(1);
+      await node.stop();
+      vi.useRealTimers();
+    });
+
+    it('stop() stops the renewal passes', async () => {
+      vi.useFakeTimers();
+      const node = await startHttpsNode();
+      await until(() => captured.issueCalls.length >= 1);
+      await node.stop();
+      const atStop = captured.issueCalls.length;
+      for (let i = 0; i < 200; i++) {
+        await vi.advanceTimersByTimeAsync(1000);
+        await realSleep(2);
+      }
+      expect(captured.issueCalls).toHaveLength(atStop);
+      vi.useRealTimers();
+    });
   });
 });

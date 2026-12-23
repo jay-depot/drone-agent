@@ -1,7 +1,11 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
+import Database from 'better-sqlite3';
 import { createPersonaAssignmentSurface } from '../src/surfaces/persona-assignment.js';
 import { DEFAULT_IDLE_TIMEOUT_MS } from '../src/surfaces/lifecycle.js';
+import { initGatewaySchema } from '../src/store/db.js';
+import { createScheduledWakeupStore } from '../src/store/gateway-state-store.js';
 import {
+  AGENT_RESTART_NOTICE,
   CANCEL_SENTINEL,
   MENTION_INSTRUCTION,
   NO_RESPONSE_SENTINEL,
@@ -30,6 +34,7 @@ function makeBackend(overrides: Partial<SpawnBackend> = {}): SpawnBackend {
     sendMessage: vi.fn(async () => 'hello back'),
     exportContext: vi.fn(),
     importContext: vi.fn(),
+    onActivity: vi.fn(() => () => {}),
     terminateSession: vi.fn(async () => undefined),
     ...overrides,
   };
@@ -42,12 +47,14 @@ function makeSurface(
 ) {
   const ctx: SurfaceContext = {
     spawnBackend: backend,
+    adapterId: 'test-adapter',
     swarm: undefined,
     postMessage: vi.fn(async () => undefined),
     ...ctxOverrides,
     mode: ctxOverrides.mode ?? 'active',
     catchUpIntervalMs: ctxOverrides.catchUpIntervalMs ?? 900_000,
     extensionHintPrefix: ctxOverrides.extensionHintPrefix ?? 'drone-gateway',
+    maxTurnImages: ctxOverrides.maxTurnImages ?? 20,
   };
   return createPersonaAssignmentSurface(
     { type: 'persona-assignment', personaId: 'coder', ...specOverrides },
@@ -101,18 +108,20 @@ describe('createPersonaAssignmentSurface', () => {
     expect(() =>
       createPersonaAssignmentSurface({ type: 'persona-assignment' }, 'conv-1', {
         spawnBackend: {} as never,
+        adapterId: 'test-adapter',
         swarm: undefined,
         postMessage: vi.fn(async () => undefined),
         mode: 'active',
         catchUpIntervalMs: 900_000,
         extensionHintPrefix: 'drone-gateway',
+        maxTurnImages: 20,
       })
     ).toThrow('persona-assignment control surface requires personaId');
   });
 
   it('has a per-conversation id and type', () => {
     const surface = makeSurface(makeBackend());
-    expect(surface.id).toBe('persona-assignment-conv-1');
+    expect(surface.id).toBe('persona-assignment-test-adapter-conv-1');
     expect(surface.type).toBe('persona-assignment');
   });
 
@@ -238,10 +247,67 @@ describe('createPersonaAssignmentSurface', () => {
     await surface.handleMessage(msg('hi'));
 
     expect(backend.spawnSession).toHaveBeenCalledWith('conv-1', 'coder', {
+      adapterId: 'test-adapter',
       targetBeaconId: 'beacon-9',
       workingDir: '/srv/bots/coder',
-      extensionHint: 'drone-gateway:conv-1',
+      extensionHint: 'drone-gateway:test-adapter:conv-1',
     });
+  });
+
+  it('forwards a message image to the backend send options', async () => {
+    const backend = makeBackend();
+    const surface = makeSurface(backend);
+    const images = [{ mimeType: 'image/png', data: 'AAAA' }];
+
+    await surface.handleMessage(msg('look', { images }));
+
+    expect(sentOpts(backend)).toEqual({ images });
+  });
+
+  it('sends no images option when the message carries none', async () => {
+    const backend = makeBackend();
+    const surface = makeSurface(backend);
+
+    await surface.handleMessage(msg('plain'));
+
+    expect(sentOpts(backend)).toBeUndefined();
+  });
+
+  it('merges batch images in arrival order', async () => {
+    const backend = makeBackend();
+    const surface = makeSurface(backend);
+    const a = { mimeType: 'image/png', data: 'A' };
+    const b = { mimeType: 'image/png', data: 'B' };
+
+    await surface.handleBatch?.([
+      msg('one', { images: [a] }),
+      msg('two', { images: [b] }),
+    ]);
+
+    expect(sentOpts(backend)?.images).toEqual([a, b]);
+  });
+
+  it('caps the merged turn images and adds the omission marker', async () => {
+    const backend = makeBackend();
+    const surface = makeSurface(backend, { maxTurnImages: 2 });
+
+    await surface.handleBatch?.([
+      msg('one', {
+        images: [
+          { mimeType: 'image/png', data: 'A' },
+          { mimeType: 'image/png', data: 'B' },
+        ],
+      }),
+      msg('two', {
+        images: [
+          { mimeType: 'image/png', data: 'C' },
+          { mimeType: 'image/png', data: 'D' },
+        ],
+      }),
+    ]);
+
+    expect(sentOpts(backend)?.images).toHaveLength(2);
+    expect(sentText(backend)).toContain('2 additional image(s) omitted');
   });
 
   it('terminates the agent after the idle timeout', async () => {
@@ -269,6 +335,76 @@ describe('createPersonaAssignmentSurface', () => {
 
     expect(result).toEqual({ response: 'recovered', handled: true });
     expect(backend.spawnSession).toHaveBeenCalledTimes(2);
+  });
+
+  describe('restart notice', () => {
+    /** A backend whose first send dies and whose retry succeeds. */
+    function dyingBackend(): SpawnBackend {
+      let call = 0;
+      return makeBackend({
+        sendMessage: vi.fn(async () => {
+          call += 1;
+          if (call === 1) throw new Error('agent gone');
+          return 'recovered';
+        }),
+      });
+    }
+
+    it('posts the notice in active mode', async () => {
+      const postMessage = vi.fn(async () => undefined);
+      const surface = makeSurface(dyingBackend(), { postMessage });
+
+      await surface.handleMessage(msg('hi'));
+
+      expect(postMessage).toHaveBeenCalledWith('conv-1', AGENT_RESTART_NOTICE);
+    });
+
+    it('posts the notice on a passive mention round', async () => {
+      const postMessage = vi.fn(async () => undefined);
+      const surface = makeSurface(dyingBackend(), {
+        mode: 'passive',
+        catchUpIntervalMs: 1000,
+        postMessage,
+      });
+
+      await surface.handleMessage(msg('hey bot', { mentionsBot: true }));
+
+      expect(postMessage).toHaveBeenCalledWith('conv-1', AGENT_RESTART_NOTICE);
+    });
+
+    it('does not post the notice in observer mode', async () => {
+      const postMessage = vi.fn(async () => undefined);
+      const surface = makeSurface(dyingBackend(), {
+        mode: 'observer',
+        catchUpIntervalMs: 1000,
+        postMessage,
+      });
+
+      await surface.handleMessage(msg('one'));
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(postMessage).not.toHaveBeenCalledWith(
+        'conv-1',
+        AGENT_RESTART_NOTICE
+      );
+    });
+
+    it('does not post the notice on a passive catch-up round', async () => {
+      const postMessage = vi.fn(async () => undefined);
+      const surface = makeSurface(dyingBackend(), {
+        mode: 'passive',
+        catchUpIntervalMs: 1000,
+        postMessage,
+      });
+
+      await surface.handleMessage(msg('one'));
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(postMessage).not.toHaveBeenCalledWith(
+        'conv-1',
+        AGENT_RESTART_NOTICE
+      );
+    });
   });
 
   it('reports failures as an Error: response', async () => {
@@ -322,6 +458,44 @@ describe('createPersonaAssignmentSurface', () => {
           '[- from: Alice]\nhi'
       );
       expect(ledger.remove).toHaveBeenCalledWith([1, 2]);
+    });
+
+    it('BUG-011: leads the turn with the conversation name when present', async () => {
+      const backend = makeBackend();
+      const surface = makeSurface(backend);
+
+      await surface.handleMessage(msg('hi', { conversationName: 'Council' }));
+
+      expect(sentText(backend)).toBe(
+        '[conversation: Council]\n[- from: Alice]\nhi'
+      );
+    });
+
+    it('BUG-011: omits the conversation header when no name is supplied', async () => {
+      const backend = makeBackend();
+      const surface = makeSurface(backend);
+
+      await surface.handleMessage(msg('hi'));
+
+      expect(sentText(backend)).toBe('[- from: Alice]\nhi');
+    });
+
+    it('BUG-011: the name comes from the first message of a batch', async () => {
+      const backend = makeBackend();
+      const surface = makeSurface(backend);
+
+      await surface.handleBatch?.([
+        msg('first', { conversationName: 'Council', conversationKind: 'room' }),
+        msg('second', {
+          conversationName: 'Council',
+          conversationKind: 'room',
+        }),
+      ]);
+
+      expect(sentText(backend)).toBe(
+        '[conversation: Council]\n[- from: Alice]\nfirst\n' +
+          '[- from: Alice]\nsecond'
+      );
     });
 
     it('does not delete rows when the turn throws', async () => {
@@ -444,7 +618,7 @@ describe('createPersonaAssignmentSurface', () => {
 
       expect(backend.spawnSession).not.toHaveBeenCalled();
       expect(backend.sendMessage).not.toHaveBeenCalled();
-      expect(surface.id).toBe('persona-assignment-conv-1');
+      expect(surface.id).toBe('persona-assignment-test-adapter-conv-1');
     });
 
     it('logs (and posts nothing for) an Error: reply from a catch-up turn', async () => {
@@ -667,6 +841,8 @@ describe('createPersonaAssignmentSurface', () => {
             attempts: 0,
           }))
         ),
+        claim: vi.fn(() => true),
+        release: vi.fn(),
         remove: vi.fn(),
         bumpAttempts: vi.fn(() => 1),
       };
@@ -788,6 +964,47 @@ describe('createPersonaAssignmentSurface', () => {
       await vi.advanceTimersByTimeAsync(TICK * 3);
 
       expect(backend.sendMessage).not.toHaveBeenCalled();
+    });
+
+    it('fires one wake once when a tick lands inside a slow turn (DRONE-GW-BUG-014)', async () => {
+      const db = new Database(':memory:');
+      initGatewaySchema(db);
+      const store = createScheduledWakeupStore(db, 'test-adapter');
+      store.insert({
+        id: 'w1',
+        conversationId: 'conv-1',
+        note: 'soup',
+        dueAt: 0,
+      });
+
+      let release!: (reply: string) => void;
+      const pending = new Promise<string>(res => {
+        release = res;
+      });
+      const backend = makeBackend({ sendMessage: vi.fn(() => pending) });
+      const postMessage = vi.fn(async () => undefined);
+      const surface = makeSurface(backend, {
+        mode: 'observer',
+        catchUpIntervalMs: 900_000,
+        wakeupStore: store,
+        scheduleReadiness: readiness(),
+        postMessage,
+      });
+
+      await vi.advanceTimersByTimeAsync(TICK);
+      expect(backend.sendMessage).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(TICK);
+      expect(backend.sendMessage).toHaveBeenCalledTimes(1);
+
+      release('hello back');
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(backend.sendMessage).toHaveBeenCalledTimes(1);
+      expect(postMessage).toHaveBeenCalledTimes(1);
+      expect(store.get('w1')).toBeNull();
+      await surface.dispose?.();
+      db.close();
     });
   });
 });

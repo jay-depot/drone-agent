@@ -15,6 +15,8 @@ related:
 
 # 117. TOFU fingerprint pinning for coordinator TLS
 
+> **SUPERSEDED by [316-tls-pinning-via-ca](316-tls-pinning-via-ca.md)**: Client-side pinning now uses `ca: <peer leaf PEM>` instead of a fingerprint, and no TOFU window remains. This decision is retained for historical context.
+
 **Summary**: Added Trust-On-First-Use (TOFU) certificate fingerprint pinning to the beacon's coordinator HTTPS connections, closing the gap where the coordinator's certificate was never verified after the initial connection.
 
 > **CORRECTED by [122-tofu-fingerprint-pin-socket-secureconnect](122-tofu-fingerprint-pin-socket-secureconnect.md)**: The `checkServerIdentity` mechanism described here was **dead code** — Node never calls `checkServerIdentity` when `rejectUnauthorized` is `false`, so `onFirstFingerprint` never fired. This decision is retained for historical context; the working implementation observes/enforces the fingerprint from the socket `secureConnect` event (ADR 122).

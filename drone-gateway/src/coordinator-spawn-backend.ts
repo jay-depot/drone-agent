@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { logger } from './logger.js';
 import type { CoordinatorClient } from './coordinator-client.js';
-import type { SpawnBackend } from './spawn-backend.js';
+import type { SendMessageOptions, SpawnBackend } from './spawn-backend.js';
 import type { SpawnSession, SpawnSessionOptions } from './types.js';
 import type { DronePortableContextExport } from 'drone-core';
 
@@ -19,6 +19,17 @@ export class CoordinatorSpawnBackend implements SpawnBackend {
   private coordinatorClient: CoordinatorClient;
   private sessions: Map<string, SpawnSession> = new Map();
   private pending: Map<string, Promise<SpawnSession>> = new Map();
+  private warnedImagesDropped = false;
+
+  /**
+   * Backend state is keyed by adapter + conversation (BUG-010): two adapters
+   * can serve the same conversation ID (e.g. two bot surfaces on one shared
+   * Matrix room). Sessions without an `adapterId` fall back to
+   * conversation-only keying (legacy callers / tests).
+   */
+  private key(conversationId: string, adapterId?: string): string {
+    return adapterId ? `${adapterId}::${conversationId}` : conversationId;
+  }
 
   constructor(coordinatorClient: CoordinatorClient) {
     this.coordinatorClient = coordinatorClient;
@@ -29,24 +40,25 @@ export class CoordinatorSpawnBackend implements SpawnBackend {
     personaId: string,
     opts?: SpawnSessionOptions
   ): Promise<SpawnSession> {
-    const existing = this.sessions.get(conversationId);
+    const key = this.key(conversationId, opts?.adapterId);
+    const existing = this.sessions.get(key);
     if (existing) {
       return existing;
     }
 
     // Concurrent callers for one conversation share a single in-flight spawn
     // so no two agents are created for the same session.
-    const inFlight = this.pending.get(conversationId);
+    const inFlight = this.pending.get(key);
     if (inFlight) {
       return inFlight;
     }
 
     const promise = this.startSession(conversationId, personaId, opts);
-    this.pending.set(conversationId, promise);
+    this.pending.set(key, promise);
     try {
       return await promise;
     } finally {
-      this.pending.delete(conversationId);
+      this.pending.delete(key);
     }
   }
 
@@ -91,6 +103,7 @@ export class CoordinatorSpawnBackend implements SpawnBackend {
 
     const session: SpawnSession = {
       conversationId,
+      adapterId: opts?.adapterId,
       personaId,
       processId: spawnResult.agentId || spawnResult.spawnId,
       startedAt: Date.now(),
@@ -99,14 +112,23 @@ export class CoordinatorSpawnBackend implements SpawnBackend {
       workingDir,
     };
 
-    this.sessions.set(conversationId, session);
+    this.sessions.set(this.key(conversationId, opts?.adapterId), session);
     return session;
   }
 
   async sendMessage(
     session: SpawnSession,
-    message: string
+    message: string,
+    opts?: SendMessageOptions
   ): Promise<string | null> {
+    if (opts?.images?.length && !this.warnedImagesDropped) {
+      this.warnedImagesDropped = true;
+      logger.warn(
+        `Inbound image attachments are not supported in coordinator spawn ` +
+          `mode; dropping ${opts.images.length} image(s) for conversation ` +
+          `${session.conversationId}.`
+      );
+    }
     logger.info(
       `Sending message to agent ${session.processId} via coordinator`
     );
@@ -122,6 +144,11 @@ export class CoordinatorSpawnBackend implements SpawnBackend {
     );
 
     return null;
+  }
+
+  onActivity(): () => void {
+    // Coordinator mode has no agent activity signal on the gateway side.
+    return () => {};
   }
 
   async exportContext(_session: SpawnSession): Promise<never> {
@@ -146,14 +173,14 @@ export class CoordinatorSpawnBackend implements SpawnBackend {
       logger.warn(
         `Cannot terminate agent ${session.processId}: no target beacon recorded on the session`
       );
-      this.sessions.delete(session.conversationId);
+      this.sessions.delete(this.key(session.conversationId, session.adapterId));
       return;
     }
     if (!session.spawnId) {
       logger.warn(
         `Cannot terminate agent ${session.processId}: no spawn id recorded on the session`
       );
-      this.sessions.delete(session.conversationId);
+      this.sessions.delete(this.key(session.conversationId, session.adapterId));
       return;
     }
 
@@ -168,6 +195,6 @@ export class CoordinatorSpawnBackend implements SpawnBackend {
       logger.warn(`Failed to terminate agent ${session.processId}: ${err}`);
     }
 
-    this.sessions.delete(session.conversationId);
+    this.sessions.delete(this.key(session.conversationId, session.adapterId));
   }
 }

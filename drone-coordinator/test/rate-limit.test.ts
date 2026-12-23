@@ -150,7 +150,7 @@ describe('Rate limiting', () => {
         port: 3457,
         publicKey: 'key-rl',
       },
-      { socketIsLocal: true }
+      { autoApprove: true }
     );
     for (let i = 0; i < 3; i++) {
       const res = await app.inject({

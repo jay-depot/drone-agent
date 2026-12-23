@@ -9,15 +9,18 @@
  * The component receives a ToolRenderState with scheme cast to DroneColorScheme.
  */
 
-import { tryParseJson } from '../shared/format.js';
+import { summarizeLines, tryParseJson } from '../shared/format.js';
 
 import { Text } from 'ink';
 import type { ReactNode } from 'react';
 import type { DroneColorScheme } from '../theme.js';
 import type { ToolRenderState } from 'drone-core';
 
+/** Maximum diff lines rendered in the tail block. */
+const MAX_DIFF_LINES = 40;
+
 function renderDiffLines(diff: string, scheme: DroneColorScheme): ReactNode[] {
-  const lines = diff.split('\n');
+  const { lines } = summarizeLines(diff.split('\n'), MAX_DIFF_LINES);
   const elements: ReactNode[] = [];
   let lineNum = 0;
 

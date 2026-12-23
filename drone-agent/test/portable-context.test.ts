@@ -69,7 +69,7 @@ describe('portable-context capability', () => {
     });
     h.sessionManager.appendUserMessage('hello');
     h.sessionManager.appendAssistantMessage('hi');
-    h.sessionManager.prependSystemTurn('summary block', { kind: 'summary' });
+    h.sessionManager.prependHeadTurn('summary block', { kind: 'summary' });
 
     const exported = await h.capability.exportContext();
     expect(exported.version).toBe(1);

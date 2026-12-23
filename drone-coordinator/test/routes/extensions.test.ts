@@ -23,7 +23,7 @@ beforeEach(async () => {
       host: '127.0.0.1',
       publicKey: 'key-ext',
     },
-    { socketIsLocal: true }
+    { autoApprove: true }
   );
 });
 

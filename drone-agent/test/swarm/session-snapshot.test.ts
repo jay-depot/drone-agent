@@ -58,6 +58,8 @@ function makeRegistration(
         required: false,
         defaultEnabled: false,
       })),
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
   };
 }
 

@@ -13,6 +13,10 @@ export type CliOptions = {
   beaconHost?: string;
   /** Beacon port override (falls through to swarm config). */
   beaconPort?: number;
+  /** Beacon HTTPS override (falls through to swarm config). */
+  beaconUseHttps?: boolean;
+  /** Path to the beacon certificate for pinning (falls through to swarm config). */
+  beaconCertPath?: string;
   /** Initial task for a beacon-spawned agent (becomes the first user turn). */
   task?: string;
   /** Working directory for a beacon-spawned agent (already set as process cwd). */
@@ -21,6 +25,8 @@ export type CliOptions = {
   extensionHint?: string;
   modelOverride?: string;
   configDir?: string;
+  /** Env file to load before config resolution (default: <config-dir>/.drone-agent/env). */
+  envFile?: string;
   pluginOverrides: string[];
   /** Plugin-namespaced flags: `--<pluginId>.<flag>[=<value>]`. */
   pluginFlags: Record<string, string | true>;
@@ -63,7 +69,84 @@ export type CliInvocation =
       kind: 'migrate';
       migrateOptions: MigrateCliOptions;
       options: CliOptions;
+    }
+  | {
+      kind: 'help';
+      topic: 'main' | 'migrate';
+      options: CliOptions;
     };
+
+const HELP_MAIN =
+  [
+    'Usage: drone-agent [options] [prompt]',
+    '',
+    'Run the drone coding agent. With no prompt, an interactive session starts.',
+    '',
+    'Options:',
+    '  --once                       Run one turn and exit',
+    '  --output-plain               Plain-text output instead of the TUI',
+    '  --output-json                NDJSON event output',
+    '  --swarm                      Swarm listen-mode (spawned by a beacon)',
+    '  --session-id <id>            Session id (set by the swarm spawner)',
+    '  --spawn-id <id>              Spawn record id (set by the swarm spawner)',
+    '  --beacon-host <host>         Beacon host override',
+    '  --beacon-port <port>         Beacon port override',
+    '  --beacon-https               Connect to the beacon over HTTPS',
+    '  --no-beacon-https            Connect to the beacon over plain HTTP',
+    '  --beacon-cert-path <path>    Beacon TLS certificate to pin (loopback beacons)',
+    '  --task <text>                Initial task for a spawned agent',
+    '  --working-dir <dir>          Working directory for the session',
+    '  --extension-hint <hint>      Origin hint set by the spawning extension',
+    '  --model <model>              Override the active model',
+    '  --config-dir <dir>           Configuration directory',
+    '  --env-file <path>            Env file to load before config (default: <config-dir>/.drone-agent/env)',
+    '  --plugin <names>             Enable plugins (comma-separated; repeatable)',
+    '  --debug <subsystems>         Enable debug logging (comma-separated; repeatable)',
+    '  --subagent-id <id>           Subagent id',
+    '  --persona <id>               Active persona',
+    '  --workflow <plugin>__<name> [--workflow-arg key=value ...]',
+    '                               Run a workflow',
+    '  --tool <name> [--tool-arg key=value ...]',
+    '                               Run one tool and exit',
+    '  --retry-max-retries <n>      Override session.retry.maxRetries',
+    '  --retry-max-wait-ms <ms>     Override session.retry.maxWaitMs',
+    '  --<plugin>.<flag>[=<value>]  Plugin-namespaced flag',
+    '  -h, --help                   Show this help message',
+    '',
+    'Commands:',
+    '  migrate [options]            Migrate assets between scopes',
+    '',
+    'Run drone-migrate --help for the migration options.',
+  ].join('\n') + '\n';
+
+const HELP_MIGRATE =
+  [
+    'Usage: drone-migrate <options>',
+    '',
+    'Migrate drone assets between scopes.',
+    '',
+    'Options:',
+    '  --list                       List all migratable assets',
+    '  --type <type>                Asset type to migrate',
+    '  --id <id>                    Specific asset id to migrate',
+    '  --from <scope>               Source scope (for batch or demote)',
+    '  --to <scope>                 Target scope',
+    '  --move                       Delete the source after a successful copy',
+    '  --backup-to <path>           Write the raw asset file before migrating',
+    '  --pull                       Pull from swarm to local (demote)',
+    '  --scope <scope>              Source scope for pull operations',
+    '  --persona-id <id>            Owning persona id (for persona-owned skills)',
+    '  --beacon-host <host>         Beacon host override',
+    '  --beacon-port <port>         Beacon port override',
+    '  --config-dir <dir>           Configuration directory',
+    '  --env-file <path>            Env file to load before config (default: <config-dir>/.drone-agent/env)',
+    '  -h, --help                   Show this help message',
+  ].join('\n') + '\n';
+
+/** Render the CLI help text for a topic. */
+export function renderHelp(topic: 'main' | 'migrate'): string {
+  return topic === 'migrate' ? HELP_MIGRATE : HELP_MAIN;
+}
 
 /**
  * CLI options for the `migrate` subcommand.
@@ -126,6 +209,10 @@ export function parseCliArgs(argv: string[]): CliInvocation {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
 
+    if (arg === '--help' || arg === '-h') {
+      return { kind: 'help', topic: 'main', options };
+    }
+
     if (arg === '--once') {
       options.once = true;
     } else if (arg === '--output-plain') {
@@ -156,6 +243,12 @@ export function parseCliArgs(argv: string[]): CliInvocation {
         throw new Error(`Invalid --beacon-port value: ${argv[i]}`);
       }
       options.beaconPort = parsed;
+    } else if (arg === '--beacon-https') {
+      options.beaconUseHttps = true;
+    } else if (arg === '--no-beacon-https') {
+      options.beaconUseHttps = false;
+    } else if (arg === '--beacon-cert-path' && i + 1 < argv.length) {
+      options.beaconCertPath = argv[++i];
     } else if (arg === '--task' && i + 1 < argv.length) {
       options.task = argv[++i];
     } else if (arg === '--working-dir' && i + 1 < argv.length) {
@@ -166,6 +259,8 @@ export function parseCliArgs(argv: string[]): CliInvocation {
       options.modelOverride = argv[++i];
     } else if (arg === '--config-dir' && i + 1 < argv.length) {
       options.configDir = argv[++i];
+    } else if (arg === '--env-file' && i + 1 < argv.length) {
+      options.envFile = argv[++i];
     } else if (arg === '--plugin' && i + 1 < argv.length) {
       // Support comma-separated plugin names: --plugin bootstrap,lsp,git
       // Also support repeated flags: --plugin bootstrap --plugin lsp
@@ -307,6 +402,10 @@ function parseMigrateSubcommand(args: string[]): CliInvocation {
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
 
+    if (arg === '--help' || arg === '-h') {
+      return { kind: 'help', topic: 'migrate', options };
+    }
+
     if (arg === '--list') {
       migrateOptions.list = true;
     } else if (arg === '--type' && i + 1 < args.length) {
@@ -333,6 +432,8 @@ function parseMigrateSubcommand(args: string[]): CliInvocation {
       migrateOptions.beaconPort = Number(args[++i]);
     } else if (arg === '--config-dir' && i + 1 < args.length) {
       options.configDir = args[++i];
+    } else if (arg === '--env-file' && i + 1 < args.length) {
+      options.envFile = args[++i];
     } else if (arg.startsWith('--')) {
       throw new Error(`Unknown migrate option: ${arg}`);
     } else {

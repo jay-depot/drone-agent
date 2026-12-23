@@ -15,6 +15,7 @@ import {
 } from 'drone-core';
 import type { DroneSessionManager } from '../../runtime/session-manager.js';
 import { getOldestNonSummaryTurns } from '../../runtime/turn-utils.js';
+import { wrapSessionSummaryContent } from '../../shared/session-summary-envelope.js';
 
 type RegistrationContext = {
   config: DroneCompactionConfig;
@@ -35,8 +36,6 @@ type RegistrationContext = {
   nudgeArmed: { value: boolean };
   buildFragmentMessages: () => Promise<DroneChatMessage[]>;
 };
-
-const SUMMARY_PREFIX = 'Conversation summary (compacted):\n';
 
 function formatTokensRemaining(tokens: number): string {
   if (tokens < 2000) {
@@ -401,9 +400,17 @@ async function maybeCompact(input: {
           `compaction: expected to drop ${slice.length} turns but dropped ${dropped.length}; proceeding with partial drop`
         );
       }
-      sessionManager.prependSystemTurn(SUMMARY_PREFIX + summaryText, {
-        kind: 'summary',
-      });
+      // The summary is the agent's own recollection of turns it just dropped,
+      // so it is stored as a user message inside a <session-summary> envelope
+      // (never a system message — that channel carries instructions).
+      sessionManager.prependHeadTurn(
+        wrapSessionSummaryContent({
+          summary: summaryText,
+          turns: slice.length,
+          summarizedAt: new Date().toISOString(),
+        }),
+        { kind: 'summary' }
+      );
 
       logger.info(
         `compaction: compacted ${slice.length} oldest turn(s) into a summary.`

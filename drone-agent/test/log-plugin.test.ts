@@ -394,6 +394,7 @@ async function getCapability(
         enabled: false,
         paths: [],
       },
+      file: { globMaxResults: 500, listMaxResults: 500 },
       tui: {
         syntaxHighlighting: {
           colors: {
@@ -436,6 +437,8 @@ async function getCapability(
     getCliFlags: () => ({}),
     requestElicitation: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
   });
   if (!cap) throw new Error('Capability not offered');
   return { cap, onSessionClear };

@@ -12,6 +12,8 @@ import type {
   ControlSurfaceSpec,
   ControlApiConfig,
   SwarmExtensionConfig,
+  LoopGuardConfig,
+  MediaConfig,
 } from '../types.js';
 import { isSurfaceMode, SURFACE_MODES } from '../surfaces/mode.js';
 import {
@@ -25,6 +27,10 @@ import {
   DEFAULT_GATEWAY_EXTENSION_ID,
   DEFAULT_GATEWAY_EXTENSION_NAME,
 } from '../extension-defaults.js';
+import {
+  DEFAULT_MAX_TURN_IMAGES,
+  DEFAULT_MEDIA_MAX_BYTES,
+} from '../image-cap.js';
 
 const MAX_WORKING_DIR_LENGTH = 4096;
 
@@ -226,6 +232,66 @@ function sanitizeSurfaceConfig(
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
 
 /**
+ * Parse the optional `media` block of an adapter config. Absent yields the
+ * defaults (`enabled: false`, `maxBytes` 20 MB, `maxImages` 20). Each present
+ * field is validated independently; an invalid field is warned about and
+ * dropped so its default applies. `maxBytes` accepts `0` (cap disabled).
+ */
+export function parseMedia(
+  raw: unknown,
+  warn: (msg: string) => void
+): MediaConfig {
+  const defaults: MediaConfig = {
+    enabled: false,
+    maxBytes: DEFAULT_MEDIA_MAX_BYTES,
+    maxImages: DEFAULT_MAX_TURN_IMAGES,
+  };
+  if (raw === undefined) return defaults;
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    warn('media is not an object; ignoring');
+    return defaults;
+  }
+  const bag = raw as Record<string, unknown>;
+
+  let enabled = defaults.enabled;
+  if (bag.enabled !== undefined) {
+    if (typeof bag.enabled !== 'boolean') {
+      warn('media.enabled must be a boolean; ignoring');
+    } else {
+      enabled = bag.enabled;
+    }
+  }
+
+  let maxBytes = defaults.maxBytes;
+  if (bag.maxBytes !== undefined) {
+    if (
+      typeof bag.maxBytes !== 'number' ||
+      !Number.isInteger(bag.maxBytes) ||
+      bag.maxBytes < 0
+    ) {
+      warn('media.maxBytes must be a non-negative integer; ignoring');
+    } else {
+      maxBytes = bag.maxBytes;
+    }
+  }
+
+  let maxImages = defaults.maxImages;
+  if (bag.maxImages !== undefined) {
+    if (
+      typeof bag.maxImages !== 'number' ||
+      !Number.isInteger(bag.maxImages) ||
+      bag.maxImages < 1
+    ) {
+      warn('media.maxImages must be a positive integer; ignoring');
+    } else {
+      maxImages = bag.maxImages;
+    }
+  }
+
+  return { enabled, maxBytes, maxImages };
+}
+
+/**
  * Parse the optional `controlApi` block. Disabled unless explicitly enabled;
  * a non-loopback host while enabled is warned about (the API is otherwise
  * unauthenticated and should carry a token).
@@ -294,6 +360,65 @@ function parseControlApi(
   }
 
   return { enabled, host, port, token };
+}
+
+/**
+ * Parse the optional `loopGuard` block. Absent leaves the breaker on its
+ * engine-applied defaults (`enabled: true`, K=4, no extra ids). A non-object
+ * block is warned about and ignored. Each present field is validated
+ * independently; an invalid field is warned about and dropped so the engine
+ * default applies.
+ */
+function parseLoopGuard(
+  raw: unknown,
+  warn: (msg: string) => void
+): LoopGuardConfig | undefined {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    warn('loopGuard is not an object; ignoring');
+    return undefined;
+  }
+  const bag = raw as Record<string, unknown>;
+  const parsed: LoopGuardConfig = {};
+
+  if (bag.enabled !== undefined) {
+    if (typeof bag.enabled !== 'boolean') {
+      warn('loopGuard.enabled must be a boolean; ignoring');
+    } else {
+      parsed.enabled = bag.enabled;
+    }
+  }
+
+  if (bag.maxConsecutiveBotTurns !== undefined) {
+    if (
+      typeof bag.maxConsecutiveBotTurns !== 'number' ||
+      !Number.isInteger(bag.maxConsecutiveBotTurns) ||
+      bag.maxConsecutiveBotTurns < 1
+    ) {
+      warn(
+        'loopGuard.maxConsecutiveBotTurns must be a positive integer; ignoring'
+      );
+    } else {
+      parsed.maxConsecutiveBotTurns = bag.maxConsecutiveBotTurns;
+    }
+  }
+
+  if (bag.extraBotIds !== undefined) {
+    if (
+      !Array.isArray(bag.extraBotIds) ||
+      !bag.extraBotIds.every(
+        entry => typeof entry === 'string' && entry.trim() !== ''
+      )
+    ) {
+      warn(
+        'loopGuard.extraBotIds must be an array of non-empty strings; ignoring'
+      );
+    } else {
+      parsed.extraBotIds = bag.extraBotIds as string[];
+    }
+  }
+
+  return parsed;
 }
 
 /**
@@ -478,6 +603,9 @@ export async function loadGatewayConfig(
     controlApi: parseControlApi(gatewayConfig.controlApi, msg =>
       logger.warn(`Config field ${msg}.`)
     ),
+    loopGuard: parseLoopGuard(gatewayConfig.loopGuard, msg =>
+      logger.warn(`Config field ${msg}.`)
+    ),
     serviceAdapters: [],
   };
 
@@ -572,6 +700,13 @@ async function loadAdapter(
 
   // Build config (everything except id and type)
   const { type: _type, ...restConfig } = adapterData;
+
+  // Normalize the inbound media block so the adapter always sees a complete,
+  // validated MediaConfig regardless of what adapter.json carried.
+  const media = parseMedia(restConfig.media, msg =>
+    logger.warn({ adapterId }, `Adapter ${msg} in adapter.json`)
+  );
+  restConfig.media = media;
 
   // Load conversations
   const conversations = new Map<string, ResolvedConversation>();

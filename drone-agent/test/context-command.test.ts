@@ -65,6 +65,8 @@ async function captureContextCommand(options?: {
     getCliFlags: () => ({}),
     requestElicitation: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
   };
 
   await llmPlugin.register(registration);
@@ -203,6 +205,8 @@ describe('/context command', () => {
       getCliFlags: () => ({}),
       requestElicitation: () => undefined,
       listPlugins: () => [],
+      enablePlugin: async () => false,
+      resolvePluginEnableClosure: () => [],
     };
     await llmPlugin.register(registration);
     expect(contextCommand).toBeDefined();

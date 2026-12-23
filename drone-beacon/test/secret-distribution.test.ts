@@ -7,10 +7,7 @@ import {
   triggerCoordinatorSync,
 } from '../src/routes/context.js';
 import { setSecretOverlay, overlayEntries } from '../src/secret-overlay.js';
-import {
-  setPendingCoordinatorFingerprint,
-  resetCoordinatorTrust,
-} from '../src/coordinator-trust.js';
+import { resetCoordinatorTrust } from '../src/coordinator-trust.js';
 import type { CoordinatorClient } from '../src/coordinator-client.js';
 import type { ResolvedConfigEntry } from 'drone-core';
 import { getDatabase } from '../src/db/index.js';
@@ -39,6 +36,7 @@ function makeFakeClient(
     // No-op defaults so triggerCoordinatorSync reaches the config block.
     fetchPersonas: () => Promise.resolve([]),
     fetchSkills: () => Promise.resolve([]),
+    fetchMacros: () => Promise.resolve([]),
     pullKnowledge: () => Promise.resolve([]),
     fetchCoordinatorFragments: () => Promise.resolve([]),
     ...overrides,
@@ -80,9 +78,6 @@ beforeEach(async () => {
   app = await buildTestApp();
   setSecretOverlay([]);
   resetCoordinatorTrust();
-  setPendingCoordinatorFingerprint(
-    'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899'
-  );
 });
 
 afterEach(async () => {
@@ -169,5 +164,48 @@ describe('Coordinator config sync failure at boot', () => {
       .all() as Array<{ key: string; value: string }>;
     expect(rows.find(r => r.key === 'llm.active')?.value).toBe('"x"');
     expect(overlayEntries().map(e => e.key)).toEqual(['providers.secret']);
+  });
+});
+
+describe('Coordinator config sync with an empty distribution', () => {
+  it('does NOT wipe the secret overlay or persisted rows when the pull returns []', async () => {
+    // A successful sync fills both stores, including a secret-only entry
+    // that lives exclusively in memory (never persisted).
+    await fakeSyncEntries([
+      resolvedEntry('providers.openrouter', 'sk-live-1234', true),
+      resolvedEntry('llm.active', '"openrouter/main"', false),
+    ]);
+    expect(overlayEntries().map(e => e.key)).toEqual(['providers.openrouter']);
+
+    // `getCoordinatorDistribution()` answers `[]` — it does not throw — when
+    // the swarm is not ready. The boot sync races ahead of approval, so this
+    // is the normal first-sync shape, not an edge case. An empty pull is
+    // "no news", never "delete everything".
+    await fakeSyncEntries([]);
+
+    expect(overlayEntries().map(e => e.key)).toEqual(['providers.openrouter']);
+    expect(overlayEntries()[0]?.value).toBe('sk-live-1234');
+    const rows = getDatabase()
+      .prepare('SELECT key, value FROM beacon_config')
+      .all() as Array<{ key: string; value: string }>;
+    expect(rows.find(r => r.key === 'llm.active')?.value).toBe(
+      '"openrouter/main"'
+    );
+  });
+
+  it('boot sync that races approval leaves the previous overlay intact', async () => {
+    // Simulate: a prior session had synced successfully.
+    await fakeSyncEntries([
+      resolvedEntry('providers.openrouter', 'sk-carried-over', true),
+    ]);
+    expect(overlayEntries()).toHaveLength(1);
+
+    // New process boots: the unready first sync returns [] before approval
+    // lands. The overlay from the prior success must survive so the agent
+    // still gets its credentials.
+    await fakeSyncEntries([]);
+
+    expect(overlayEntries().map(e => e.key)).toEqual(['providers.openrouter']);
+    expect(overlayEntries()[0]?.value).toBe('sk-carried-over');
   });
 });

@@ -1,128 +1,86 @@
 import fs from 'fs';
 import path from 'path';
+import os from 'os';
+import {
+  loadCoordinatorTrust,
+  saveCoordinatorTrust,
+  isLocalAddress,
+} from 'drone-swarm-common';
 import { logger } from './logger.js';
 
-const TRUSTED_FILENAME = 'coordinator-tls-fingerprint.txt';
-const PENDING_FILENAME = 'coordinator-tls-fingerprint.pending.txt';
+const DEFAULT_COORDINATOR_CONFIG_DIR = path.join(
+  os.homedir(),
+  '.drone-coordinator'
+);
 
-let configDir: string | undefined;
-let pendingFingerprint: string | undefined;
-let trustedFingerprint: string | undefined;
+let coordinatorCertPem: string | undefined;
 let beaconApproved = false;
-let beaconVerificationCode: string | undefined;
 
 /**
- * Initialize the coordinator trust state from disk. Call once at startup
- * with the beacon's config directory.
+ * Resolve the coordinator's pinned certificate PEM.
+ *
+ * Sources, in order:
+ *  1. the shared `coordinator-trust.json` (written by a pre-approval token
+ *     redemption or by a previous local read);
+ *  2. the local coordinator's `coordinator-cert.pem`, read directly when the
+ *     coordinator runs on this host, then persisted for later startups.
+ *
+ * The pinned PEM is the `ca` value that validates the self-signed coordinator
+ * certificate. When neither source yields one and the coordinator link uses
+ * HTTPS, the operator must supply a pre-approval token.
+ *
+ * The host gate is an IP-literal check (`isLocalAddress`): a `coordinatorHost`
+ * that is a hostname (not an IP) does not match, so its certificate is not
+ * read from disk.
  */
-export function initCoordinatorTrust(dir: string): void {
-  configDir = dir;
-  const trustedPath = path.join(dir, TRUSTED_FILENAME);
-  const pendingPath = path.join(dir, PENDING_FILENAME);
+export async function initCoordinatorTrust(opts: {
+  configDir: string;
+  coordinatorUrl: string;
+  coordinatorHost?: string;
+  coordinatorCertDir?: string;
+}): Promise<void> {
+  const stored = await loadCoordinatorTrust(opts.configDir);
+  if (stored?.tlsCertPem) {
+    coordinatorCertPem = stored.tlsCertPem;
+    logger.info('Pinned coordinator certificate loaded from trust file');
+    return;
+  }
 
-  if (fs.existsSync(trustedPath)) {
-    trustedFingerprint = fs.readFileSync(trustedPath, 'utf-8').trim();
-    logger.info(
-      `Pinned coordinator TLS fingerprint loaded: ${trustedFingerprint}`
-    );
-  }
-  if (fs.existsSync(pendingPath)) {
-    pendingFingerprint = fs.readFileSync(pendingPath, 'utf-8').trim();
-    logger.warn(
-      `Coordinator TLS fingerprint awaiting confirmation: ${pendingFingerprint}. ` +
-        `Run 'drone-beacon --confirm-coordinator-fingerprint <fp>' after verifying it ` +
-        `matches the coordinator's reported fingerprint.`
-    );
-  }
-}
-
-/**
- * Record the observed coordinator fingerprint as pending (first connection).
- * Does NOT trust it until the user confirms via confirmCoordinatorFingerprint.
- */
-export function setPendingCoordinatorFingerprint(fp: string): void {
-  pendingFingerprint = fp;
-  if (configDir) {
-    fs.writeFileSync(path.join(configDir, PENDING_FILENAME), fp, 'utf-8');
-  }
-  logger.warn(
-    `Coordinator TLS fingerprint observed (TOFU): ${fp}. ` +
-      `Verify this matches the coordinator's reported fingerprint before confirming. ` +
-      `Run 'drone-beacon --confirm-coordinator-fingerprint ${fp}' to trust it.`
-  );
-}
-
-/**
- * Confirm the pending coordinator fingerprint, promoting it to trusted.
- * Returns true on success, false if there is no pending fingerprint or the
- * provided value does not match it.
- */
-export function confirmCoordinatorFingerprint(fp: string): boolean {
-  if (!pendingFingerprint) {
-    logger.warn(
-      'No pending coordinator fingerprint to confirm. Has the beacon connected to the coordinator yet?'
-    );
-    return false;
-  }
-  if (pendingFingerprint !== fp) {
-    logger.warn(
-      `Fingerprint mismatch: provided ${fp} does not match pending ${pendingFingerprint}.`
-    );
-    return false;
-  }
-  trustedFingerprint = pendingFingerprint;
-  pendingFingerprint = undefined;
-  if (configDir) {
-    fs.writeFileSync(
-      path.join(configDir, TRUSTED_FILENAME),
-      trustedFingerprint,
-      'utf-8'
-    );
-    const pendingPath = path.join(configDir, PENDING_FILENAME);
-    if (fs.existsSync(pendingPath)) {
-      fs.unlinkSync(pendingPath);
+  if (opts.coordinatorHost && isLocalAddress(opts.coordinatorHost)) {
+    const certDir = opts.coordinatorCertDir ?? DEFAULT_COORDINATOR_CONFIG_DIR;
+    const certPath = path.join(certDir, 'coordinator-cert.pem');
+    if (fs.existsSync(certPath)) {
+      const pem = fs.readFileSync(certPath, 'utf-8');
+      coordinatorCertPem = pem;
+      await saveCoordinatorTrust(opts.configDir, {
+        coordinatorUrl: opts.coordinatorUrl,
+        tlsCertPem: pem,
+      });
+      logger.info(`Pinned local coordinator certificate from ${certPath}`);
+      return;
     }
   }
-  logger.info(
-    `Coordinator TLS fingerprint confirmed and pinned: ${trustedFingerprint}`
-  );
-  return true;
 }
 
 /**
- * True when the coordinator's TLS fingerprint has been confirmed and pinned.
+ * The pinned coordinator certificate PEM, or undefined when none has been
+ * resolved yet.
+ */
+export function getCoordinatorCertPem(): string | undefined {
+  return coordinatorCertPem;
+}
+
+/**
+ * True when a pinned coordinator certificate is available. The coordinator's
+ * identity is established by this pinned certificate.
  */
 export function isCoordinatorTrusted(): boolean {
-  return trustedFingerprint !== undefined;
-}
-
-/**
- * The confirmed coordinator TLS fingerprint, or undefined if not yet trusted.
- */
-export function getTrustedCoordinatorFingerprint(): string | undefined {
-  return trustedFingerprint;
-}
-
-/**
- * The pending (observed but unconfirmed) coordinator TLS fingerprint, or
- * undefined if there is none.
- */
-export function getPendingCoordinatorFingerprint(): string | undefined {
-  return pendingFingerprint;
-}
-
-/**
- * The coordinator TLS fingerprint observed during the most recent
- * connection — the trusted value if confirmed, otherwise the pending value.
- * Used to compute the bidirectional verification code.
- */
-export function getObservedCoordinatorFingerprint(): string | undefined {
-  return trustedFingerprint ?? pendingFingerprint;
+  return coordinatorCertPem !== undefined;
 }
 
 /**
  * Record that the coordinator has approved this beacon. Swarm sync is gated
- * on both this and the fingerprint being confirmed.
+ * on both this and the pinned certificate being present.
  */
 export function setBeaconApproved(approved: boolean): void {
   beaconApproved = approved;
@@ -136,39 +94,46 @@ export function isBeaconApproved(): boolean {
 }
 
 /**
- * Record the verification code the beacon computed when registering with the
- * coordinator. The code is derived from the beacon's public key, its TLS
- * fingerprint, and the observed coordinator fingerprint. It is held in memory
- * so the `/coordinator/trust` compare-only endpoint can validate a code the
- * user transcribes from the coordinator's web UI.
+ * Build the `setApproved` callback handed to the registration driver.
+ *
+ * Approving is what OPENS the sync gate, but on its own it does not make the
+ * swarm data appear: the periodic pull is the only other caller, so the first
+ * config/secret overlay would otherwise wait a full sync interval. The boot
+ * sync cannot cover the gap either — it runs before the registration
+ * handshake finishes and is routinely gated off a few milliseconds before
+ * approval lands. Any agent spawned in that window therefore runs with no
+ * swarm config at all (notably no provider credentials).
+ *
+ * So: pull on the pending -> approved EDGE, once. Repeated `true` deliveries
+ * (approval is also re-asserted by the poller) and rejections must not re-pull,
+ * which is why this is edge-triggered rather than truthy-triggered.
  */
-export function setBeaconVerificationCode(code: string): void {
-  beaconVerificationCode = code;
+export function createApprovalHandler(opts: {
+  setApproved: (approved: boolean) => void;
+  isApproved: () => boolean;
+  onApproved?: () => void;
+}): (approved: boolean) => void {
+  return (approved: boolean) => {
+    const wasApproved = opts.isApproved();
+    opts.setApproved(approved);
+    if (approved && !wasApproved) {
+      opts.onApproved?.();
+    }
+  };
 }
 
 /**
- * The verification code the beacon computed at registration, or undefined if
- * the beacon has not yet registered with the coordinator.
- */
-export function getBeaconVerificationCode(): string | undefined {
-  return beaconVerificationCode;
-}
-
-/**
- * True when both sides of the trust gate are satisfied: the coordinator's
- * TLS fingerprint is confirmed AND the coordinator has approved this beacon.
+ * True when both sides of the trust gate are satisfied: a pinned coordinator
+ * certificate is present AND the coordinator has approved this beacon.
  */
 export function isSwarmReady(): boolean {
-  return trustedFingerprint !== undefined && beaconApproved;
+  return coordinatorCertPem !== undefined && beaconApproved;
 }
 
 /**
  * Reset all in-memory trust state. Primarily for tests.
  */
 export function resetCoordinatorTrust(): void {
-  configDir = undefined;
-  pendingFingerprint = undefined;
-  trustedFingerprint = undefined;
+  coordinatorCertPem = undefined;
   beaconApproved = false;
-  beaconVerificationCode = undefined;
 }

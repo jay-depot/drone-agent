@@ -4,6 +4,7 @@ import {
   UnknownAdapterError,
   UnknownConversationError,
   InjectionNotEnabledError,
+  MessageTooLargeError,
 } from '../src/errors.js';
 import type { GatewayEngine } from '../src/engine.js';
 import type { ControlApiConfig } from '../src/types.js';
@@ -147,6 +148,72 @@ describe('ControlApiServer', () => {
       body: JSON.stringify({ adapterId: 'a', conversationId: 'c', text: 'x' }),
     });
     expect(res.status).toBe(500);
+  });
+
+  it('maps MessageTooLargeError to 413 with code and errcode', async () => {
+    server = makeServer(() => {
+      throw new MessageTooLargeError(
+        'matrix',
+        '!room:s',
+        'M_TOO_LARGE',
+        'Event too large'
+      );
+    });
+    await server.start();
+    const res = await fetch(`${base(server)}/inject`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ adapterId: 'a', conversationId: 'c', text: 'x' }),
+    });
+    expect(res.status).toBe(413);
+    expect(await res.json()).toEqual({
+      ok: false,
+      error:
+        'Message too large for matrix/!room:s: Event too large (M_TOO_LARGE)',
+      code: 'message_too_large',
+      errcode: 'M_TOO_LARGE',
+    });
+  });
+
+  it('omits errcode when the platform supplied no code', async () => {
+    server = makeServer(() => {
+      throw new MessageTooLargeError(
+        'matrix',
+        '!room:s',
+        undefined,
+        'Event too large'
+      );
+    });
+    await server.start();
+    const res = await fetch(`${base(server)}/inject`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ adapterId: 'a', conversationId: 'c', text: 'x' }),
+    });
+    expect(res.status).toBe(413);
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.code).toBe('message_too_large');
+    expect(body).not.toHaveProperty('errcode');
+    expect(body.error).toBe(
+      'Message too large for matrix/!room:s: Event too large'
+    );
+  });
+
+  it('carries the upstream message in the generic 500 body', async () => {
+    server = makeServer(() => {
+      throw new Error('boom');
+    });
+    await server.start();
+    const res = await fetch(`${base(server)}/inject`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ adapterId: 'a', conversationId: 'c', text: 'x' }),
+    });
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({
+      ok: false,
+      error: 'injection failed: boom',
+    });
   });
 
   describe('with a token configured', () => {

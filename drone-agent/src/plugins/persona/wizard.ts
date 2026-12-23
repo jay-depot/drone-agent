@@ -39,6 +39,7 @@ import type {
   DroneWorkflow,
 } from 'drone-core';
 import { parsePersonaMd } from './loader.js';
+import { parsePersonaFrontmatter } from 'drone-common';
 
 type PersonaCreateInput = {
   scope?: string;
@@ -111,6 +112,12 @@ function validatePersonaOutput(
   if (!candidate.includes('---')) {
     throw new Error(
       `LLM returned a persona without YAML frontmatter; aborting. First 80 chars: ${candidate.slice(0, 80)}`
+    );
+  }
+  const parsed = parsePersonaFrontmatter(candidate);
+  if (!parsed.valid) {
+    throw new Error(
+      `LLM returned a persona with broken frontmatter; aborting. ${parsed.diagnostics[0]?.message ?? ''}`
     );
   }
   const definition = parsePersonaMd(id, candidate);

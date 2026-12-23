@@ -1,5 +1,6 @@
 import { ConsoleCommandRegistry } from './registry.js';
 import { formatJson, formatList } from './format.js';
+import { DEFAULT_LIST_LIMIT } from './limits.js';
 import type { ConsoleCommand, ConsoleRunInput } from './types.js';
 
 type Rec = Record<string, unknown>;
@@ -36,6 +37,20 @@ function intFlag(
   if (value === undefined) return undefined;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function paginate<T>(
+  rows: T[],
+  flags: Record<string, string | boolean>
+): { page: T[]; offset: number; limit: number; total: number } {
+  const limit = Math.max(0, intFlag(flags, 'limit') ?? DEFAULT_LIST_LIMIT);
+  const offset = Math.max(0, intFlag(flags, 'offset') ?? 0);
+  return {
+    page: rows.slice(offset, offset + limit),
+    offset,
+    limit,
+    total: rows.length,
+  };
 }
 
 function formatTimestamp(value: unknown): string {
@@ -129,12 +144,15 @@ function buildCommands(): ConsoleCommand[] {
     {
       name: 'swarm.persona.list',
       description: 'List global personas',
-      usage: 'swarm.persona.list',
-      run: async ({ json, api }) => {
+      usage:
+        'swarm.persona.list [--limit <n>] [--offset <n>] (default limit 50)',
+      valueFlags: ['limit', 'offset'],
+      run: async ({ flags, json, api }) => {
         const raw = await api.listPersonas();
         if (json) return formatJson(raw);
         const rows = asArray(raw);
-        return formatList(rows.map(personaLine), rows.length);
+        const { page, offset, limit, total } = paginate(rows, flags);
+        return formatList(page.map(personaLine), total, offset, limit);
       },
     },
     {
@@ -186,12 +204,14 @@ function buildCommands(): ConsoleCommand[] {
     {
       name: 'swarm.skill.list',
       description: 'List global skills',
-      usage: 'swarm.skill.list',
-      run: async ({ json, api }) => {
+      usage: 'swarm.skill.list [--limit <n>] [--offset <n>] (default limit 50)',
+      valueFlags: ['limit', 'offset'],
+      run: async ({ flags, json, api }) => {
         const raw = await api.listSkills();
         if (json) return formatJson(raw);
         const rows = asArray(raw);
-        return formatList(rows.map(skillLine), rows.length);
+        const { page, offset, limit, total } = paginate(rows, flags);
+        return formatList(page.map(skillLine), total, offset, limit);
       },
     },
     {
@@ -244,13 +264,17 @@ function buildCommands(): ConsoleCommand[] {
     {
       name: 'swarm.session.list',
       description: 'List swarm sessions',
-      usage: 'swarm.session.list [--status <s>] [--limit <n>] [--offset <n>]',
+      usage:
+        'swarm.session.list [--status <s>] [--limit <n>] [--offset <n>] [--include-archived] (default limit 50)',
       valueFlags: ['status', 'limit', 'offset'],
       run: async ({ flags, json, api }) => {
+        const limit = intFlag(flags, 'limit') ?? DEFAULT_LIST_LIMIT;
+        const offset = Math.max(0, intFlag(flags, 'offset') ?? 0);
         const raw = await api.listSessions({
           status: flagStr(flags, 'status'),
-          limit: intFlag(flags, 'limit'),
-          offset: intFlag(flags, 'offset'),
+          limit,
+          offset,
+          includeArchived: flags['include-archived'] === true,
         });
         if (json) return formatJson(raw);
         const rec = asRec(raw);
@@ -263,7 +287,7 @@ function buildCommands(): ConsoleCommand[] {
             : '';
           return `${scalar(session.id)} — ${scalar(session.status)}${owner}`;
         });
-        return formatList(lines, total);
+        return formatList(lines, total, offset, limit);
       },
     },
     {
@@ -281,12 +305,15 @@ function buildCommands(): ConsoleCommand[] {
     {
       name: 'swarm.beacon.list',
       description: 'List registered beacons',
-      usage: 'swarm.beacon.list',
-      run: async ({ json, api }) => {
+      usage:
+        'swarm.beacon.list [--limit <n>] [--offset <n>] (default limit 50)',
+      valueFlags: ['limit', 'offset'],
+      run: async ({ flags, json, api }) => {
         const raw = await api.listBeacons();
         if (json) return formatJson(raw);
         const rows = asArray(raw);
-        return formatList(rows.map(beaconLine), rows.length);
+        const { page, offset, limit, total } = paginate(rows, flags);
+        return formatList(page.map(beaconLine), total, offset, limit);
       },
     },
     {

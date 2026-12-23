@@ -33,3 +33,22 @@ export function tryParseJson(raw: string): Record<string, unknown> | undefined {
     return undefined;
   }
 }
+
+/** Keep the first `head` lines. Add a marker line when lines are dropped. */
+export function summarizeLines(
+  lines: string[],
+  head: number
+): { lines: string[]; omitted: number } {
+  if (lines.length <= head) return { lines, omitted: 0 };
+  const omitted = lines.length - head;
+  return {
+    lines: [...lines.slice(0, head), `… (${omitted} more lines)`],
+    omitted,
+  };
+}
+
+/** Cap a multi-line string to `maxLines`. Return the input when it fits. */
+export function summarizeText(text: string, maxLines: number): string {
+  const { lines, omitted } = summarizeLines(text.split('\n'), maxLines);
+  return omitted > 0 ? lines.join('\n') : text;
+}

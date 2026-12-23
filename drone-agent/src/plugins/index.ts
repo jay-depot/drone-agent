@@ -1,6 +1,6 @@
 import type { DroneContextWindowInfo, DronePlugin } from 'drone-core';
 import { bootstrapPlugin } from './bootstrap/index.js';
-import { configPlugin } from './config/index.js';
+import { createConfigPlugin } from './config/index.js';
 import {
   createCompactionPlugin,
   type CompactionPluginDeps,
@@ -43,6 +43,7 @@ import { wakelockPlugin } from './wakelock/index.js';
 import { beancounterPlugin } from './beancounter.js';
 import { createHerdrPlugin } from './herdr/index.js';
 import { checkpointPlugin } from './checkpoint/index.js';
+import { cronPlugin } from './cron/index.js';
 
 // Static built-ins — everything except the compaction plugin, which needs
 // access to the live engine and session manager. The CLI calls
@@ -52,11 +53,11 @@ import { checkpointPlugin } from './checkpoint/index.js';
 const staticBuiltInPlugins: DronePlugin[] = [
   notepadPlugin,
   checkpointPlugin,
+  cronPlugin,
   subagentPlugin, // NEW
   extensionsPlugin,
   startupPlugin,
   terminalPlugin,
-  configPlugin,
   execPlugin,
   echoPlugin,
   lightpandaPlugin,
@@ -99,10 +100,13 @@ export function createBuiltInPlugins(
     runHooks?: (hookName: 'onAfterToolCall') => Promise<void>;
     /** CLI overrides carried into the Herdr resume command. */
     herdrDeps?: import('./herdr/index.js').HerdrPluginDeps;
+    /** Explicit user config file path (honours --config-dir). */
+    userConfigPath?: string;
   }
 ): DronePlugin[] {
   return [
     ...staticBuiltInPlugins,
+    createConfigPlugin({ userConfigPath: compactionDeps.userConfigPath }),
     createSwarmPlugin(compactionDeps.swarmConfig ?? {}, {
       resolveContextWindow: compactionDeps.resolveContextWindow,
       sessionManager: compactionDeps.sessionManager,
@@ -118,7 +122,10 @@ export function createBuiltInPlugins(
 // wiring compaction — for example, an embedding harness that only registers
 // tools and never starts a chat session. Pass createBuiltInPlugins(...) to
 // get the full list with the compaction and swarm plugins wired.
-export const builtInPlugins: DronePlugin[] = staticBuiltInPlugins;
+export const builtInPlugins: DronePlugin[] = [
+  ...staticBuiltInPlugins,
+  createConfigPlugin(),
+];
 
 export type { CompactionPluginDeps } from './compaction/index.js';
 export type { CompactionCapability } from './compaction/index.js';

@@ -52,6 +52,7 @@ vi.mock('node:readline/promises', () => {
 
 // Import after the mock is installed.
 import { runJsonListenMode } from '../src/interactive.js';
+import { CANCEL_SENTINEL } from '../src/runtime/conversation-service.js';
 type MockedReadline = typeof import('node:readline/promises') & {
   __state: {
     lines: string[];
@@ -65,6 +66,8 @@ const readlineState =
   (await import('node:readline/promises')) as unknown as MockedReadline;
 
 type EventListener = (event: { kind: string; content?: string }) => void;
+
+const stdoutChunks: string[] = [];
 
 function makeEngine(cancelCurrentRequest?: () => void): {
   engine: {
@@ -97,7 +100,11 @@ describe('json-listen signal handling', () => {
     readlineState.__state.closeCalls = 0;
     readlineState.__state.closed = false;
     readlineState.__state.waiters.length = 0;
-    vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    stdoutChunks.length = 0;
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk: unknown) => {
+      stdoutChunks.push(String(chunk));
+      return true;
+    });
   });
 
   afterEach(() => {
@@ -209,5 +216,70 @@ describe('json-listen signal handling', () => {
     await running;
 
     expect(cancelCurrentRequest).toHaveBeenCalled();
+  });
+
+  it('keeps running after a cancelled turn and does not set process.exitCode', async () => {
+    captureSignalHandlers();
+    const { engine } = makeEngine(vi.fn());
+
+    let settleFirst: (() => void) | undefined;
+    const calls: string[] = [];
+    const conversation = {
+      sendUserMessage: (message: string) => {
+        calls.push(message);
+        if (calls.length === 1) {
+          return new Promise<string>(resolve => {
+            settleFirst = () => resolve(CANCEL_SENTINEL);
+          });
+        }
+        return Promise.resolve('second reply');
+      },
+    };
+
+    process.exitCode = 0;
+    const running = runJsonListenMode(
+      conversation as unknown as Parameters<typeof runJsonListenMode>[0],
+      engine as unknown as Parameters<typeof runJsonListenMode>[1]
+    );
+    await Promise.resolve();
+
+    readlineState.__state.push(
+      JSON.stringify({ type: 'chat', message: 'first' })
+    );
+    const deadline = Date.now() + 2000;
+    while (!settleFirst && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    expect(settleFirst).toBeTypeOf('function');
+
+    settleFirst!();
+    const settleDeadline = Date.now() + 2000;
+    while (
+      !stdoutChunks.some(chunk => chunk.includes('"turnComplete"')) &&
+      Date.now() < settleDeadline
+    ) {
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    expect(stdoutChunks.some(chunk => chunk.includes('"turnComplete"'))).toBe(
+      true
+    );
+    expect(
+      stdoutChunks.some(chunk => chunk.includes('"assistantMessage"'))
+    ).toBe(false);
+
+    readlineState.__state.push(
+      JSON.stringify({ type: 'chat', message: 'second' })
+    );
+    const secondDeadline = Date.now() + 2000;
+    while (calls.length < 2 && Date.now() < secondDeadline) {
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+
+    readlineState.__state.closed = true;
+    for (const wake of readlineState.__state.waiters.splice(0)) wake();
+    await running;
+
+    expect(calls).toEqual(['first', 'second']);
+    expect(process.exitCode).toBe(0);
   });
 });

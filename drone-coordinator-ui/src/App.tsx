@@ -10,6 +10,8 @@ import {
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
 import { ErrorBoundary } from '@/components/error-boundary';
+import { SidebarVersion } from '@/components/sidebar-version';
+import { SessionKeyAlertBar } from '@/components/session-key-alert-bar';
 import { ToastProvider } from '@/hooks/use-toast';
 import { WebSocketProvider } from '@/hooks/use-websocket';
 import { AuthProvider, useAuth } from '@/hooks/use-auth';
@@ -30,6 +32,9 @@ import PersonaSkillEditorPage from '@/pages/persona-skill-editor';
 import SkillsPage from '@/pages/skills';
 import SkillDetailPage from '@/pages/skill-detail';
 import SkillEditorPage from '@/pages/skill-editor';
+import MacrosPage from '@/pages/macros';
+import MacroDetailPage from '@/pages/macro-detail';
+import MacroEditorPage from '@/pages/macro-editor';
 import WikiPage from '@/pages/wiki';
 import WikiDetailPage from '@/pages/wiki-detail';
 import WikiEditorPage from '@/pages/wiki-editor';
@@ -44,6 +49,7 @@ const navItems = [
   { to: '/sessions', label: 'Sessions', icon: '◎' },
   { to: '/personas', label: 'Personas', icon: '◌' },
   { to: '/skills', label: 'Skills', icon: '⚙' },
+  { to: '/macros', label: 'Macros', icon: '⌘' },
   { to: '/wiki', label: 'Wiki', icon: '◈' },
   { to: '/settings', label: 'Settings', icon: '▤' },
   { to: '/identity', label: 'Identity', icon: '◆' },
@@ -149,13 +155,14 @@ function AppLayout() {
         <div className="p-3 border-t border-sidebar-border space-y-2">
           <DarkModeToggle />
           <div className="text-xs text-sidebar-foreground/40 text-center">
-            v1.0.0
+            <SidebarVersion />
           </div>
         </div>
       </aside>
 
       {/* Main content */}
       <main className="flex-1 overflow-auto p-6">
+        <SessionKeyAlertBar />
         <KeyedErrorBoundary>
           <Routes>
             <Route path="/" element={<TopologyPage />} />
@@ -181,6 +188,10 @@ function AppLayout() {
             <Route path="/skills/new" element={<SkillEditorPage />} />
             <Route path="/skills/:id" element={<SkillDetailPage />} />
             <Route path="/skills/:id/edit" element={<SkillEditorPage />} />
+            <Route path="/macros" element={<MacrosPage />} />
+            <Route path="/macros/new" element={<MacroEditorPage />} />
+            <Route path="/macros/:id" element={<MacroDetailPage />} />
+            <Route path="/macros/:id/edit" element={<MacroEditorPage />} />
             <Route path="/wiki" element={<WikiPage />} />
             <Route path="/wiki/new" element={<WikiEditorPage />} />
             <Route path="/wiki/tag/:tag" element={<WikiTagPage />} />

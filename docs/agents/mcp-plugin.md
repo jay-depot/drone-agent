@@ -117,6 +117,92 @@ The persona's `allowedTools` patterns are applied by the engine at the `runtime_
 
 **Known gap:** the per-server `allowedTools` field in `mcp.servers.<id>` is currently **not enforced** — it is read into a set that is never consulted, so an allowlisted-out tool remains visible and mountable. Enforcement was lost when the per-server meta-tools were removed. Tracked as a follow-up.
 
+## Authentication (OAuth 2.1)
+
+A `streamable_http` server with an `auth` block uses an OAuth 2.1 client. This is the full spec flow: RFC 9728 protected-resource-metadata discovery, RFC 8414 / OpenID Connect authorization-server discovery, client registration (pre-registration, then Dynamic Client Registration), PKCE (S256), token exchange, and refresh. `stdio` servers do not use OAuth — the MCP specification says they read credentials from the environment.
+
+See ADR 296 for the locked decisions and limits.
+
+### The 401 trigger and the `auth_required` state
+
+The client never opens a browser inside a request. On HTTP 401 it refreshes the token once. If the refresh fails, it sets the server state to `auth_required` and reports the 401. The `mcp__server_status` tool then shows `authRequired: true` and `authStatus: 'auth_required'`, and the footer fragment renders:
+
+```
+- github: auth required — run mcp__github__authorize
+```
+
+### `mcp__<serverId>__authorize` (resumable, two calls)
+
+The authorize tool is resumable across two calls.
+
+- **Call 1** (no `callbackUrl`): discovers, registers, starts the loopback listener, and — when the host has an elicitation capability — races a pasted callback URL against the listener. The first path to finish wins. Returns the authorization URL when it needs the caller to paste a callback.
+- **Call 2** (with `callbackUrl`): validates the `state`, exchanges the code, stores the token, and reconnects the server.
+
+The tool stays **unmounted** (consistent with deferred tool loading); the footer fragment names it. The flow times out after 5 minutes.
+
+### `mcp__<serverId>__logout` and `/mcp logout`
+
+The logout tool removes the stored credential and reconnects the server. The `/mcp logout <serverId>` slash command does the same.
+
+### The `/mcp` slash command
+
+- `/mcp` — list every server with its status and auth state.
+- `/mcp status <serverId>` — print one server's full state.
+- `/mcp login <serverId>` — run the authorize flow.
+- `/mcp login <serverId> --callback <url>` — finish the flow with a pasted callback URL.
+- `/mcp logout <serverId>` — remove the stored credential.
+
+### Credential file
+
+Credentials live in one file at `~/.drone-agent/mcp/auth.json`, mode 0600, keyed by server ID. Writes are atomic (temp file plus rename) and serialized. Tokens never live in config, and the store is per-host: tokens do not sync across the swarm.
+
+### `DRONE_OAUTH_CALLBACK_URI_BASE`
+
+This environment variable holds the redirect URI base: scheme, host, and optional port. The flow appends `/callback`. The default is `http://127.0.0.1:<derived port>`, where the port is a stable hash of the server ID.
+
+- A base with an explicit port binds that port. A loopback host binds `127.0.0.1`; any other host binds `0.0.0.0`.
+- A base with **no** explicit port starts no listener; the flow uses paste-back only.
+- A `http://` non-loopback base logs a warning but does not fail.
+
+There is no config field for this; it is an environment variable only.
+
+### SSH recipe
+
+On a headless host, forward the callback port to your local machine and open the URL locally:
+
+```
+ssh -L <port>:127.0.0.1:<port> user@host
+```
+
+Then run `/mcp login <serverId>` on the host and open the printed URL in your local browser. The callback reaches the host through the tunnel. Alternatively, paste the full redirect URL from the browser address bar back into the second `authorize` call (or `/mcp login <serverId> --callback <url>`).
+
+### Pre-registration and escapes
+
+- `auth.clientId` and `auth.clientSecret` pre-register a client. Prefer an environment-variable template for the secret; never commit it. The secret may also live in `auth.json`.
+- `auth.scopes` sets the requested scopes (joined into the `scope` parameter).
+- `auth.callbackPort` fixes the callback port.
+- `auth.resourceIndicator: false` drops the RFC 8707 `resource` parameter, for authorization servers that reject it. The default is `true`.
+
+### Config example
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "github": {
+        "transport": "streamable_http",
+        "url": "https://api.githubcopilot.com/mcp/",
+        "auth": {
+          "enabled": true,
+          "scopes": ["read", "write"],
+          "clientId": "Iv1.example"
+        }
+      }
+    }
+  }
+}
+```
+
 ## Dependencies
 
 `llm` and `persona` are both **optional** dependencies. Without `llm`, no descriptions are generated (cached ones are still shown). Without `persona`, no tool filtering is applied and the available count is the unfiltered total.

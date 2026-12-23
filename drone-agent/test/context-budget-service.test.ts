@@ -5,9 +5,41 @@ import {
   type DroneAgentConfig,
   type DroneChatMessage,
   type DroneContextWindowInfo,
+  type DronePluginRegistration,
+  type DronePromptFragment,
   type DroneSessionTurn,
 } from 'drone-core';
 import { createContextBudgetService } from '../src/runtime/context-budget-service.js';
+import { startupPlugin } from '../src/plugins/startup.js';
+
+async function captureStartupFragments(): Promise<DronePromptFragment[]> {
+  const fragments: DronePromptFragment[] = [];
+  const registration = {
+    logger: { info: () => {}, warn: () => {}, error: () => {} },
+    registerPromptFragment: (fragment: DronePromptFragment) => {
+      fragments.push(fragment);
+    },
+    registerTool: () => {},
+    offer: () => {},
+    hooks: { onPluginsLoaded: () => {} },
+  } as unknown as DronePluginRegistration;
+  await startupPlugin.register(registration);
+  return fragments;
+}
+
+async function renderStartupPhase(
+  phase: 'header' | 'footer',
+  fragments: DronePromptFragment[]
+): Promise<string[]> {
+  const rendered: string[] = [];
+  for (const fragment of fragments.filter(item => item.phase === phase)) {
+    const content = await fragment.render();
+    if (content) {
+      rendered.push(content);
+    }
+  }
+  return rendered;
+}
 
 function makeBudgetService(
   flags?: () => ReturnType<typeof createRuntimeFlagRegistry>,
@@ -97,15 +129,15 @@ describe('context-budget-service runtime flags injection', () => {
       'header one',
       'header two',
     ]);
-    // Multiple footer fragments merge into a single trailing system message
-    // (a run of trailing system messages is an untrained shape for some chat
-    // templates). Topic delineation is preserved via each fragment's
-    // top-level `# Heading`.
+    // Multiple footer fragments merge into a single trailing user message.
+    // The conversation service wraps this content in one `<system-reminder>`
+    // envelope together with any active guardrail nudges and drained one-shot
+    // reminders; the footer builder itself emits bare content, untagged.
+    // Topic delineation is preserved via each fragment's top-level `# Heading`.
     expect(footerMessages).toEqual([
       {
-        role: 'system',
-        content:
-          '<system-reminder>\n\n# Footer One\n\n# Footer Two\n\n</system-reminder>',
+        role: 'user',
+        content: '# Footer One\n\n# Footer Two',
       },
     ]);
   });
@@ -119,6 +151,42 @@ describe('context-budget-service runtime flags injection', () => {
 
     const footerMessages = await svc.buildFooterMessages();
     expect(footerMessages).toEqual([]);
+  });
+});
+
+describe('context-budget-service startup system-reminder instruction fragment', () => {
+  it('registers a header fragment that names the pseudo-tag', async () => {
+    const fragments = await captureStartupFragments();
+    const instruction = fragments.find(
+      fragment => fragment.key === 'system-reminder-instruction'
+    );
+    expect(instruction).toBeDefined();
+    expect(instruction?.phase).toBe('header');
+
+    const rendered = await instruction?.render();
+    expect(typeof rendered).toBe('string');
+    expect(rendered).toContain('# System Reminders');
+    expect(rendered).toContain('<system-reminder>');
+  });
+
+  it('keeps the instruction in the assembled header when systemPrompt is replaced', async () => {
+    const fragments = await captureStartupFragments();
+    const customConfig = createDefaultAgentConfig({
+      systemPrompt: 'You are a custom persona.',
+    });
+    const svc = makeBudgetService(undefined, customConfig, phase =>
+      renderStartupPhase(phase, fragments)
+    );
+
+    const headerMessages = await svc.buildSystemMessages();
+    const contents = headerMessages.map(message => message.content);
+
+    expect(contents[0]).toBe('You are a custom persona.');
+    const instructionIndex = contents.findIndex(content =>
+      content.includes('# System Reminders')
+    );
+    expect(instructionIndex).toBeGreaterThanOrEqual(0);
+    expect(contents[instructionIndex]).toContain('<system-reminder>');
   });
 });
 

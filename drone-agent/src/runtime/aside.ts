@@ -1,4 +1,5 @@
 import type { DroneChatMessage } from 'drone-core';
+import { wrapSystemReminderContent } from '../shared/system-reminder-envelope.js';
 
 /**
  * Framing line prepended to a `/btw` side question. The copied context is sent
@@ -13,9 +14,11 @@ export const ASIDE_FRAMING =
 
 /**
  * Assemble the message array for a `/btw` side-query: the current context
- * (header system messages, session turns, footer system messages) with the
- * framed question appended as a final user turn. Pure — the caller owns sending
- * the result to the LLM and discarding it.
+ * (header system messages, session turns) with the framed question appended as
+ * a single final user turn. The footer content is reminder-wrapped and folded
+ * into the question's single final user message instead of being appended as
+ * its own message. Pure — the caller owns sending the result to the LLM and
+ * discarding it.
  */
 export function buildAsideMessages(opts: {
   header: DroneChatMessage[];
@@ -23,10 +26,13 @@ export function buildAsideMessages(opts: {
   footer: DroneChatMessage[];
   question: string;
 }): DroneChatMessage[] {
+  const reminder = wrapSystemReminderContent([
+    opts.footer.map(message => message.content).join('\n\n'),
+  ]);
+  const body = `${ASIDE_FRAMING}\n\n${opts.question}`;
   return [
     ...opts.header,
     ...opts.sessionMessages,
-    ...opts.footer,
-    { role: 'user', content: `${ASIDE_FRAMING}\n\n${opts.question}` },
+    { role: 'user', content: reminder ? `${reminder}\n\n${body}` : body },
   ];
 }

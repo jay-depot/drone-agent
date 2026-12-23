@@ -342,3 +342,108 @@ describe('TopologyPage live trust events', () => {
     });
   });
 });
+
+describe('TopologyPage approve by beacon ID', () => {
+  beforeEach(() => {
+    wsInstances.length = 0;
+    vi.restoreAllMocks();
+  });
+
+  it('calls /api/beacons/trust/:id/approve when approving a pending beacon', async () => {
+    const mockFetch = vi.fn((url: string, init?: RequestInit) => {
+      if (url === '/api/beacons') {
+        return Promise.resolve(
+          jsonResponse(200, [
+            makeBeacon({
+              trustStatus: 'pending',
+              connected: false,
+              fingerprintConfirmed: true,
+            }),
+          ])
+        );
+      }
+      if (url === '/api/agents/location') {
+        return Promise.resolve(jsonResponse(200, []));
+      }
+      if (url === '/api/beacons/trust/b1/approve' && init?.method === 'POST') {
+        return Promise.resolve(jsonResponse(200, { success: true }));
+      }
+      return Promise.resolve(jsonResponse(404, {}));
+    });
+    vi.stubGlobal('fetch', mockFetch);
+
+    renderTopology();
+
+    await waitFor(() => {
+      expect(screen.getByText('Approve')).toBeInTheDocument();
+    });
+
+    await userEvent.click(screen.getByText('Approve'));
+
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => {
+      expect(
+        within(dialog).getByText(/Approve beacon "B1"/)
+      ).toBeInTheDocument();
+    });
+
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Approve' })
+    );
+
+    await waitFor(() => {
+      const approveCall = mockFetch.mock.calls.find(
+        ([url, init]) =>
+          url === '/api/beacons/trust/b1/approve' && init?.method === 'POST'
+      );
+      expect(approveCall).toBeTruthy();
+    });
+  });
+
+  it('disables Approve until the beacon confirms the coordinator fingerprint', async () => {
+    mockApi([
+      makeBeacon({
+        trustStatus: 'pending',
+        connected: false,
+        fingerprintConfirmed: false,
+      }),
+    ]);
+
+    renderTopology();
+
+    await waitFor(() => {
+      expect(screen.getByText('Approve')).toBeInTheDocument();
+    });
+
+    // The warning copy is always visible so the human knows to recognize the
+    // beacon (id/name/host), not just match codes.
+    expect(
+      screen.getByText(
+        /Do not approve beacons you did not start or do not expect/
+      )
+    ).toBeInTheDocument();
+
+    const approveButton = screen.getByRole('button', { name: 'Approve' });
+    expect(approveButton).toBeDisabled();
+
+    // No dialog can open while unconfirmed.
+    await userEvent.click(approveButton);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('marks the fingerprint as awaiting confirmation until announced', async () => {
+    mockApi([
+      makeBeacon({
+        trustStatus: 'pending',
+        connected: false,
+        fingerprintConfirmed: false,
+      }),
+    ]);
+
+    renderTopology();
+
+    await waitFor(() => {
+      expect(screen.getByText('awaiting confirmation')).toBeInTheDocument();
+    });
+  });
+});

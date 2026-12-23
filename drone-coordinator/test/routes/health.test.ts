@@ -1,7 +1,8 @@
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
+import { readFile } from 'node:fs/promises';
 import { setupDb, teardownDb } from '../setup.js';
 import { buildTestApp } from '../app-helper.js';
-import { setCoordinatorFingerprint } from '../../src/routes/health.js';
+import { setCoordinatorTls } from '../../src/coordinator-tls.js';
 import type { FastifyInstance } from 'fastify';
 
 let app: FastifyInstance;
@@ -28,10 +29,23 @@ describe('GET /health', () => {
     expect(typeof body.timestamp).toBe('number');
   });
 
+  it('reports the real coordinator package version', async () => {
+    const manifest = JSON.parse(
+      await readFile(new URL('../../package.json', import.meta.url), 'utf-8')
+    ) as { version: string };
+    const res = await app.inject({
+      method: 'GET',
+      url: '/health',
+    });
+    const body = JSON.parse(res.body);
+    expect(body.version).toBe(manifest.version);
+  });
+
   it('returns the TLS fingerprint when set', async () => {
-    setCoordinatorFingerprint(
-      'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899'
-    );
+    setCoordinatorTls({
+      fingerprint:
+        'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899',
+    });
     const res = await app.inject({
       method: 'GET',
       url: '/health',
@@ -44,7 +58,7 @@ describe('GET /health', () => {
   });
 
   it('omits the TLS fingerprint when not set', async () => {
-    setCoordinatorFingerprint(undefined);
+    setCoordinatorTls({});
     const res = await app.inject({
       method: 'GET',
       url: '/health',

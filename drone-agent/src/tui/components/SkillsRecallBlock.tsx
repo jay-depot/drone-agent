@@ -2,8 +2,11 @@ import { Text } from 'ink';
 import type { ReactNode } from 'react';
 import type { DroneColorScheme } from '../theme.js';
 import type { ToolRenderState } from 'drone-core';
-import { tryParseJson } from '../shared/format.js';
+import { summarizeText, tryParseJson } from '../shared/format.js';
 import { Markdown } from './Markdown.js';
+
+/** Maximum body lines rendered in the tail block. */
+const MAX_BODY_LINES = 15;
 
 export function SkillsRecallBlock({
   state,
@@ -34,7 +37,7 @@ export function SkillsRecallBlock({
   if (!parsed) {
     return (
       <Text color={scheme.toolResult} wrap="wrap">
-        {`✓ ${result}`}
+        {`✓ ${summarizeText(result, MAX_BODY_LINES)}`}
       </Text>
     );
   }
@@ -53,7 +56,7 @@ export function SkillsRecallBlock({
           syntaxColors={state.syntaxColors}
           codeBackground={state.codeBackground}
         >
-          {body}
+          {summarizeText(body, MAX_BODY_LINES)}
         </Markdown>
         <Text>{'\n'}</Text>
       </>

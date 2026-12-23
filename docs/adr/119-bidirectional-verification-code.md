@@ -14,6 +14,8 @@ related:
 
 # 119. Bidirectional verification code
 
+> **SUPERSEDED by [316-tls-pinning-via-ca](316-tls-pinning-via-ca.md)**: The 4-word verification phrase flow is retired. `generateVerificationCode` and its word list are deleted. This decision is retained for historical context.
+
 **Summary**: Made the MitM verification code prove _both_ identities — the beacon's and the coordinator's — by including the coordinator's TLS fingerprint as a third input to `generateVerificationCode`.
 
 ## Context

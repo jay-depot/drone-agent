@@ -55,3 +55,11 @@ _Avoid_: Skill source, skill store
 **Config Injector**:
 A hook that provides config values as an underlay. Lower precedence = runs first (underlay), higher = runs last (overlay).
 _Avoid_: Config provider, config source
+
+**Tool-Result Budget**:
+A limit on how much of the context window a tool result may consume, expressed as a percent. `session.maxToolResultTokensPercent` (default 15) caps one result before the per-call emit; `session.maxToolBatchTokensPercent` (default 30) caps one batch of parallel results at the session-append seam.
+_Avoid_: Token limit, output cap
+
+**Default Glob Ignores**:
+The shared ignore patterns (`drone-agent/src/shared/default-ignores.ts`) that `file__glob` and `file__list` apply by default: `node_modules`, `dist`, `build`, `.git`, `coverage`, `*.tsbuildinfo`, `package-lock.json`, `pnpm-lock.yaml`.
+_Avoid_: Exclude list, skip patterns

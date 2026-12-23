@@ -62,6 +62,8 @@ function makeCapture(): Capture {
     getCliFlags: () => ({}),
     requestElicitation: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
   };
   return { registration, tools, contributors };
 }

@@ -71,6 +71,8 @@ function captureGitTools(): Map<
     getCliFlags: () => ({}),
     requestElicitation: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
   };
   gitPlugin.register(registration);
   return tools;

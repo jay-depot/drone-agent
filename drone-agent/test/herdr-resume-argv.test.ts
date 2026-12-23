@@ -50,6 +50,37 @@ describe('buildResumeArgv', () => {
     ]);
   });
 
+  it('carries --beacon-https and --beacon-cert-path when set', () => {
+    expect(
+      buildResumeArgv({
+        ...base,
+        beaconHost: '10.0.0.5',
+        beaconPort: 3457,
+        beaconUseHttps: true,
+        beaconCertPath: '/home/u/.drone-beacon/beacon-cert.pem',
+      })
+    ).toEqual([
+      'drone-agent',
+      '--swarm.session-import',
+      'agent-1',
+      '--beacon-host',
+      '10.0.0.5',
+      '--beacon-port',
+      '3457',
+      '--beacon-https',
+      '--beacon-cert-path',
+      '/home/u/.drone-beacon/beacon-cert.pem',
+    ]);
+  });
+
+  it('emits --no-beacon-https when the scheme is explicitly off', () => {
+    expect(buildResumeArgv({ ...base, beaconUseHttps: false })).toContain(
+      '--no-beacon-https'
+    );
+    expect(buildResumeArgv(base)).not.toContain('--beacon-https');
+    expect(buildResumeArgv(base)).not.toContain('--no-beacon-https');
+  });
+
   it('never includes the resume-hostile flags', () => {
     const argv = buildResumeArgv({
       ...base,

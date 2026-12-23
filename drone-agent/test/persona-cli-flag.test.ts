@@ -2,16 +2,23 @@
  * @vitest-environment node
  */
 
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   createDefaultAgentConfig,
   type DronePersonaProvider,
   type DronePlugin,
 } from 'drone-core';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 
 import { personaPlugin } from '../src/plugins/persona/index.js';
+import {
+  clearRejectedPersonas,
+  loadPersonasFromDir,
+} from '../src/plugins/persona/loader.js';
 
-import { createTestEngine } from './helpers.js';
+import { createTestEngine, silentLogger } from './helpers.js';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -334,5 +341,42 @@ describe('--persona CLI flag', () => {
     await expect(engine.runHooks('onSessionStart')).rejects.toThrow(
       /Swarm personas are loaded/
     );
+  });
+});
+
+describe('--persona CLI flag naming a refused persona (BUG-008)', () => {
+  afterEach(() => {
+    clearRejectedPersonas();
+  });
+
+  it('names the frontmatter reason when the explicit persona was refused', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'drone-refused-'));
+    try {
+      const personaDir = path.join(dir, 'personas');
+      await mkdir(path.join(personaDir, 'broken'), { recursive: true });
+      await writeFile(
+        path.join(personaDir, 'broken', 'persona.md'),
+        ['---', 'name: broken', 'tools:', '  - file__*', 'Body, no close'].join(
+          '\n'
+        ),
+        'utf-8'
+      );
+      await loadPersonasFromDir(personaDir, 'project', silentLogger());
+
+      const config = createDefaultAgentConfig();
+      config.enabledPlugins = { persona: true };
+      const engine = createTestEngine({
+        plugins: [personaPlugin],
+        config,
+        runtimeOptions: { persona: 'broken' },
+      });
+      await engine.initialize();
+
+      await expect(engine.runHooks('onSessionStart')).rejects.toThrow(
+        /persona "broken" could not be loaded: .*never closes/
+      );
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

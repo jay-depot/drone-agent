@@ -4,6 +4,7 @@ import {
   UnknownAdapterError,
   UnknownConversationError,
   InjectionNotEnabledError,
+  MessageTooLargeError,
 } from '../errors.js';
 import type { GatewayEngine } from '../engine.js';
 import type { ControlApiConfig } from '../types.js';
@@ -74,8 +75,20 @@ export class ControlApiServer {
         if (err instanceof InjectionNotEnabledError) {
           return reply.code(403).send({ ok: false, error: err.message });
         }
+        if (err instanceof MessageTooLargeError) {
+          return reply.code(413).send({
+            ok: false,
+            error: err.message,
+            code: 'message_too_large',
+            ...(err.platformCode ? { errcode: err.platformCode } : {}),
+          });
+        }
+        const detail = err instanceof Error ? err.message : String(err);
         logger.error({ err }, 'Injection failed');
-        return reply.code(500).send({ ok: false, error: 'injection failed' });
+        return reply.code(500).send({
+          ok: false,
+          error: `injection failed: ${detail}`,
+        });
       }
     });
 

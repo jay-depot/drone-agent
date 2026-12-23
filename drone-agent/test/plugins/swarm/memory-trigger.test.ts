@@ -59,6 +59,8 @@ function createCapture(
     getCliFlags: () => ({}),
     requestElicitation: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
   };
 
   return {
@@ -194,6 +196,7 @@ describe('swarm-memory retrieval trigger (userMessage)', () => {
     });
     await capture.dispatch({
       kind: 'toolResult',
+      callId: 'call-1',
       name: 'file__read',
       content: '{}',
       arguments: {},

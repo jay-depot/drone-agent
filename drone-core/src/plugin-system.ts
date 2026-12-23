@@ -5,6 +5,7 @@ import type {
   DroneToolCall,
   DroneToolJsonSchema,
   DroneToolResult,
+  DroneImageContent,
 } from './session-types.js';
 import type { DroneAgentConfig } from './config-types.js';
 
@@ -43,6 +44,12 @@ export type DroneToolDefinition = {
    * reads this flag.
    */
   preventUnmount?: boolean;
+  /**
+   * If true, the engine mounts this tool at start, and the tool is always
+   * visible to the model. A default-mounted tool is a fixture that the model
+   * always needs. Do not combine this field with `defaultHidden`.
+   */
+  defaultMounted?: boolean;
   /** Optional custom React component for rendering in the TUI tail region. */
   renderComponent?: (
     state: import('./session-types.js').ToolRenderState
@@ -166,6 +173,18 @@ export type DronePluginRegistration = {
    */
   listPlugins: () => DronePluginStatus[];
   /**
+   * Enable a plugin in the running session. Returns `false` if the id is
+   * unknown, `true` if enabled or already enabled. Throws if a required
+   * dependency is not enabled.
+   */
+  enablePlugin: (pluginId: string) => Promise<boolean>;
+  /**
+   * Resolve the ids plus every required transitive dependency, dependency
+   * first, de-duplicated. Throws on an unknown id, a cycle, or a missing
+   * non-optional dependency.
+   */
+  resolvePluginEnableClosure: (ids: string[]) => string[];
+  /**
    * This plugin's CLI flags, with the `"<pluginId>."` namespace stripped.
    * Values are the raw strings the user passed, or `true` for flag-only
    * forms. Populated from `--<pluginId>.<flag>[=<value>]` arguments.
@@ -183,6 +202,10 @@ export type DronePluginRegistration = {
    * from enabled plugins are dispatched.
    */
   registerSlashCommand: (command: DroneSlashCommand) => void;
+  /** Unregister one slash command of this plugin. Returns true when removed. */
+  unregisterSlashCommand?: (command: string) => boolean;
+  /** List every registered slash command (built-in and plugin). */
+  listSlashCommands?: () => DroneSlashCommand[];
   hooks: DronePluginHooks;
   /**
    * Emit a conversation event into the engine's shared event stream — the same
@@ -522,7 +545,8 @@ export type DroneSlashCommandContext = {
     setReasoningLevel: (level: DroneReasoningLevel | undefined) => void;
     sendUserMessage: (
       prompt: string,
-      onEvent?: (event: unknown) => void
+      onEvent?: (event: unknown) => void,
+      images?: DroneImageContent[]
     ) => Promise<string>;
     /** Clear the session (for /clear). */
     clearSession?: () => void;

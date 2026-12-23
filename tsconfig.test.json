@@ -35,6 +35,16 @@
     "mcp-swarm/test/**/*.ts",
     "drone-swarm-project/src/**/*.ts",
     "drone-swarm-project/test/**/*.ts",
-    "vitest.config.ts"
+    "vitest.config.ts",
+    "vitest.shared.ts",
+    "drone-core/vitest.config.ts",
+    "drone-common/vitest.config.ts",
+    "drone-swarm-common/vitest.config.ts",
+    "drone-beacon/vitest.config.ts",
+    "drone-coordinator/vitest.config.ts",
+    "drone-swarm/vitest.config.ts",
+    "drone-agent/vitest.config.ts",
+    "drone-gateway/vitest.config.ts",
+    "mcp-swarm/vitest.config.ts"
   ]
 }

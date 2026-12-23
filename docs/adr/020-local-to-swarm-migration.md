@@ -69,13 +69,14 @@ The migration logic lives in `drone-agent/src/runtime/migration-service.ts` as a
 
 ### Asset Types Supported
 
-| Asset      | Local scopes  | Swarm scopes        | Notes                           |
-| ---------- | ------------- | ------------------- | ------------------------------- |
-| Personas   | project, user | beacon, coordinator | .md files with YAML frontmatter |
-| Skills     | project, user | beacon, coordinator | .md files with YAML frontmatter |
-| Insights   | project, user | beacon, coordinator | JSON arrays                     |
-| Principles | project, user | beacon, coordinator | JSON arrays                     |
-| Wiki pages | (n/a)         | beacon, coordinator | Server-to-server only           |
+| Asset      | Local scopes  | Swarm scopes        | Notes                                                                 |
+| ---------- | ------------- | ------------------- | --------------------------------------------------------------------- |
+| Personas   | project, user | beacon, coordinator | .md files with YAML frontmatter                                       |
+| Skills     | project, user | beacon, coordinator | .md files with YAML frontmatter                                       |
+| Insights   | project, user | beacon, coordinator | JSON arrays                                                           |
+| Principles | project, user | beacon, coordinator | JSON arrays                                                           |
+| Macros     | project, user | beacon, coordinator | .macro files; id from the parsed command, not the file name (ADR 286) |
+| Wiki pages | (n/a)         | beacon, coordinator | Server-to-server only                                                 |
 
 ### Not Included
 

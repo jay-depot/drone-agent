@@ -17,6 +17,26 @@ export const SESSION_STATUSES = {
 export type SessionStatus =
   (typeof SESSION_STATUSES)[keyof typeof SESSION_STATUSES];
 
+/**
+ * Conversation event kinds that carry transient streaming output.
+ * The TUI renders them while the model works and discards them on the
+ * whole-payload event. They are never persisted or sent to the coordinator.
+ */
+export const STREAM_DELTA_KINDS = new Set<string>([
+  'reasoningDelta',
+  'assistantMessageDelta',
+  'streamReset',
+]);
+
+/** Union of the transient streaming event kinds. */
+export type StreamDeltaKind =
+  'reasoningDelta' | 'assistantMessageDelta' | 'streamReset';
+
+/** True when an event kind is a transient streaming delta. */
+export function isStreamDeltaKind(kind: string): boolean {
+  return STREAM_DELTA_KINDS.has(kind);
+}
+
 export type DroneLogger = {
   info: (message: string) => void;
   warn: (message: string) => void;
@@ -109,6 +129,16 @@ export type DroneToolDescriptor = {
    * `DroneToolDefinition.alwaysVisible` through the tool registry.
    */
   alwaysVisible?: boolean;
+  /**
+   * Exempt from persona `allowedTools` inclusion patterns AND mounted at start.
+   * Propagated from `DroneToolDefinition.defaultMounted`.
+   */
+  defaultMounted?: boolean;
+  /**
+   * The engine refuses to unmount this tool. Propagated from
+   * `DroneToolDefinition.preventUnmount`.
+   */
+  preventUnmount?: boolean;
   mounted?: boolean;
 };
 
@@ -247,6 +277,8 @@ export type ToolRenderState = {
   scheme: unknown;
   /** Accumulated streaming output lines emitted via onProgress during execution. */
   outputLines?: string[];
+  /** Milliseconds elapsed since the call started, for wait indicators. */
+  elapsedMs?: number;
   /** User-configured syntax highlighting colors (from tui.syntaxHighlighting.colors). */
   syntaxColors?: Record<string, string>;
   /** User-configured code background color (from tui.syntaxHighlighting.codeBackground). */
@@ -260,15 +292,23 @@ export type DroneConversationEvent =
   | { kind: 'userMessage'; content: string }
   | { kind: 'reasoning'; content: string }
   | { kind: 'reasoningComplete' }
+  | { kind: 'reasoningDelta'; content: string }
   | { kind: 'assistantMessage'; content: string }
   | { kind: 'assistantMessageComplete' }
+  | { kind: 'assistantMessageDelta'; content: string }
+  | { kind: 'streamReset' }
   | { kind: 'toolCall'; name: string; arguments: Record<string, unknown> }
   | {
       kind: 'toolCallBatch';
-      toolCalls: Array<{ name: string; arguments: Record<string, unknown> }>;
+      toolCalls: Array<{
+        callId: string;
+        name: string;
+        arguments: Record<string, unknown>;
+      }>;
     }
   | {
       kind: 'toolResult';
+      callId: string;
       name: string;
       content: string;
       arguments: Record<string, unknown>;
@@ -281,7 +321,7 @@ export type DroneConversationEvent =
         arguments: Record<string, unknown>;
       }>;
     }
-  | { kind: 'toolProgress'; name: string; content: string }
+  | { kind: 'toolProgress'; callId: string; name: string; content: string }
   | { kind: 'error'; message: string }
   | {
       kind: 'compaction';

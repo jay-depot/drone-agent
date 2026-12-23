@@ -111,4 +111,30 @@ describe('TLS', () => {
     expect(beaconIdentity.keyPath).not.toBe(coordIdentity.keyPath);
     expect(beaconIdentity.fingerprint).not.toBe(coordIdentity.fingerprint);
   });
+
+  itIfOpenssl('fingerprintCertPem returns a hex SHA-256', async () => {
+    const { loadOrCreateTlsIdentity, fingerprintCertPem } =
+      await import('../src/tls.js');
+    const identity = await loadOrCreateTlsIdentity(configDir, 'beacon');
+    expect(fingerprintCertPem(identity.certPem)).toMatch(/^[a-f0-9]{64}$/);
+    expect(fingerprintCertPem(identity.certPem)).toBe(identity.fingerprint);
+  });
+
+  itIfOpenssl('readCertFingerprint reads a certificate file', async () => {
+    const { loadOrCreateTlsIdentity, readCertFingerprint } =
+      await import('../src/tls.js');
+    const identity = await loadOrCreateTlsIdentity(configDir, 'beacon');
+    expect(await readCertFingerprint(identity.certPath)).toBe(
+      identity.fingerprint
+    );
+  });
+
+  itIfOpenssl('readCertPem reads a certificate file', async () => {
+    const { loadOrCreateTlsIdentity, readCertPem } =
+      await import('../src/tls.js');
+    const identity = await loadOrCreateTlsIdentity(configDir, 'beacon');
+    const pem = await readCertPem(identity.certPath);
+    expect(pem).toContain('BEGIN CERTIFICATE');
+    expect(pem).toBe(identity.certPem);
+  });
 });

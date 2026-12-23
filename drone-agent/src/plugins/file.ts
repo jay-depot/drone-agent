@@ -16,6 +16,7 @@ import { formatPatchError } from '../shared/patch-applier/errors.js';
 import { applyPatch } from '../shared/patch-applier.js';
 import { parseUnifiedDiff } from '../shared/unified-diff-parser.js';
 import { withPathLock } from '../shared/keyed-lock.js';
+import { DEFAULT_GLOB_IGNORES } from '../shared/default-ignores.js';
 
 /**
  * Wraps a raw Node.js fs error (ENOENT, EACCES, EISDIR, ...) into a clearer
@@ -144,13 +145,19 @@ export const filePlugin: DronePlugin = {
     registration.registerTool({
       name: 'list',
       description:
-        'List a directory (absolute path). Returns names, types, sizes.',
+        'List a directory (absolute path). Returns names, types, sizes. ' +
+        'Results are capped; the result reports totalItems and truncated.',
       inputSchema: {
         type: 'object',
         properties: {
           path: {
             type: 'string',
             description: 'Absolute path to the directory.',
+          },
+          maxResults: {
+            type: 'number',
+            description:
+              'Maximum entries to return. Cannot exceed the configured limit.',
           },
         },
         required: ['path'],
@@ -186,7 +193,22 @@ export const filePlugin: DronePlugin = {
             };
           })
         );
-        return JSON.stringify({ path: dirPath, items }, null, 2);
+        const listConfig = registration.getConfig().file;
+        const hardMax = listConfig.listMaxResults ?? 500;
+        const requested =
+          typeof input.maxResults === 'number' &&
+          Number.isFinite(input.maxResults)
+            ? Math.floor(input.maxResults)
+            : hardMax;
+        const cap = Math.max(1, Math.min(requested, hardMax));
+        const totalItems = items.length;
+        const truncated = totalItems > cap;
+        const keptItems = truncated ? items.slice(0, cap) : items;
+        return JSON.stringify(
+          { path: dirPath, items: keptItems, totalItems, truncated },
+          null,
+          2
+        );
       },
     });
 
@@ -441,7 +463,10 @@ export const filePlugin: DronePlugin = {
     registration.registerTool({
       name: 'glob',
       description:
-        'Find files matching a glob (e.g. **/*.ts). Uses **, *, ? patterns.',
+        'Find files matching a glob (e.g. **/*.ts). Uses **, *, ? patterns. ' +
+        'Returns relative paths. Excludes node_modules, dist, build, .git, ' +
+        'coverage, and lockfiles by default. Results are capped; the result ' +
+        'reports totalMatches and truncated.',
       inputSchema: {
         type: 'object',
         properties: {
@@ -449,6 +474,16 @@ export const filePlugin: DronePlugin = {
           cwd: {
             type: 'string',
             description: 'Working directory (default: cwd).',
+          },
+          maxResults: {
+            type: 'number',
+            description:
+              'Maximum matches to return. Cannot exceed the configured limit.',
+          },
+          ignore: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'Extra ignore patterns.',
           },
         },
         required: ['pattern'],
@@ -480,8 +515,30 @@ export const filePlugin: DronePlugin = {
         }
 
         const pattern = input.pattern.trim();
-        const matches = await fg(pattern, { cwd, absolute: true });
-        return JSON.stringify({ pattern, cwd, matches }, null, 2);
+        const fileConfig = registration.getConfig().file;
+        const hardMax = fileConfig.globMaxResults ?? 500;
+        const requested =
+          typeof input.maxResults === 'number' &&
+          Number.isFinite(input.maxResults)
+            ? Math.floor(input.maxResults)
+            : hardMax;
+        const cap = Math.max(1, Math.min(requested, hardMax));
+        const extraIgnore = Array.isArray(input.ignore)
+          ? input.ignore.filter((p): p is string => typeof p === 'string')
+          : [];
+        const matches = await fg(pattern, {
+          cwd,
+          absolute: false,
+          ignore: [...DEFAULT_GLOB_IGNORES, ...extraIgnore],
+        });
+        const totalMatches = matches.length;
+        const truncated = totalMatches > cap;
+        const kept = truncated ? matches.slice(0, cap) : matches;
+        return JSON.stringify(
+          { pattern, cwd, matches: kept, totalMatches, truncated },
+          null,
+          2
+        );
       },
     });
 

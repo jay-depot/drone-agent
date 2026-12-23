@@ -159,41 +159,87 @@ not go stale after a beacon restart.
 The retry timer is cleared on `onShutdown` and on session recycle. A retry is
 never scheduled while the plugin is shutting down. See ADR 283.
 
+## Shared macros
+
+A macro is a user-authored slash command, defined in a `.macro` file, that the
+macros plugin replays as a series of steps (each a slash command or a chat
+prompt). Macros are shared across the swarm on the same path as skills —
+coordinator DB → beacon mirror → agent provider → slash command. The model
+never sees a macro and cannot invoke one; a human types it. See ADR 284.
+
+- **Coordinator store.** Shared macros live in the coordinator's `macros` table
+  (`{ id, description, body, scope, createdAt, updatedAt }`; no `personaId` — a
+  macro is not persona-ownable). The coordinator UI's **Macros** page lists,
+  creates, edits, and deletes them. The raw `.macro` body is the source of
+  truth; the description is derived from the body on read.
+- **Beacon mirror.** The beacon pulls coordinator macros on its 5-minute
+  `triggerCoordinatorSync` (plus startup), stores them with
+  `scope: 'coordinator'`, and serves both scopes from `GET /macros`. A macro
+  authored on the beacon (`scope: 'local'`) is pushed to the coordinator.
+- **Agent-side providers.** The swarm plugin requests the macros broker's
+  `DroneMacrosCapability` and registers two providers — `swarm-macro-beacon`
+  (`PRECEDENCE_SWARM`) and `swarm-macro-coordinator`
+  (`PRECEDENCE_COORDINATOR`). On connect it calls
+  `ctx.macrosCap?.reloadMacros()`, so a swarm macro arrives without a restart.
+  Refresh is pull-only (connect, reconnect, session recycle).
+- **Precedence ladder.** A macro command resolves by the scope ladder; the
+  lower number wins: project (2000) > user (3000) > coordinator (4000) > beacon
+  (5000). The first provider that supplies the command wins.
+- **Reserved-name guard.** A macro must not shadow a built-in slash command.
+  `RESERVED_MACRO_COMMANDS` in `drone-core` mirrors the engine's
+  `BUILT_IN_SLASH_COMMANDS` (12 commands). The agent-side plugin skips a
+  reserved macro and warns; the beacon and coordinator servers reject one with
+  HTTP 400.
+- **Migration CLI.** A macro is a first-class migration asset type:
+  `drone-migrate --type macro --id <id> --to coordinator` promotes a local
+  `.macro` file to the swarm (and `--pull` demotes it back). The macro id comes
+  from the parsed command in the file body, not the file name. See ADR 286.
+
+The engine's slash-command registry is runtime-mutable
+(`unregisterSlashCommand` and `listSlashCommands` on
+`DronePluginRegistration`), which is what lets a macro appear after startup or
+after connect.
+
 ## Coordinator TLS trust and certificate rotation
 
-When the beacon connects to the coordinator over HTTPS, it pins the coordinator's TLS certificate fingerprint (Trust-On-First-Use). On the first connection the observed fingerprint is recorded as _pending_; the beacon does not trust the coordinator for swarm sync until the user confirms the fingerprint matches the coordinator's reported fingerprint. See the interactive confirmation flow below.
+When the beacon connects to the coordinator over HTTPS, it pins the coordinator's TLS certificate PEM as the `ca` value. A self-signed certificate is its own root, so Node validates the peer against that exact certificate and rejects any other. There is no trust-on-first-use window. See the pin-source flow below.
 
 ### The both-sides trust gate
 
 Swarm sync with the coordinator starts only after **both** sides accept:
 
-1. **Coordinator fingerprint confirmed (half A)** — the beacon has confirmed the coordinator's TLS fingerprint via the verification code.
+1. **Coordinator certificate pinned (half A)** — the beacon holds the coordinator's TLS certificate PEM and pins it as the `ca` value.
 2. **Coordinator approved the beacon (half B)** — the coordinator's operator has approved the beacon (by ID) in the web UI or via `drone-coordinator --approve-beacon <id>`.
 
-Either side can be satisfied first. Connecting agents surface **both** halves, so the user knows exactly which side is still outstanding. The verification code itself is displayed only in the coordinator web UI.
+Either side can be satisfied first. Connecting agents surface **both** halves, so the user knows exactly which side is still outstanding.
 
-### The bidirectional verification code
+### Pinning the coordinator certificate
 
-Both the beacon and the coordinator independently compute a human-readable 4-word **verification code** from the beacon's public key, its TLS fingerprint, and the coordinator's TLS fingerprint. Comparing the two codes verifies that no MitM attack occurred during key exchange — it proves both identities:
+The beacon pins the coordinator's certificate PEM as the `ca` value. The PEM comes from one of:
 
-- **Coordinator web UI (display-only):** the beacon detail page shows the coordinator's copy of the code. The coordinator's operator reads it and approves the beacon there (or via `--approve-beacon <id>`).
-- **Beacon/agent (compare-only):** the user transcribes that code into the agent with `/trust-coordinator <code>`. The beacon compares the transcribed code against its own in-memory copy; a match confirms the coordinator fingerprint. A mismatch is rejected with a MitM warning.
+- **The shared trust file** — `<beacon-config-dir>/coordinator-trust.json`, written by a pre-approval token redemption or by a local certificate read.
+- **A local coordinator** — when the coordinator host is an IP literal on a local interface (`127.0.0.1`, `::1`, or the host's own LAN address), the beacon reads `coordinator-cert.pem` from the coordinator's config directory (default `~/.drone-coordinator/`) and saves the trust record. A hostname is not matched (the check is an IP-literal compare, no DNS resolution).
+- **A pre-approval token** — a remote beacon run with `--pre-approval-token-path` redeems the token, which carries the coordinator certificate PEM.
 
-Because one side is display-only and the other is compare-only, the user is naturally forced to compare the two codes to complete the handshake — there is no way to "skip" the comparison.
-
-### Confirming the coordinator fingerprint (first connection)
-
-On first connection the beacon writes the observed fingerprint to a pending file and holds coordinator trust. Confirm it with either:
-
-- **CLI (primary):** `drone-beacon --confirm-coordinator-fingerprint <fp>` — promotes the pending fingerprint to trusted.
-- **Agent (human-only):** connecting agents display a `[SECURITY]` warning with both gate halves and guidance to read the verification code from the coordinator's web UI. The agent and beacon **never display the code themselves** — open the coordinator web UI (beacon detail page), read its verification code, and run `/trust-coordinator <code>` in the agent with that exact value. The beacon compares the transcribed code against its own in-memory copy; a match confirms the fingerprint via its `POST /coordinator/trust` endpoint. No auto-confirm.
+Connecting agents surface a `[SECURITY]` warning when either gate half is unmet.
 
 ### Approving a pending beacon
 
-A non-local beacon registers as `pending` in the coordinator. Approve it by **ID** (there is no approval token) with either:
+A beacon that is not auto-approved registers as `pending` in the coordinator. Approve it by **ID** (there is no approval token) with either:
 
-- **Web UI:** on the beacon detail page or topology view, click **Approve**. The approve dialog shows the bidirectional verification code inline (it is display-only in the web UI, so this is the single source of truth). Verify it matches the code you entered on the beacon's agent with `/trust-coordinator` before approving.
+- **Web UI:** on the beacon detail page or topology view, click **Approve**. Verify the beacon's identity (name/id/host) before approving.
 - **CLI:** `drone-coordinator --approve-beacon <id>`.
+
+### Same-host auto-approval (two-signal rule, ADR 332)
+
+The coordinator auto-approves a registration only when **both** signals hold:
+
+1. **The socket peer address is local** — loopback or an address on one of the coordinator host's network interfaces (`isLocalAddress` in `drone-swarm-common`). The peer address comes from the socket, never from the request body.
+2. **The registration public key is on disk** — the key is found in a node identity file (`beacon-identity.json` or `node-identity.json`) inside one of the configured `localNodeDirs` (coordinator config key `localNodeDirs`, default `['~/.drone-beacon']`).
+
+This rule replaces the older loopback-only auto-approve, for **beacons and extensions alike**. A caller that satisfies only one signal stays `pending`. An auto-approved row also sets `fingerprintConfirmedAt` (the same-host filesystem is the out-of-band channel). The signed `confirm-fingerprint` announce remains the fallback for manual approval.
+
+> **Limit:** `isLocalAddress` accepts an IP literal only. A hostname (`localhost`) does not match, so a coordinator reached by name is not auto-approved. Use the IP address.
 
 ### Rotating the coordinator's TLS certificate
 
@@ -207,11 +253,97 @@ To rotate the certificate (e.g. after a reinstall, or to regenerate a compromise
    rm ~/.drone-coordinator/coordinator-cert.pem ~/.drone-coordinator/coordinator-key.pem
    ```
 3. **Restart the coordinator.** It generates a new self-signed certificate with a **new fingerprint** (logged at startup and available via `drone-coordinator --show-fingerprint` / `GET /health`).
-4. **The beacon's pinned fingerprint now mismatches.** The beacon's `buildCheckServerIdentity` rejects the coordinator's new certificate, so swarm sync stops. This is expected — the beacon is refusing to trust a coordinator it hasn't re-verified.
-5. **Re-confirm the new fingerprint on the beacon side.** The beacon records the new fingerprint as _pending_ on its next connection attempt. Confirm it (matching the coordinator's reported fingerprint) via the CLI or agent path above. This clears the mismatch and re-enables sync.
-6. **Re-verify the bidirectional code.** Because the verification code now includes the coordinator's fingerprint, the code shown in the coordinator web UI will change. Re-enter the new code in the agent with `/trust-coordinator <code>` and re-confirm to ensure no MITM occurred during the rotation.
+4. **The beacon's pinned PEM now mismatches.** Node rejects the coordinator's new certificate, so swarm sync stops. This is expected — the beacon still holds the old PEM.
+5. **Re-pin the new certificate.** Delete `<beacon-config-dir>/coordinator-trust.json`, then re-run the beacon with a fresh pre-approval token, or restart it on a local coordinator host so it re-reads `coordinator-cert.pem`.
 
-> **Note:** The beacon's pinned fingerprint lives in `coordinator-tls-fingerprint.txt` in the beacon's config directory (default `~/.drone-beacon/`). You generally do **not** need to delete it manually — the confirmation flow replaces it. If you want to force a fresh TOFU handshake from scratch, you can remove it (and the `.pending.txt` file) and restart the beacon, but the confirmation flow above is the supported path.
+> **Note:** The beacon's pinned certificate PEM lives in `coordinator-trust.json` in the beacon's config directory (default `~/.drone-beacon/`). The pre-approval token redemption and the local certificate read both replace it.
+
+## Node identity: the swarm CA (ADR 317)
+
+When the coordinator link is HTTPS, the coordinator holds a separate Ed25519
+certificate authority (`coordinator-ca-key.pem` / `coordinator-ca-cert.pem` in
+its config directory) and issues short-lived X.509 **client** certificates to
+every swarm node.
+
+A node's wire credential is a **session key** (ADR
+[333](../adr/333-ram-only-session-keys.md)). The node mints an ephemeral Ed25519
+key pair in memory, wraps its public half in a CSR (`CN=<nodeId>`), and asks the
+coordinator to sign it. The ephemeral **private** key never touches the disk: it
+lives only in a RAM holder for the life of the process, and a restart mints a
+new key. The durable identity key stays in the identity file and is used only to
+sign issuance requests. The retired `node-client-cert.pem` cache is gone.
+
+- **Issuance** — `POST /api/beacons/trust/issue` (mTLS-exempt, so issuance never
+  deadlocks on an expired cert). The body carries `profile: 'session'`. The CSR
+  holds an ephemeral key with no trust row, so the coordinator resolves the node
+  by `nodeId` and authenticates the request with the **identity-key** signature
+  over `${nodeId}:${timestamp}:${csrPem}` (5-minute freshness window), verified
+  BEFORE signing and only for rows with `status === 'approved'`. Leaf lifetime is
+  `ca.sessionCertTtlHours` (default 1 h). An identity profile (the default) still
+  resolves the CSR by its own public key against `beacon_trust` and keeps the
+  24 h `ca.clientCertTtlHours` lifetime.
+- **Resolution** — the coordinator resolves an inbound client certificate by its
+  leaf public key against `beacon_trust.public_key` (identity profile), or — when
+  the certificate chains to the swarm CA and its `CN` names a node — by the
+  **active** session key for that node. A certificate that does not chain to the
+  swarm CA proves nothing and is treated as no certificate presented. At
+  registration, a CA-issued cert whose leaf public key matches the claimed
+  `publicKey` passes (the server trusts the swarm CA bundle, so `socket.authorized`
+  is the chain proof); a CA cert that wraps a different key is rejected with 403.
+- **One active key per identity** — the coordinator stores only the active
+  session key's public fingerprint (`node_session_keys`). A second issuance for
+  an identity displaces the first, and the displaced key stops resolving on the
+  **next** request (the "one active key" rule is enforced at presentation time,
+  not only at issuance). This turns a stolen-identity attack into a detectable
+  event: the attacker and the rightful owner displace each other.
+- **Displacement is loud** — when a replacement happens while the previous key
+  still has a live reverse-channel connection, or when replacements exceed a
+  rate threshold within a minute, the coordinator publishes a
+  `node.sessionKeyDisplaced` event (the coordinator UI shows it in its alert
+  bar, and the beacon stamps `sessionKeyDisplacedAt` in `GET /info` so a
+  connected agent TUI warns). A clean restart (no live connection, one
+  replacement) logs at info and stays silent.
+- **Recovery** — a node that holds a displaced key is answered 401. The holder
+  reissues immediately on the 401 and keeps running (a reissue is not a fatal
+  error). Renewal otherwise rides a `min(span/4, 1 h)` timer, and the key is
+  swapped into a mutable holder that the pinned fetch and the reverse-channel
+  WebSocket read per request, so renewal needs no restart.
+- **Startup order** — the beacon issues its session key BEFORE it opens the
+  reverse-channel WebSocket and before it registers (ADR 333 D6). On plain HTTP
+  the node claims its id (ADR 257) and no key is issued.
+- **Rotation** — the FIRST block of `coordinator-ca-cert.pem` is the signing
+  CA. To rotate: make the new CA the first block and keep the old cert in the
+  bundle — the server trusts the whole bundle, issuance signs with the new CA,
+  and old-cert clients keep working until their leaf lapses. Clients pin the
+  coordinator's server leaf (see below), never the CA.
+
+> **Scope:** a session key is a **connection credential**, not content
+> encryption. Session content stays in cleartext on the coordinator
+> (`swarm_events`, `blobs/`) and in the beacon `outbox`. A stolen identity key
+> can still authenticate and read stored content. Content access gating is a
+> separate, later plan; content encryption is rejected (it would break the FTS
+> index, the transcript, and the chat feed).
+
+## Agent-to-beacon TLS trust
+
+The agent pins the beacon's TLS certificate PEM as the `ca` value (ADR 313,
+ADR 316). The beacon serves a self-signed certificate, so it is its own root;
+Node validates the peer against the pinned PEM and rejects any other. The pin
+is read from `swarm.beaconCertPath` (default `~/.drone-beacon/beacon-cert.pem`);
+the operator points it at the beacon's `beacon-cert.pem` (for a loopback beacon
+that is the local file; for a remote beacon the operator copies it over).
+
+The pin applies only when `swarm.beaconUseHttps` is true. Over plain HTTP there
+is no certificate to pin, so the agent uses the native `fetch`.
+
+Both the HTTP path and the WebSocket path are pinned. The WebSocket uses the
+`ws` library (the global WHATWG `WebSocket` cannot carry TLS options — its second
+argument is a subprotocol). Every beacon HTTP call the swarm plugin makes is
+routed through one pinned fetch (`createPinnedFetch`).
+
+The beacon's spawner passes `--beacon-https` and `--beacon-cert-path` to a
+spawned agent, so a spawned agent on an HTTPS beacon pins the beacon cert with
+no TOFU window.
 
 ## Swarm prompt fragments
 
@@ -291,16 +423,37 @@ It reads a cache only — never the network — and the cache is refreshed:
 
 Sources:
 
-| Field              | Source                                                          |
-| ------------------ | --------------------------------------------------------------- |
-| Local beacon       | `GET /info` (`{ id, name, coordinatorHost, coordinatorPort }`)  |
-| Coordinator        | `coordinatorHost[:coordinatorPort]` from `/info`                |
-| Registered beacons | beacon proxy `GET /coordinator/beacons` (name/host/port/status) |
+| Field              | Source                                                                          |
+| ------------------ | ------------------------------------------------------------------------------- |
+| Local beacon       | `GET /info` (`{ id, name, coordinatorHost, coordinatorPort, coordinatorLink }`) |
+| Coordinator        | `coordinatorHost[:coordinatorPort]` from `/info`                                |
+| Coordinator link   | `coordinatorLink` from `/info` (live reverse-channel state)                     |
+| Registered beacons | beacon proxy `GET /coordinator/beacons` (name/host/port/status)                 |
+
+#### Coordinator link status
+
+`coordinatorLink` carries `{ configured, connected }`:
+
+- `configured` is true only when the beacon has a coordinator at all.
+- `connected` is true only while the beacon's reverse-channel WebSocket to
+  the coordinator is open. The beacon records it from
+  `coordinator-ws.ts` on every connect, disconnect, and stop.
+
+The value rides `GET /info` and the WS `connected` handshake, so the two
+cannot disagree: both read the one `getBeaconInfo()` result. It is liveness,
+not trust — the trust gate is separate (see `/coordinator/trust`).
+
+The agent's cache is treated as stale after two refresh intervals (120s). A
+stale cache reports "beacon unreachable" rather than hiding the warning,
+because a dead beacon means the coordinator's state is unknown, not healthy.
+The TUI renders this as a persistent warning in its alert bar.
 
 The beacon also pushes the same `/info` payload in the WS `connected`
 handshake, so the cache self-heals after a beacon restart or reconfiguration
 without waiting for a fetch. A failed refresh keeps the last known values and
 never regresses the roster to empty (only a successful response replaces it).
+The refresh loop also runs once immediately at startup, so a beacon that is
+down from the first second still produces a "beacon unreachable" warning.
 
 Render shape:
 

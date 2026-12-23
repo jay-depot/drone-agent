@@ -1,12 +1,13 @@
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 import crypto from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { setupDb, teardownDb } from '../setup.js';
 import { buildTestApp } from '../app-helper.js';
-import { setCoordinatorFingerprint } from '../../src/routes/health.js';
-import {
-  generateVerificationCode,
-  signBeaconPayload,
-} from 'drone-swarm-common';
+import { signBeaconPayload, DEFAULT_LOCAL_NODE_DIRS } from 'drone-swarm-common';
+import { getBeaconTrust } from '../../src/db/index.js';
+import { setLocalNodeDirs } from '../../src/local-node.js';
 import {
   _registerTestConnection,
   resetBeaconConnections,
@@ -15,6 +16,18 @@ import { addSubscriber, removeSubscriber } from '../../src/ws-pubsub.js';
 import type { FastifyInstance } from 'fastify';
 
 let app: FastifyInstance;
+
+const localNodeDirs: string[] = [];
+
+async function addLocalIdentity(publicKey: string): Promise<void> {
+  const dir = await mkdtemp(path.join(tmpdir(), 'drone-local-node-'));
+  localNodeDirs.push(dir);
+  await writeFile(
+    path.join(dir, 'beacon-identity.json'),
+    JSON.stringify({ id: 'local', publicKey })
+  );
+  setLocalNodeDirs(localNodeDirs);
+}
 
 function makeFakeWs() {
   return {
@@ -29,6 +42,8 @@ function makeFakeWs() {
 
 beforeEach(async () => {
   resetBeaconConnections();
+  localNodeDirs.length = 0;
+  setLocalNodeDirs([]);
   await setupDb();
   app = await buildTestApp();
 });
@@ -37,6 +52,12 @@ afterEach(async () => {
   await app.close();
   await teardownDb();
   resetBeaconConnections();
+  await Promise.all(
+    localNodeDirs
+      .splice(0)
+      .map(dir => rm(dir, { recursive: true, force: true }))
+  );
+  setLocalNodeDirs([...DEFAULT_LOCAL_NODE_DIRS]);
 });
 
 describe('Beacon Routes', () => {
@@ -50,7 +71,7 @@ describe('Beacon Routes', () => {
     expect(JSON.parse(res.body).id).toBe('b1');
   });
 
-  it('POST /beacons registers a beacon with publicKey (auto-approved for localhost)', async () => {
+  it('POST /beacons registers a beacon with publicKey as pending (no local identity)', async () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/beacons',
@@ -64,34 +85,43 @@ describe('Beacon Routes', () => {
     });
     expect(res.statusCode).toBe(201);
     const body = JSON.parse(res.body);
-    expect(body.status).toBe('approved');
+    expect(body.status).toBe('pending');
   });
 
-  it('computes the verification code with the coordinator fingerprint', async () => {
-    const coordinatorFp =
-      '112233445566778899aabbccddeeff00112233445566778899aabbccddeeff';
-    setCoordinatorFingerprint(coordinatorFp);
+  it('POST /beacons auto-approves a local caller whose key is on disk', async () => {
+    await addLocalIdentity('key-local');
     const res = await app.inject({
       method: 'POST',
       url: '/api/beacons',
       payload: {
-        id: 'b-fp',
-        name: 'B-FP',
+        id: 'b-local',
+        name: 'B-Local',
         host: 'localhost',
         port: 3457,
-        publicKey: 'key-fp',
-        tlsFingerprint:
-          'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899',
+        publicKey: 'key-local',
       },
     });
     expect(res.statusCode).toBe(201);
-    const body = JSON.parse(res.body);
-    const expected = generateVerificationCode(
-      'key-fp',
-      'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899',
-      coordinatorFp
-    );
-    expect(body.verificationCode).toBe(expected);
+    expect(JSON.parse(res.body).status).toBe('approved');
+    expect(getBeaconTrust('b-local')!.fingerprintConfirmedAt).not.toBeNull();
+  });
+
+  it('POST /beacons stays pending for a remote caller even with a matching local key', async () => {
+    await addLocalIdentity('key-remote');
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/beacons',
+      remoteAddress: '10.0.0.9',
+      payload: {
+        id: 'b-remote',
+        name: 'B-Remote',
+        host: '10.0.0.9',
+        port: 3457,
+        publicKey: 'key-remote',
+      },
+    });
+    expect(res.statusCode).toBe(201);
+    expect(JSON.parse(res.body).status).toBe('pending');
   });
 
   it('POST /beacons with publicKey mismatch returns 403', async () => {
@@ -136,7 +166,6 @@ describe('Beacon Routes', () => {
         host: '10.0.0.1',
         port: 3457,
         publicKey: 'key1',
-        tlsFingerprint: 'aabb',
       },
     });
     const res = await app.inject({ method: 'GET', url: '/api/beacons' });
@@ -147,7 +176,6 @@ describe('Beacon Routes', () => {
     expect(body[0].trustStatus).toBeDefined();
     const b2 = body.find((b: { id: string }) => b.id === 'b2');
     expect(b2.trustStatus).toBe('pending');
-    expect(b2.verificationCode).toBeTruthy();
   });
 
   it('GET /beacons/:id returns beacon with trust info', async () => {
@@ -228,8 +256,6 @@ describe('Beacon Routes', () => {
         host: 'localhost',
         port: 3457,
         publicKey: 'key-trust',
-        tlsFingerprint:
-          'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899',
         spawnRoots: ['/home/user/'],
         defaultSpawnRoot: '/home/user/',
       },
@@ -292,7 +318,7 @@ describe('Beacon Routes', () => {
 
   // ── Beacon Trust Routes ──
 
-  it('POST /beacons/trust registers trust', async () => {
+  it('POST /beacons/trust registers trust as pending (no local identity)', async () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/beacons/trust',
@@ -302,6 +328,23 @@ describe('Beacon Routes', () => {
         host: 'localhost',
         port: 3457,
         publicKey: 'key1',
+      },
+    });
+    expect(res.statusCode).toBe(201);
+    expect(JSON.parse(res.body).status).toBe('pending');
+  });
+
+  it('POST /beacons/trust auto-approves a local caller whose key is on disk', async () => {
+    await addLocalIdentity('key-local-trust');
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/beacons/trust',
+      payload: {
+        id: 'b-local-trust',
+        name: 'B-Local',
+        host: 'localhost',
+        port: 3457,
+        publicKey: 'key-local-trust',
       },
     });
     expect(res.statusCode).toBe(201);
@@ -352,6 +395,7 @@ describe('Beacon Routes', () => {
   });
 
   it('GET /beacons/trust/:id returns trust status', async () => {
+    await addLocalIdentity('key-status');
     await app.inject({
       method: 'POST',
       url: '/api/beacons/trust',
@@ -360,7 +404,7 @@ describe('Beacon Routes', () => {
         name: 'B1',
         host: 'localhost',
         port: 3457,
-        publicKey: 'key1',
+        publicKey: 'key-status',
       },
     });
     const res = await app.inject({
@@ -425,7 +469,6 @@ describe('Beacon Routes', () => {
     });
     const created = JSON.parse(createRes.body);
     expect(created.status).toBe('pending');
-    expect(created.verificationCode).toBeTruthy();
 
     const res = await app.inject({
       method: 'POST',
@@ -599,8 +642,6 @@ describe('Beacon Routes', () => {
       host: 'localhost',
       port: 3457,
       publicKey: 'key-merge',
-      tlsFingerprint:
-        'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899',
     };
     await app.inject({
       method: 'POST',
@@ -634,8 +675,6 @@ describe('Beacon Routes', () => {
         host: 'localhost',
         port: 3457,
         publicKey: 'key-replace',
-        tlsFingerprint:
-          'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899',
         spawnRoots: ['/home/user/'],
         defaultSpawnRoot: '/home/user/',
       },
@@ -649,8 +688,6 @@ describe('Beacon Routes', () => {
         host: 'localhost',
         port: 3457,
         publicKey: 'key-replace',
-        tlsFingerprint:
-          'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899',
         spawnRoots: ['/opt/work'],
         defaultSpawnRoot: '/opt/work',
       },
@@ -663,7 +700,8 @@ describe('Beacon Routes', () => {
     expect(beacon.defaultSpawnRoot).toBe('/opt/work');
   });
 
-  it('registers an extension with no port as approved and stores port: null', async () => {
+  it('registers a local extension with no port as approved and stores port: null', async () => {
+    await addLocalIdentity('key-ext');
     const res = await app.inject({
       method: 'POST',
       url: '/api/beacons',
@@ -684,6 +722,24 @@ describe('Beacon Routes', () => {
     const node = list.find((b: { id: string }) => b.id === 'mcp-swarm');
     expect(node.host).toBe('127.0.0.1');
     expect(node.port).toBeNull();
+  });
+
+  it('registers a remote extension as pending (two-signal rule)', async () => {
+    await addLocalIdentity('key-ext-remote');
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/beacons',
+      remoteAddress: '10.0.0.7',
+      payload: {
+        id: 'ext-remote',
+        name: 'ext-remote',
+        host: '10.0.0.7',
+        publicKey: 'key-ext-remote',
+        extension: { protocolVersion: 1 },
+      },
+    });
+    expect(res.statusCode).toBe(201);
+    expect(JSON.parse(res.body).status).toBe('pending');
   });
 
   it('rejects an unsupported extension protocol version with 400', async () => {

@@ -1,6 +1,6 @@
 import WebSocket from 'ws';
 import { loadOrCreateIdentity } from './identity.js';
-import { loadOrCreateTlsIdentity, type TlsIdentity } from './tls.js';
+import { createSessionKeyHolder } from './session-key-holder.js';
 import { createCoordinatorFetch } from './coordinator-fetch.js';
 import { loadCoordinatorTrust } from './coordinator-trust.js';
 import { logger } from './logger.js';
@@ -74,8 +74,18 @@ export interface ExtensionNode {
   }): void;
   /** Queue a one-shot system reminder into a target session. */
   injectReminder(input: { target: string; id: string; content: string }): void;
-  /** Select capabilities from the catalog as tools for a target session. */
-  injectTools(input: { target: string; capabilities: string[] }): void;
+  /**
+   * Select capabilities from the catalog as tools for a target session.
+   *
+   * Resolves once the target agent confirms it has registered them in its
+   * session (`applied: true`), or `false` when the confirmation did not arrive
+   * in time. Callers that gate readiness on the tools being present MUST wait
+   * for this rather than assume the frame's delivery implies the effect.
+   */
+  injectTools(input: {
+    target: string;
+    capabilities: string[];
+  }): Promise<{ applied: boolean }>;
   /** Remove a prior injection (or all of a kind when injectionId is omitted). */
   removeInjection(input: {
     target: string;
@@ -119,17 +129,31 @@ export interface CreateExtensionNodeOptions {
   /** Bounded timeout for coordinator HTTP requests. Unset means no timeout. */
   requestTimeoutMs?: number;
   /**
-   * The coordinator's TLS certificate fingerprint (hex, no colons). When set,
-   * the node pins it and refuses a mismatch (no TOFU). When unset, the node
-   * reads `<dataDir>/coordinator-trust.json` if present.
+   * The coordinator's TLS certificate PEM to pin as the `ca` value. When unset,
+   * the node reads `<dataDir>/coordinator-trust.json` if present.
    */
-  expectedCoordinatorFingerprint?: string;
+  expectedCoordinatorCertPem?: string;
 }
 
 const RECONNECT_MIN_MS = 1000;
 const RECONNECT_MAX_MS = 30000;
 const REGISTER_RETRY_MIN_MS = 1000;
 const REGISTER_RETRY_MAX_MS = 30000;
+
+/**
+ * How long a tools injection waits for the coordinator's verdict before
+ * giving up. Deliberately longer than the beacon's own ack window so that the
+ * beacon's answer normally wins the race; this only fires when the
+ * coordinator itself goes quiet.
+ */
+const INJECT_ACK_TIMEOUT_MS = 8000;
+
+/**
+ * In-flight tools injections awaiting a coordinator verdict, keyed by the
+ * injection id we sent. Populated by `injectTools`, drained by the
+ * `inject`-response branch of the socket handler.
+ */
+const pendingInjectAcks = new Map<string, (applied: boolean) => void>();
 
 export async function createExtensionNode(
   opts: CreateExtensionNodeOptions
@@ -140,20 +164,52 @@ export async function createExtensionNode(
     opts.dataDir,
     'node-identity.json'
   );
-  const tlsIdentity: TlsIdentity = await loadOrCreateTlsIdentity(
-    opts.dataDir,
-    'node'
-  );
-  const pinnedFingerprint =
-    opts.expectedCoordinatorFingerprint ??
-    (await loadCoordinatorTrust(opts.dataDir))?.tlsFingerprint;
+  const pinnedCertPem =
+    opts.expectedCoordinatorCertPem ??
+    (await loadCoordinatorTrust(opts.dataDir))?.tlsCertPem;
+
+  // ADR 333: a session key is the wire credential for an HTTPS coordinator
+  // link. The holder is created up-front (empty) and filled by issueSessionKey
+  // below, before the first registration and before the reverse-channel
+  // socket opens (D6). Both presentation paths (the pinned fetch and the WS
+  // options in connect()) read the holder's `current` object per request, so
+  // a reissue presents without re-wiring. On plain HTTP the node claims its
+  // id instead (ADR 257) and no key is issued.
+  const certless = !opts.coordinatorUrl.startsWith('https:');
+  const sessionKeys = createSessionKeyHolder({
+    nodeId: opts.id,
+    identity,
+    issue: async (csrPem, sig, timestamp) => {
+      const res = await cfetch(
+        `${opts.coordinatorUrl}/api/beacons/trust/issue`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            nodeId: opts.id,
+            timestamp,
+            csrPem,
+            sig,
+            profile: 'session',
+          }),
+        }
+      );
+      if (!res.ok) {
+        return undefined;
+      }
+      return (await res.json()) as { certPem: string; notAfter: number };
+    },
+  });
   const cfetch = createCoordinatorFetch(
     opts.coordinatorUrl,
-    pinnedFingerprint,
-    undefined,
-    tlsIdentity,
-    opts.requestTimeoutMs
+    pinnedCertPem,
+    certless ? undefined : sessionKeys.current,
+    opts.requestTimeoutMs,
+    () => void sessionKeys.reissue()
   );
+  if (!certless) {
+    await sessionKeys.start();
+  }
 
   let manifest: DroneExtensionManifest = {
     protocolVersion: EXTENSION_PROTOCOL_VERSION,
@@ -179,7 +235,6 @@ export async function createExtensionNode(
         name: opts.name,
         host,
         publicKey: identity.publicKey,
-        tlsFingerprint: tlsIdentity.fingerprint,
         fingerprintConfirmed: false,
         extension: { protocolVersion: EXTENSION_PROTOCOL_VERSION },
       }),
@@ -273,18 +328,28 @@ export async function createExtensionNode(
   const connect = (): void => {
     if (stopped) return;
     const wsUrl = opts.coordinatorUrl.replace(/^http/, 'ws') + '/ws/beacon';
-    const certless = !opts.coordinatorUrl.startsWith('https:');
     const target = certless
       ? `${wsUrl}?beaconId=${encodeURIComponent(opts.id)}`
       : wsUrl;
     const wsOptions: WebSocket.ClientOptions = certless
       ? { headers: { 'x-node-id': opts.id } }
       : {
-          // codeql[js/disabling-certificate-verification]
-          rejectUnauthorized: false,
-          cert: tlsIdentity.certPem,
-          key: tlsIdentity.keyPem,
+          // The coordinator cert is self-signed, so it is its own root: pinning
+          // the exact PEM as `ca` validates the peer, and no other certificate
+          // chains to it.
+          ca: pinnedCertPem,
+          checkServerIdentity: () => undefined as unknown as boolean,
         };
+    // The session-key holder starts empty and is filled after issuance, so
+    // present a client cert only once one exists (ADR 333).
+    if (
+      !certless &&
+      sessionKeys.current.certPem &&
+      sessionKeys.current.keyPem
+    ) {
+      wsOptions.cert = sessionKeys.current.certPem;
+      wsOptions.key = sessionKeys.current.keyPem;
+    }
     try {
       ws = new WebSocket(target, wsOptions);
     } catch (err) {
@@ -296,24 +361,6 @@ export async function createExtensionNode(
     ws.on('open', () => {
       logger.info(`Extension node ${opts.id} socket open, awaiting admission`);
       send({ type: 'manifest', ...manifest });
-    });
-
-    ws.on('upgrade', res => {
-      const socket = res.socket as unknown as {
-        getPeerCertificate?: () => { fingerprint256?: string } | false;
-        destroy?: () => void;
-      };
-      const cert = socket.getPeerCertificate?.();
-      const fp =
-        cert && typeof cert !== 'boolean'
-          ? cert.fingerprint256?.replace(/:/g, '').toLowerCase()
-          : undefined;
-      if (pinnedFingerprint && fp && fp !== pinnedFingerprint.toLowerCase()) {
-        socket.destroy?.();
-        logger.warn(
-          `Coordinator TLS fingerprint mismatch on WS upgrade; refusing socket`
-        );
-      }
     });
 
     ws.on('message', data => {
@@ -337,6 +384,20 @@ export async function createExtensionNode(
             payload?: Record<string, unknown>;
           }
         );
+      } else if (msg.type === 'injectResult') {
+        // The coordinator's verdict on a tools injection we sent. Drains the
+        // resolver installed by `injectTools`, which is what lets a caller
+        // wait for the tools to be *live* rather than merely sent.
+        const payload = msg.payload as
+          { id?: string; applied?: boolean } | undefined;
+        const settle = payload?.id
+          ? pendingInjectAcks.get(payload.id)
+          : undefined;
+        // `payload.id` is coordinator-controlled, so confirm the lookup
+        // produced a function before invoking it.
+        if (typeof settle === 'function') {
+          settle(payload?.applied === true);
+        }
       } else if (msg.type === 'event') {
         dispatchEvent(
           msg as unknown as {
@@ -445,12 +506,26 @@ export async function createExtensionNode(
       });
     },
     injectTools(input) {
-      send({
-        type: 'inject',
-        id: `tools:${Date.now()}`,
-        target: input.target,
-        kind: 'tools',
-        tools: input.capabilities.map(capability => ({ capability })),
+      const id = `tools:${Date.now()}`;
+      return new Promise<{ applied: boolean }>(resolve => {
+        const settle = (applied: boolean): void => {
+          clearTimeout(timer);
+          pendingInjectAcks.delete(id);
+          resolve({ applied });
+        };
+        // Slightly longer than the beacon's own ack window, so the beacon's
+        // verdict normally wins the race and this only fires if the
+        // coordinator itself goes quiet.
+        const timer = setTimeout(() => settle(false), INJECT_ACK_TIMEOUT_MS);
+        timer.unref?.();
+        pendingInjectAcks.set(id, settle);
+        send({
+          type: 'inject',
+          id,
+          target: input.target,
+          kind: 'tools',
+          tools: input.capabilities.map(capability => ({ capability })),
+        });
       });
     },
     removeInjection(input) {
@@ -490,6 +565,7 @@ export async function createExtensionNode(
     },
     async stop() {
       stopped = true;
+      sessionKeys.stop();
       if (reconnectTimer) {
         clearTimeout(reconnectTimer);
         reconnectTimer = null;

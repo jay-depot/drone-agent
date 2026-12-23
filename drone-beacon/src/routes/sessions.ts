@@ -12,7 +12,12 @@ import { getCoordinatorClient } from './context.js';
 export default function sessionRoutes(app: FastifyInstance) {
   // List swarm sessions from the coordinator
   app.get<{
-    Querystring: { limit?: string; status?: string; exclude?: string };
+    Querystring: {
+      limit?: string;
+      status?: string;
+      exclude?: string;
+      includeArchived?: string;
+    };
   }>('/sessions', async (request, reply) => {
     const client = getCoordinatorClient();
     if (!client) {
@@ -22,6 +27,8 @@ export default function sessionRoutes(app: FastifyInstance) {
     if (request.query.limit) query.limit = request.query.limit;
     if (request.query.status) query.status = request.query.status;
     if (request.query.exclude) query.exclude = request.query.exclude;
+    if (request.query.includeArchived)
+      query.includeArchived = request.query.includeArchived;
     return client.getSessions(query);
   });
 

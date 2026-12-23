@@ -14,6 +14,8 @@ related:
 
 # Merged footer fragments: single trailing system message (amends the phase-aware footer rendering)
 
+> Amended by ADR 287: a trailing system message is NOT universally safe. See [287-system-reminder-instruction-and-user-role-envelope](287-system-reminder-instruction-and-user-role-envelope.md).
+
 **Summary**: Fixes a GLM-5.3-flash regression introduced by the phase-aware footer rendering (PR #99, `ce7aab2`): moving six stateful fragments to the conversation footer turned the request tail from ONE trailing `role:'system'` message (the proven-safe pre-#99 nudge shape) into a RUN of 2–6 consecutive system messages — an untrained template shape that made the model intermittently end rounds with narration and no tool call (plus elevated reasoning-only guardrail events). All footer fragments now merge into a single trailing system message joined by blank lines in both `buildFooterMessages` paths; topic delineation is preserved by each fragment's mandated top-level `# Heading`, and the header stays untouched so PR #99's prompt-cache win is preserved. Recorded as one ADR covering the parent feature (previously un-ingested), the regression diagnosis, and the fix, per decision-bug-fixes-go-in-decisions.
 
 ## Context
@@ -40,7 +42,7 @@ related:
 ## Implementation
 
 - `drone-agent/src/runtime/context-budget-service.ts` — `buildFooterMessages()` returns `[{ role: 'system', content: fragments.join('\n\n') }]` with an empty-footer early return; inline comment cites the untrained-shape rationale.
-- `drone-agent/src/runtime/plugin-engine.ts` — the host-absent `buildFooterMessages` fallback (~L1020) applies the same join (mirrors the service path).
+- `drone-agent/src/runtime/plugin-engine.ts` — the host-absent `buildFooterMessages` fallback (~L1020) applies the same join (mirrors the service path). (Stale: this fallback was deleted in commit `489dc88`; the engine now only aliases the host-provided `buildFooterMessages`.)
 - No changes to header rendering, the reminder queue, or drone-core types.
 
 ## Tests

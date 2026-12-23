@@ -9,6 +9,7 @@ function mockBackend(type: 'local' | 'coordinator'): SpawnBackend {
     sendMessage: vi.fn(),
     exportContext: vi.fn(),
     importContext: vi.fn(),
+    onActivity: vi.fn(() => () => {}),
     terminateSession: vi.fn(),
   };
 }

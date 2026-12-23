@@ -58,6 +58,11 @@ export const CAPABILITY_MAPPINGS: CapabilityMapping[] = [
             type: 'string',
             description: 'Exclude sessions with this status.',
           },
+          includeArchived: {
+            type: 'string',
+            description:
+              'Set to include archived sessions (hidden by default).',
+          },
         },
       },
       responseSchema: { type: 'object' },

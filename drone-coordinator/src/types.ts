@@ -2,8 +2,10 @@
 export type {
   Persona,
   Skill,
+  Macro,
   CreatePersonaRequest,
   CreateSkillRequest,
+  CreateMacroRequest,
 } from 'drone-core';
 
 // === Coordinator-specific types ===
@@ -25,7 +27,6 @@ export interface RegisterBeaconRequest {
   host: string;
   port?: number;
   publicKey?: string; // Ed25519 public key (base64)
-  tlsFingerprint?: string; // SHA-256 of TLS cert for pinning
   fingerprintConfirmed?: boolean; // Beacon has confirmed coordinator fingerprint (TOFU)
   spawnRoots?: string[];
   defaultSpawnRoot?: string;
@@ -48,9 +49,7 @@ export interface BeaconTrust {
   port: number | null;
   status: BeaconTrustStatus;
   approvedAt: number | null;
-  tlsFingerprint: string | null;
   fingerprintConfirmedAt: number | null;
-  verificationCode: string;
   createdAt: number;
   updatedAt: number;
 }
@@ -61,7 +60,6 @@ export interface RegisterBeaconTrustRequest {
   host: string;
   port?: number;
   publicKey: string;
-  tlsFingerprint?: string;
   fingerprintConfirmed?: boolean; // Beacon has confirmed coordinator fingerprint (TOFU)
   /**
    * Present when the caller is a swarm extension: it declares a capability
@@ -72,8 +70,25 @@ export interface RegisterBeaconTrustRequest {
 
 export interface BeaconStatusResponse {
   status: BeaconTrustStatus;
-  verificationCode?: string; // Human-readable code for MitM verification
   fingerprintConfirmed?: boolean; // True once the beacon confirmed the coordinator fingerprint
+}
+
+/** Body of POST /api/beacons/trust/issue (ADR 317). The signature covers
+ * `${nodeId}:${timestamp}:${csrPem}` and is verified against the registered
+ * node identity before the CA signs anything.
+ */
+export interface IssueClientCertBody {
+  nodeId: string;
+  timestamp: number;
+  csrPem: string;
+  sig: string;
+  /**
+   * `identity` (default) resolves the CSR by its own public key against
+   * `beacon_trust`. `session` issues a session key: the CSR holds an
+   * ephemeral key, so the request is authenticated by the identity-key
+   * signature and the node is resolved by `nodeId` (ADR 333).
+   */
+  profile?: 'identity' | 'session';
 }
 
 export interface BeaconSession {

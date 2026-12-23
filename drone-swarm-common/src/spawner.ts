@@ -9,6 +9,8 @@ export interface SpawnerConfig {
   maxConcurrentSpawns: number;
   beaconHost: string;
   beaconPort: number;
+  useHttps?: boolean;
+  beaconCertPath?: string;
 }
 
 /** How long to wait after SIGTERM before escalating to SIGKILL. */
@@ -129,6 +131,13 @@ export async function spawnAgent(
     // output lets the beacon/coordinator observe the turn stream.
     '--output-json',
   ];
+
+  if (spawnerConfig.useHttps) {
+    args.push('--beacon-https');
+  }
+  if (spawnerConfig.beaconCertPath) {
+    args.push('--beacon-cert-path', spawnerConfig.beaconCertPath);
+  }
 
   if (personaId) {
     args.push('--persona', personaId);

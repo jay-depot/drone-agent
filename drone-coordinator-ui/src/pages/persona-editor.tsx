@@ -6,6 +6,22 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ErrorBanner } from '@/components/error-banner';
+import { parsePersonaFrontmatter } from 'drone-common';
+
+/**
+ * Summarize the fields a persona's frontmatter resolves to, so the operator
+ * sees the enforced tool-call limit and allowlist size while editing.
+ */
+function resolvedSummary(systemPrompt: string): string {
+  const { fields } = parsePersonaFrontmatter(systemPrompt);
+  const limit =
+    fields.toolCallLimit !== undefined ? `${fields.toolCallLimit}` : 'default';
+  const allowlist =
+    fields.allowedTools !== undefined
+      ? `${fields.allowedTools.length} tools allowlisted`
+      : 'no tool allowlist';
+  return `Resolved: tool-call limit ${limit} · ${allowlist}`;
+}
 
 export default function PersonaEditorPage() {
   const { id } = useParams<{ id: string }>();
@@ -55,6 +71,12 @@ export default function PersonaEditorPage() {
     }
     if (!systemPrompt.trim()) {
       setError('System prompt is required');
+      return;
+    }
+
+    const { diagnostics } = parsePersonaFrontmatter(systemPrompt);
+    if (diagnostics.length > 0) {
+      setError(diagnostics[0].message);
       return;
     }
 
@@ -186,6 +208,37 @@ export default function PersonaEditorPage() {
             placeholder="Enter the system prompt for this persona..."
             className="w-full px-3 py-2 border rounded-md text-sm bg-background min-h-[300px] font-mono"
           />
+          {systemPrompt.trim().length > 0 && (
+            <p
+              className="text-xs text-muted-foreground mt-1"
+              data-testid="resolved-summary"
+            >
+              {resolvedSummary(systemPrompt)}
+            </p>
+          )}
+          {systemPrompt.trim().length > 0 &&
+            parsePersonaFrontmatter(systemPrompt).diagnostics.length > 0 && (
+              <ul
+                className="mt-2 space-y-1 text-xs"
+                data-testid="frontmatter-diagnostics"
+              >
+                {parsePersonaFrontmatter(systemPrompt).diagnostics.map(
+                  (d, i) => (
+                    <li
+                      key={i}
+                      className={
+                        d.severity === 'error'
+                          ? 'text-destructive'
+                          : 'text-amber-600'
+                      }
+                    >
+                      {d.severity === 'error' ? 'Error' : 'Warning'}:{' '}
+                      {d.message}
+                    </li>
+                  )
+                )}
+              </ul>
+            )}
         </div>
 
         <div className="flex gap-3 pt-2">

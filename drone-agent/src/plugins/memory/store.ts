@@ -114,7 +114,7 @@ function parseEntry(key: string, content: string): MemoryEntry | null {
 
   for (const line of lines) {
     if (inTags) {
-      const tagMatch = line.match(/^\s+-\s+(.+)$/);
+      const tagMatch = line.match(/^\s+-\s+(\S.*)$/);
       if (tagMatch) {
         entry.tags.push(tagMatch[1]);
         continue;
@@ -122,7 +122,7 @@ function parseEntry(key: string, content: string): MemoryEntry | null {
       inTags = false;
     }
 
-    const kvMatch = line.match(/^(\w+):\s*(.*)$/);
+    const kvMatch = line.match(/^(\w+):(.*)$/);
     if (!kvMatch) continue;
 
     const k = kvMatch[1];

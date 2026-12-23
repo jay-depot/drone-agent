@@ -15,6 +15,8 @@ related:
 
 # 122. Fix beacon TOFU coordinator fingerprint pin via socket `secureConnect`
 
+> **SUPERSEDED by [316-tls-pinning-via-ca](316-tls-pinning-via-ca.md)**: Client-side pinning now uses `ca: <peer leaf PEM>`; the socket `secureConnect` observer and the TOFU store are deleted. This decision is retained for historical context.
+
 **Summary**: The TOFU fingerprint pinning from [117-tofu-fingerprint-pinning](117-tofu-fingerprint-pinning.md) was **dead code** — Node never calls `checkServerIdentity` when `rejectUnauthorized: false`, so the beacon never observed/pinned the coordinator's TLS fingerprint. The bidirectional verification code never matched between the beacon and coordinator (the beacon hashed with an _empty_ coordinator fingerprint while the coordinator used its real one). This fix observes and enforces the fingerprint from the socket's `secureConnect` event instead, restoring the pin and converging the codes.
 
 ## Context

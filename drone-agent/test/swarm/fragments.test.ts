@@ -267,6 +267,8 @@ describe('swarm plugin fragment registration', () => {
       getCliFlags: () => ({}),
       requestElicitation: () => undefined,
       listPlugins: () => [],
+      enablePlugin: async () => false,
+      resolvePluginEnableClosure: () => [],
     };
     return { registration, promptFragments };
   }

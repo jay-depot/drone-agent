@@ -43,12 +43,13 @@ export const SESSION_IMPORT_TOOL = 'session_import';
  */
 export async function fetchTranscript(
   baseUrl: string | undefined,
-  sessionId: string
+  sessionId: string,
+  fetchImpl: typeof fetch = fetch
 ): Promise<string> {
   if (!baseUrl) {
     throw new Error('Beacon URL not configured.');
   }
-  const res = await fetch(
+  const res = await fetchImpl(
     `${baseUrl}/sessions/${encodeURIComponent(sessionId)}/transcript`
   );
   if (!res.ok) {
@@ -145,7 +146,8 @@ export function injectChunk(
   summary: string,
   sessionId: string,
   index: number,
-  total: number
+  total: number,
+  maxTokens = 0
 ): void {
   appendSyntheticToolExchange(sessionManager, {
     toolName: SESSION_IMPORT_TOOL,
@@ -156,6 +158,7 @@ export function injectChunk(
       totalChunks: total,
     },
     content: summary,
+    maxTokens,
   });
 }
 
@@ -180,7 +183,11 @@ export type SessionImportDeps = {
   sessionManager: DroneSlashCommandSessionManager | undefined;
   logger: { info: (message: string) => void; warn: (message: string) => void };
   config: DroneSessionImportConfig;
+  /** Pinned fetch for the beacon (TLS fingerprint verified). */
+  fetchImpl?: typeof fetch;
   getContextWindowTokens: () => Promise<number>;
+  /** Per-result token budget for injected chunks. 0 means no cap. */
+  maxResultTokens?: number;
   runAfterToolCallHooks: () => Promise<void>;
   /** Guard against importing a session into itself. */
   currentSessionId?: string;
@@ -226,7 +233,11 @@ export async function runSessionImport(
 
   let transcript: string;
   try {
-    transcript = await fetchTranscript(deps.baseUrl, sessionId);
+    transcript = await fetchTranscript(
+      deps.baseUrl,
+      sessionId,
+      deps.fetchImpl ?? fetch
+    );
   } catch (err) {
     const message = `Failed to fetch transcript: ${err}`;
     deps.logger.warn(message);
@@ -268,7 +279,14 @@ export async function runSessionImport(
         summary: `session-import: imported chunks ${from}..${i} of ${chunks.length}; resume with --from ${i + 1}`,
       };
     }
-    injectChunk(deps.sessionManager, summary, sessionId, i, chunks.length);
+    injectChunk(
+      deps.sessionManager,
+      summary,
+      sessionId,
+      i,
+      chunks.length,
+      deps.maxResultTokens ?? 0
+    );
     deps.logger.info(`Imported chunk ${i + 1}/${chunks.length}.`);
 
     if (i < chunks.length - 1) {

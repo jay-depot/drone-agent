@@ -17,6 +17,16 @@ export interface RedeemPreApprovalTokenOptions {
   id: string;
   name: string;
   tokenPath: string;
+  identityFilename?: string;
+  /** TLS service name prefix for the certificate files. Defaults to `node`. */
+  tlsServiceName?: string;
+  /**
+   * Address other swarm members should use to reach this node. Defaults to
+   * `127.0.0.1` (the extension-node default).
+   */
+  host?: string;
+  /** Listen port to register, when the node serves one. */
+  port?: number;
 }
 
 /**
@@ -35,13 +45,15 @@ export async function redeemPreApprovalToken(
   const identity = await loadOrCreateIdentity(
     opts.id,
     opts.dataDir,
-    'node-identity.json'
+    opts.identityFilename ?? 'node-identity.json'
   );
-  const tlsIdentity = await loadOrCreateTlsIdentity(opts.dataDir, 'node');
+  const tlsIdentity = await loadOrCreateTlsIdentity(
+    opts.dataDir,
+    opts.tlsServiceName ?? 'node'
+  );
   const cfetch = createCoordinatorFetch(
     opts.coordinatorUrl,
-    token.tlsFingerprint,
-    undefined,
+    token.tlsCertPem,
     tlsIdentity
   );
 
@@ -51,9 +63,9 @@ export async function redeemPreApprovalToken(
     body: JSON.stringify({
       id: opts.id,
       name: opts.name,
-      host: '127.0.0.1',
+      host: opts.host ?? '127.0.0.1',
+      port: opts.port,
       publicKey: identity.publicKey,
-      tlsFingerprint: tlsIdentity.fingerprint,
       fingerprintConfirmed: false,
       extension: { protocolVersion: EXTENSION_PROTOCOL_VERSION },
     }),
@@ -88,9 +100,8 @@ export async function redeemPreApprovalToken(
       `Redemption failed: ${redeem.status} ${await redeem.text()}`
     );
   }
-
   await saveCoordinatorTrust(opts.dataDir, {
     coordinatorUrl: opts.coordinatorUrl,
-    tlsFingerprint: token.tlsFingerprint,
+    tlsCertPem: token.tlsCertPem,
   });
 }

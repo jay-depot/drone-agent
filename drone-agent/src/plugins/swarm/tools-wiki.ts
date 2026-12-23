@@ -109,7 +109,7 @@ function createWikiEditTool(ctx: SwarmContext): DroneToolDefinition {
           const readUrl = `${ctx.baseUrl}/wiki/${encodeURIComponent(
             pageId
           )}?scope=${effectiveScope}`;
-          const readRes = await fetch(readUrl);
+          const readRes = await ctx.fetch(readUrl);
           if (!readRes.ok) {
             return JSON.stringify({
               success: false,
@@ -144,7 +144,7 @@ function createWikiEditTool(ctx: SwarmContext): DroneToolDefinition {
             partialFailureMessage = outcome.partialFailureMessage;
           }
 
-          const putRes = await fetch(
+          const putRes = await ctx.fetch(
             `${ctx.baseUrl}/wiki/${encodeURIComponent(pageId)}`,
             {
               method: 'PUT',
@@ -230,7 +230,7 @@ function createWikiReadTool(ctx: SwarmContext): DroneToolDefinition {
       let url = `${ctx.baseUrl}/wiki/${encodeURIComponent(pageId)}`;
       if (scope) url += `?scope=${scope}`;
       try {
-        const res = await fetch(url);
+        const res = await ctx.fetch(url);
         if (!res.ok) {
           return JSON.stringify({
             success: false,
@@ -315,7 +315,7 @@ function createWikiWriteTool(ctx: SwarmContext): DroneToolDefinition {
       }
       const { pageId, title, content, scope, tags, sources, pitch } = params;
       try {
-        const res = await fetch(
+        const res = await ctx.fetch(
           `${ctx.baseUrl}/wiki/${encodeURIComponent(pageId as string)}`,
           {
             method: 'PUT',
@@ -394,7 +394,7 @@ function createWikiSearchTool(ctx: SwarmContext): DroneToolDefinition {
       }
 
       try {
-        const res = await fetch(
+        const res = await ctx.fetch(
           `${ctx.baseUrl}/wiki/semantic-search?${searchParams.toString()}`
         );
         if (res.status === 503) {
@@ -432,7 +432,7 @@ function createWikiListTool(ctx: SwarmContext): DroneToolDefinition {
     },
     execute: async () => {
       try {
-        const res = await fetch(`${ctx.baseUrl}/wiki`);
+        const res = await ctx.fetch(`${ctx.baseUrl}/wiki`);
         if (!res.ok) {
           return JSON.stringify({
             success: false,
@@ -485,7 +485,7 @@ function createWikiDeleteTool(ctx: SwarmContext): DroneToolDefinition {
       let url = `${ctx.baseUrl}/wiki/${encodeURIComponent(pageId)}`;
       if (scope) url += `?scope=${scope}`;
       try {
-        const res = await fetch(url, { method: 'DELETE' });
+        const res = await ctx.fetch(url, { method: 'DELETE' });
         if (!res.ok) {
           const err = await res.json();
           return JSON.stringify({
@@ -515,7 +515,9 @@ function createWikiLintTool(ctx: SwarmContext): DroneToolDefinition {
     },
     execute: async () => {
       try {
-        const res = await fetch(`${ctx.baseUrl}/wiki/lint`, { method: 'POST' });
+        const res = await ctx.fetch(`${ctx.baseUrl}/wiki/lint`, {
+          method: 'POST',
+        });
         if (!res.ok) {
           return JSON.stringify({ success: false, error: 'Lint failed' });
         }

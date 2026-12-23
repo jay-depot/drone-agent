@@ -36,6 +36,7 @@ export const KNOWN_CONFIG_KEYS: string[] = [
   'session.maxToolIterations',
   'session.promptOnToolIterationLimit',
   'session.maxToolResultTokensPercent',
+  'session.maxToolBatchTokensPercent',
   'session.retry.maxRetries',
   'session.retry.maxWaitMs',
   'session.retry.promptOnError',
@@ -77,6 +78,9 @@ export const KNOWN_CONFIG_KEYS: string[] = [
   // search.*
   'search.enabled',
   'search.paths',
+  // file.*
+  'file.globMaxResults',
+  'file.listMaxResults',
   // wakelock.enabled
   'wakelock.enabled',
   // herdr.*

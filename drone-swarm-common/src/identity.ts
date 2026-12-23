@@ -1,4 +1,4 @@
-import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { readFile, writeFile, mkdir, chmod, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'path';
 import crypto from 'crypto';
@@ -63,6 +63,8 @@ export async function loadOrCreateIdentity(
           .createHash('sha256')
           .update(publicKeyDer)
           .digest('hex');
+        const mode = (await stat(identityPath)).mode;
+        if (mode & 0o077) await chmod(identityPath, 0o600);
         logger.info(`Loaded existing identity for node: ${id}`);
         return {
           id: data.id,
@@ -88,6 +90,7 @@ export async function loadOrCreateIdentity(
     privateKeyPem: identity.privateKeyPem,
   };
   await writeFile(identityPath, JSON.stringify(dataToSave, null, 2));
+  await chmod(identityPath, 0o600);
   logger.info(`Generated and saved new identity for node: ${id}`);
 
   return identity;
@@ -98,4 +101,41 @@ export async function loadOrCreateIdentity(
  */
 export function getSigningKey(identity: SwarmNodeIdentity): crypto.KeyObject {
   return crypto.createPublicKey(identity.privateKeyPem);
+}
+
+/**
+ * Return the id stored in the identity file, or undefined when the file is
+ * absent or unreadable. Lets a caller reuse a stable id across runs instead of
+ * minting a fresh one.
+ */
+export async function readStoredIdentityId(
+  configDir: string,
+  filename: string = DEFAULT_IDENTITY_FILENAME
+): Promise<string | undefined> {
+  const identityPath = path.join(configDir, filename);
+  if (!existsSync(identityPath)) return undefined;
+  try {
+    const data = JSON.parse(await readFile(identityPath, 'utf-8'));
+    return typeof data.id === 'string' ? data.id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Resolve a stable beacon id: an explicit id wins, else reuse the id the
+ * identity file already holds, else mint a fresh one. The identity file is
+ * keyed on the id, so reusing the stored id keeps the keypair stable across
+ * restarts.
+ */
+export async function resolveBeaconId(
+  explicitId: string | undefined,
+  configDir: string,
+  filename: string = DEFAULT_IDENTITY_FILENAME
+): Promise<string> {
+  return (
+    explicitId ??
+    (await readStoredIdentityId(configDir, filename)) ??
+    `beacon-${crypto.randomUUID()}`
+  );
 }

@@ -55,9 +55,11 @@ export type StandardHookName = DroneStandardHookName;
 
 type HookCallback = (payload?: DroneAfterToolCallPayload) => Promise<void>;
 
+type OwnedHook = { pluginId: string; fn: () => Promise<void> };
+
 type HookBuckets = {
-  onPluginsLoaded: Array<() => Promise<void>>;
-  onSessionStart: Array<() => Promise<void>>;
+  onPluginsLoaded: Array<OwnedHook>;
+  onSessionStart: Array<OwnedHook>;
   onBeforePrompt: Array<() => Promise<void>>;
   onAfterToolCall: Array<HookCallback>;
   onSessionClear: Array<(payload: DroneSessionClearPayload) => Promise<void>>;
@@ -79,6 +81,12 @@ export type DronePluginEngine = {
    * `onSessionStart` hooks so it catches up with the session lifecycle.
    */
   enablePlugin: (pluginId: string) => Promise<boolean>;
+  /**
+   * Resolve the requested ids plus every required transitive dependency, in
+   * dependency-first order, de-duplicated. Throws on an unknown id, a cycle,
+   * or a missing non-optional dependency.
+   */
+  resolvePluginEnableClosure: (ids: string[]) => string[];
   /**
    * Add an external plugin to the engine after construction.
    *
@@ -158,12 +166,12 @@ export type DronePluginEngine = {
   getRuntimeFlags: () => RuntimeFlagRegistry;
   /** Build header system messages from the host-provided override, if any. */
   buildSystemMessages?: () => Promise<DroneChatMessage[]>;
-  /** Build footer system messages from the host-provided override, if any. */
+  /** Build footer messages from the host-provided override, if any. */
   buildFooterMessages?: () => Promise<DroneChatMessage[]>;
   /**
    * Drain queued one-shot system reminders for inclusion in the next LLM
-   * call as non-persisted system messages. The conversation service calls
-   * this when assembling outgoing messages.
+   * call as non-persisted content in a single trailing user message. The
+   * conversation service calls this when assembling outgoing messages.
    */
   drainSystemReminders: () => string[];
   /**
@@ -701,12 +709,14 @@ export function createDronePluginEngine({
     registeredPlugins.push(await registerPlugin(plugin));
     logToolChange('enable-plugin', pluginId);
     logger.info(`enabled plugin: ${pluginId}`);
-    // Run lifecycle hooks so the plugin catches up.
-    for (const callback of hookBuckets.onPluginsLoaded) {
-      await callback();
+    // Run the newly-enabled plugin's lifecycle hooks so it catches up. Only
+    // THIS plugin's hooks run: a re-run of another plugin's hook is unsafe
+    // (e.g. a second registerPromptFragment throws, a second connect leaks).
+    for (const hook of hookBuckets.onPluginsLoaded) {
+      if (hook.pluginId === pluginId) await hook.fn();
     }
-    for (const callback of hookBuckets.onSessionStart) {
-      await callback();
+    for (const hook of hookBuckets.onSessionStart) {
+      if (hook.pluginId === pluginId) await hook.fn();
     }
     return true;
   }
@@ -724,14 +734,33 @@ export function createDronePluginEngine({
     registeredPlugins.push(await registerPlugin(plugin));
     logToolChange('add-external-plugin', pluginId);
     logger.info(`added external plugin: ${pluginId}`);
-    // Run catch-up lifecycle hooks.
-    for (const callback of hookBuckets.onPluginsLoaded) {
-      await callback();
+    // Run the newly-added plugin's lifecycle hooks so it catches up. Only
+    // THIS plugin's hooks run; re-running another plugin's hook is unsafe.
+    for (const hook of hookBuckets.onPluginsLoaded) {
+      if (hook.pluginId === pluginId) await hook.fn();
     }
-    for (const callback of hookBuckets.onSessionStart) {
-      await callback();
+    for (const hook of hookBuckets.onSessionStart) {
+      if (hook.pluginId === pluginId) await hook.fn();
     }
     return true;
+  }
+
+  function resolvePluginEnableClosureImpl(ids: string[]): string[] {
+    const closure = new Set<string>();
+    const visit = (id: string): void => {
+      if (closure.has(id)) return;
+      const plugin = pluginMap.get(id);
+      if (!plugin) {
+        throw new Error(`Unknown plugin: ${id}`);
+      }
+      closure.add(id);
+      for (const dep of plugin.metadata.dependencies ?? []) {
+        if (!dep.optional) visit(dep.id);
+      }
+    };
+    for (const id of ids) visit(id);
+    const ordered = sortPluginsByDependencies(plugins, closure, pluginMap);
+    return ordered.map(p => p.metadata.id);
   }
 
   async function runWorkflow(
@@ -854,6 +883,9 @@ export function createDronePluginEngine({
       logger: pluginLogger,
       getConfig: () => config,
       listPlugins: () => listPluginStatuses(),
+      enablePlugin: (pluginId: string) => doEnablePlugin(pluginId),
+      resolvePluginEnableClosure: (ids: string[]) =>
+        resolvePluginEnableClosureImpl(ids),
       getCliFlags: () => scopedFlags,
       registerTool: tool => {
         const canonicalName = getCanonicalToolName(
@@ -902,9 +934,30 @@ export function createDronePluginEngine({
         existing.push(command);
         slashCommands.set(plugin.metadata.id, existing);
       },
+      unregisterSlashCommand: (command: string) => {
+        const existing = slashCommands.get(plugin.metadata.id);
+        if (!existing) return false;
+        const idx = existing.findIndex(cmd => cmd.command === command);
+        if (idx === -1) return false;
+        existing.splice(idx, 1);
+        if (existing.length === 0) slashCommands.delete(plugin.metadata.id);
+        return true;
+      },
+      listSlashCommands: () => [
+        ...[...slashCommands.values()].flat(),
+        ...builtInSlashCommands,
+      ],
       hooks: {
-        onPluginsLoaded: callback => hookBuckets.onPluginsLoaded.push(callback),
-        onSessionStart: callback => hookBuckets.onSessionStart.push(callback),
+        onPluginsLoaded: callback =>
+          hookBuckets.onPluginsLoaded.push({
+            pluginId: plugin.metadata.id,
+            fn: callback,
+          }),
+        onSessionStart: callback =>
+          hookBuckets.onSessionStart.push({
+            pluginId: plugin.metadata.id,
+            fn: callback,
+          }),
         onBeforePrompt: callback => hookBuckets.onBeforePrompt.push(callback),
         onAfterToolCall: callback => hookBuckets.onAfterToolCall.push(callback),
         onConversationEvent: callback => conversationEventHooks.push(callback),
@@ -1005,6 +1058,18 @@ export function createDronePluginEngine({
           }
         }
       }
+    }
+  }
+
+  /**
+   * Mount every tool whose definition sets `defaultMounted`. These are fixtures
+   * the model always needs (for example `subagent__return`).
+   */
+  function mountDefaultMountedTools(): void {
+    for (const tool of toolRegistry.listAll()) {
+      if (!tool.defaultMounted) continue;
+      if (toolRegistry.isMounted(tool.name)) continue;
+      mountTracked(tool.name);
     }
   }
 
@@ -1307,6 +1372,7 @@ export function createDronePluginEngine({
 
       // Register runtime meta-tools (always available)
       registerRuntimeMetaTools();
+      mountDefaultMountedTools();
 
       // Register the engine-owned tool-availability disclosure fragment last.
       registerUnavailableToolsFragment();
@@ -1328,6 +1394,7 @@ export function createDronePluginEngine({
       return registeredPlugins;
     },
     enablePlugin: doEnablePlugin,
+    resolvePluginEnableClosure: resolvePluginEnableClosureImpl,
     addExternalPlugin: doAddExternalPlugin,
     runHooks: async (
       hookName: StandardHookName,
@@ -1346,6 +1413,12 @@ export function createDronePluginEngine({
         );
         prioritized.sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0));
         for (const hook of [...prioritized, ...implicit]) {
+          await hook.fn();
+        }
+        return;
+      }
+      if (hookName === 'onPluginsLoaded' || hookName === 'onSessionStart') {
+        for (const hook of hookBuckets[hookName]) {
           await hook.fn();
         }
         return;
