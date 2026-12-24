@@ -589,6 +589,15 @@ export type DroneSlashCommand = {
   /** Description for help output. */
   description: string;
   /**
+   * The literal positional subcommands this command accepts (e.g.
+   * `['create', 'restore', 'delete', 'rename', 'list']`). Used by the
+   * bare-command interceptor to decide if a slash-less line is
+   * subcommand-shaped. Omit for commands with no positional subcommands.
+   * NOTE: this duplicates the set the handler branches on; ADR 335 tracks
+   * the 0.2.x consolidation that makes this field the single source.
+   */
+  subcommands?: string[];
+  /**
    * How the host behaves when this command is submitted while the LLM is
    * actively working:
    *   - `undefined` or `false` → queue the command; it runs when the current

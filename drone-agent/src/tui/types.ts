@@ -153,7 +153,8 @@ export type DroneTuiOptions = {
       onEvent?: (
         event: import('../runtime/conversation-service.js').ConversationEvent
       ) => void,
-      images?: DroneImageContent[]
+      images?: DroneImageContent[],
+      options?: { skipCommandHint?: boolean }
     ) => Promise<string>;
     clearSession: () => void;
     getEstimatedContextUsagePercent: () => Promise<number>;

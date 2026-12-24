@@ -273,6 +273,7 @@ export const PartialDroneAgentConfigSchema = Type.Partial(
       promptOnToolIterationLimit: Type.Optional(Type.Boolean()),
       maxImagesPerMessage: Type.Optional(PositiveInteger),
       announceToolRemovals: Type.Optional(Type.Boolean()),
+      announceSlashCommandHints: Type.Optional(Type.Boolean()),
       maxToolResultTokensPercent: Type.Optional(Percent),
       maxToolBatchTokensPercent: Type.Optional(Percent),
       guardrail: Type.Optional(GuardrailSchema),

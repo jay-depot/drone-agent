@@ -42,6 +42,10 @@ import { CompletionMenu } from './components/CompletionMenu.js';
 import { ElicitationPrompt } from './components/ElicitationPrompt.js';
 import { InputLine } from './components/InputLine.js';
 import { MidPanel } from './components/MidPanel.js';
+import {
+  INTERCEPT_CHOICE_VALUES,
+  SlashCommandInterceptPrompt,
+} from './components/SlashCommandInterceptPrompt.js';
 import { StatusBar } from './components/StatusBar.js';
 import { useChatLog } from './hooks/useChatLog.js';
 import { useColorOverrides } from './hooks/useColorOverrides.js';
@@ -51,6 +55,7 @@ import { useDebouncedWindowSize } from './hooks/useDebouncedWindowSize.js';
 import { usePerformanceDrain } from './hooks/usePerformanceDrain.js';
 import { useElicitation } from './hooks/useElicitation.js';
 import { useLlmIndicator } from './hooks/useLlmIndicator.js';
+import { useSlashIntercept } from './hooks/useSlashIntercept.js';
 import { useStatusBar } from './hooks/useStatusBar.js';
 import { useStatusAlerts } from './hooks/useStatusAlerts.js';
 import { useTailRegion } from './hooks/useTailRegion.js';
@@ -61,6 +66,17 @@ import {
 } from './types.js';
 import type { DroneToolDescriptor } from 'drone-core';
 import { CANCEL_SENTINEL } from '../runtime/conversation-service.js';
+import { matchSubcommandShapedLine } from '../runtime/slash-command-detection.js';
+
+/** Number of choices the bare-command intercept picker offers. */
+const INTERCEPT_CHOICE_COUNT = INTERCEPT_CHOICE_VALUES.length;
+
+/** Map an intercept picker index to its choice value. */
+function interceptChoiceAt(
+  index: number
+): (typeof INTERCEPT_CHOICE_VALUES)[number] {
+  return INTERCEPT_CHOICE_VALUES[index];
+}
 
 /** Build a prompt label like `drone> ` or `unix-beard> `. */
 function buildPromptLabel(opts: DroneTuiOptions): string {
@@ -106,6 +122,14 @@ export function App(opts: DroneTuiOptions): React.JSX.Element {
     commitAnswer,
     cancelQuestion,
   } = useElicitation(opts.engine);
+  const {
+    pending: interceptPending,
+    selection: interceptSelection,
+    isOpen: interceptOpen,
+    open: openIntercept,
+    move: moveIntercept,
+    close: closeIntercept,
+  } = useSlashIntercept();
   const { ctxPct, cwd } = useStatusBar(
     opts.conversation.getEstimatedContextUsagePercent,
     entries.length
@@ -311,6 +335,17 @@ export function App(opts: DroneTuiOptions): React.JSX.Element {
       const trimmed = line.trim();
       if (trimmed.length === 0) return;
 
+      if (!trimmed.startsWith('/')) {
+        const cmd = matchSubcommandShapedLine(
+          trimmed,
+          opts.engine.getSlashCommands()
+        );
+        if (cmd) {
+          openIntercept(trimmed, cmd);
+          return;
+        }
+      }
+
       log(`> ${trimmed}`, 'user');
 
       if (trimmed.startsWith('/')) {
@@ -346,7 +381,60 @@ export function App(opts: DroneTuiOptions): React.JSX.Element {
         setIsLlmActive(false);
       }
     },
-    [opts, log, buildSlashDispatchCtx, setIsLlmActive]
+    [opts, log, buildSlashDispatchCtx, setIsLlmActive, openIntercept]
+  );
+
+  const cancelIntercept = useCallback(() => {
+    const pending = interceptPending;
+    closeIntercept();
+    if (pending) {
+      setInput(pending.originalLine);
+      setCursorOffset(pending.originalLine.length);
+    }
+  }, [interceptPending, closeIntercept]);
+
+  const commitIntercept = useCallback(
+    async (index: number) => {
+      const pending = interceptPending;
+      if (!pending) return;
+      const choice = interceptChoiceAt(index);
+      if (choice === 'cancel') {
+        cancelIntercept();
+        return;
+      }
+      closeIntercept();
+      if (choice === 'run') {
+        await runSlashCommand(`/${pending.originalLine}`);
+        return;
+      }
+      log(`> ${pending.originalLine}`, 'user');
+      setIsLlmActive(true);
+      try {
+        await opts.engine.runHooks('onBeforePrompt');
+        const response = await opts.conversation.sendUserMessage(
+          pending.originalLine,
+          undefined,
+          undefined,
+          { skipCommandHint: true }
+        );
+        if (response === CANCEL_SENTINEL) return;
+        await opts.engine.runHooks('onAfterToolCall');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        log(`Error: ${msg}`, 'error');
+      } finally {
+        setIsLlmActive(false);
+      }
+    },
+    [
+      interceptPending,
+      cancelIntercept,
+      closeIntercept,
+      runSlashCommand,
+      log,
+      opts,
+      setIsLlmActive,
+    ]
   );
 
   // ── Unified keybindings ──────────────────────────────────────────────
@@ -389,6 +477,39 @@ export function App(opts: DroneTuiOptions): React.JSX.Element {
     }
 
     // ── Completion menu (below elicitation, above the global bindings) ──
+    // ── Bare-command intercept picker (below elicitation, above menu) ───
+    if (interceptOpen) {
+      if (key.ctrl && inputChar === 'c') {
+        cancelIntercept();
+        return;
+      }
+      if (key.escape) {
+        cancelIntercept();
+        return;
+      }
+      if (key.upArrow) {
+        moveIntercept('up', INTERCEPT_CHOICE_COUNT);
+        return;
+      }
+      if (key.downArrow) {
+        moveIntercept('down', INTERCEPT_CHOICE_COUNT);
+        return;
+      }
+      if (key.return) {
+        if (interceptSelection !== null) {
+          void commitIntercept(interceptSelection);
+        }
+        return;
+      }
+      if (/^[1-9]$/.test(inputChar)) {
+        const idx = Number.parseInt(inputChar, 10) - 1;
+        if (idx >= 0 && idx < INTERCEPT_CHOICE_COUNT) {
+          void commitIntercept(idx);
+        }
+      }
+      return;
+    }
+
     if (completion.open) {
       if (key.escape) {
         completion.close();
@@ -567,7 +688,7 @@ export function App(opts: DroneTuiOptions): React.JSX.Element {
         promptLabel={buildPromptLabel(opts)}
         llmFrame={llmFrame}
         llmColor={llmColor}
-        disabled={activeQuestion !== null}
+        disabled={activeQuestion !== null || interceptOpen}
         columns={columns}
         cursorOffset={cursorOffset}
         onCursorChange={setCursorOffset}
@@ -578,6 +699,14 @@ export function App(opts: DroneTuiOptions): React.JSX.Element {
         <CompletionMenu
           items={completion.items}
           selectedIndex={completion.index}
+          scheme={scheme}
+        />
+      ) : null}
+      {interceptPending ? (
+        <SlashCommandInterceptPrompt
+          line={interceptPending.originalLine}
+          command={interceptPending.command}
+          selection={interceptSelection}
           scheme={scheme}
         />
       ) : null}

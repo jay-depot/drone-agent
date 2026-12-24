@@ -190,6 +190,12 @@ export type DroneSessionConfig = {
    */
   announceToolRemovals?: boolean;
   /**
+   * When true (default), a user turn whose first word matches a registered
+   * slash-command name queues a one-shot advisory reminder telling the model
+   * the user may have forgotten the leading "/". Set false to silence it.
+   */
+  announceSlashCommandHints?: boolean;
+  /**
    * Maximum percentage of the context window that a single tool result
    * may consume. Results exceeding this threshold are truncated with a
    * note indicating the original size. Set to 0 to disable.
@@ -694,6 +700,7 @@ export function createDefaultAgentConfig(
       maxImageSizeBytes: 20 * 1024 * 1024,
       maxImagesPerMessage: 20,
       announceToolRemovals: true,
+      announceSlashCommandHints: true,
       promptOnToolIterationLimit: false,
       maxToolResultTokensPercent: 15,
       maxToolBatchTokensPercent: 30,
