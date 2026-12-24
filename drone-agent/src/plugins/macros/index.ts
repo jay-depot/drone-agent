@@ -93,7 +93,12 @@ export const macrosPlugin: DronePlugin = {
               ctxLogger.info(substituted);
               if (ctx.conversation?.sendUserMessage) {
                 await ctx.engine.runHooks?.('onBeforePrompt');
-                await ctx.conversation.sendUserMessage(substituted);
+                await ctx.conversation.sendUserMessage(
+                  substituted,
+                  undefined,
+                  undefined,
+                  { skipCommandHint: true }
+                );
                 await ctx.engine.runHooks?.('onAfterToolCall');
               } else {
                 ctx.sessionManager?.appendUserMessage(substituted);
@@ -207,6 +212,7 @@ export const macrosPlugin: DronePlugin = {
     registerSlashCommand({
       command: '/macro',
       description: 'Manage macros: list, show, reload, providers.',
+      subcommands: ['list', 'reload', 'show', 'providers'],
       busyBehavior: true,
       handler: async ctx => {
         const subcommand = ctx.args[0] ?? '';

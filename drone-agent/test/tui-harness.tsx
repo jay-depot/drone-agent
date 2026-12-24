@@ -59,6 +59,8 @@ export type EngineMockOptions = {
   pluginCount?: number;
   toolCount?: number;
   capability?: (pluginId: string) => unknown;
+  /** Override the registered slash commands (default: built-in list). */
+  slashCommands?: ReturnType<DroneTuiOptions['engine']['getSlashCommands']>;
   /** Override the slash-command classifier (default: always unknown). */
   classifySlashCommand?: (
     line: string
@@ -137,45 +139,46 @@ export function makeEngine(
     onConversationEvent: () => () => {},
     setElicitation: () => {},
     runWorkflow: async () => ({ toolResult: '{}' }),
-    getSlashCommands: () => [
-      {
-        command: '/help',
-        description: 'Show this help',
-        handler: async () => true,
-      },
-      {
-        command: '/clear',
-        description: 'Clear session',
-        handler: async () => true,
-      },
-      {
-        command: '/plugins',
-        description: 'List plugins',
-        handler: async () => true,
-      },
-      {
-        command: '/tools',
-        description: 'List registered tools (/tools --all for full list)',
-        handler: async () => true,
-      },
-      {
-        command: '/systemprompt',
-        description: 'Show system prompt',
-        handler: async () => true,
-      },
-      {
-        command: '/tool',
-        description: 'Run a tool',
-        handler: async () => true,
-      },
-      {
-        command: '/exec',
-        description: 'Run a command',
-        handler: async () => true,
-      },
-      { command: '/exit', description: 'Exit', handler: async () => true },
-      { command: '/quit', description: 'Exit', handler: async () => true },
-    ],
+    getSlashCommands: () =>
+      options.slashCommands ?? [
+        {
+          command: '/help',
+          description: 'Show this help',
+          handler: async () => true,
+        },
+        {
+          command: '/clear',
+          description: 'Clear session',
+          handler: async () => true,
+        },
+        {
+          command: '/plugins',
+          description: 'List plugins',
+          handler: async () => true,
+        },
+        {
+          command: '/tools',
+          description: 'List registered tools (/tools --all for full list)',
+          handler: async () => true,
+        },
+        {
+          command: '/systemprompt',
+          description: 'Show system prompt',
+          handler: async () => true,
+        },
+        {
+          command: '/tool',
+          description: 'Run a tool',
+          handler: async () => true,
+        },
+        {
+          command: '/exec',
+          description: 'Run a command',
+          handler: async () => true,
+        },
+        { command: '/exit', description: 'Exit', handler: async () => true },
+        { command: '/quit', description: 'Exit', handler: async () => true },
+      ],
     classifySlashCommand: (options.classifySlashCommand ??
       defaultClassify) as DroneTuiOptions['engine']['classifySlashCommand'],
   };

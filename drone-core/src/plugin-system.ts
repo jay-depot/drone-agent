@@ -546,7 +546,8 @@ export type DroneSlashCommandContext = {
     sendUserMessage: (
       prompt: string,
       onEvent?: (event: unknown) => void,
-      images?: DroneImageContent[]
+      images?: DroneImageContent[],
+      options?: { skipCommandHint?: boolean }
     ) => Promise<string>;
     /** Clear the session (for /clear). */
     clearSession?: () => void;

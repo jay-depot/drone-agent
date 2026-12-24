@@ -322,6 +322,7 @@ export const todoPlugin: DronePlugin = {
     registration.registerSlashCommand({
       command: '/todo',
       description: 'Todo management: show, add, clear',
+      subcommands: ['show', 'add', 'clear'],
       // Read-only `show` runs immediately while the LLM works; `add`/`clear`
       // mutate shared todo state mid-turn, so they queue unless --now is
       // passed (the universal escape hatch).

@@ -54,6 +54,7 @@ If you have no other direct instructions from the user, pursue this focus until 
     registration.registerSlashCommand({
       command: '/focus',
       description: 'Session focus management: set, clear, show',
+      subcommands: ['show', 'set', 'clear'],
       // Read-only `show` runs immediately while the LLM works; `set`/`clear`
       // mutate shared focus state mid-turn, so they queue unless --now is
       // passed (the universal escape hatch).

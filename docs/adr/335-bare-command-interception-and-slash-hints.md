@@ -68,10 +68,10 @@ Complicating facts, all verified in the code:
 
 The design uses two mechanisms with **different** precision.
 
-| Mechanism | Gate | Hosts | Effect |
-| --- | --- | --- | --- |
-| Interceptor (confirm picker) | **Precise**: subcommand-shaped | TUI, idle only | Blocks the send until the user decides |
-| Advisory reminder (one-shot) | **Broad**: any command name as first token | All hosts (the send funnel) | Advises the model; never blocks |
+| Mechanism                    | Gate                                       | Hosts                       | Effect                                 |
+| ---------------------------- | ------------------------------------------ | --------------------------- | -------------------------------------- |
+| Interceptor (confirm picker) | **Precise**: subcommand-shaped             | TUI, idle only              | Blocks the send until the user decides |
+| Advisory reminder (one-shot) | **Broad**: any command name as first token | All hosts (the send funnel) | Advises the model; never blocks        |
 
 The interceptor must be precise, because it blocks. The reminder may be broad,
 because it only advises. A false reminder costs one "should I check with the

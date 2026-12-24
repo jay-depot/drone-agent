@@ -57,5 +57,10 @@ export function createEphemeralConversation(opts: {
     sessionManager,
     budgetService,
   });
-  return { send: prompt => conversation.sendUserMessage(prompt) };
+  return {
+    send: prompt =>
+      conversation.sendUserMessage(prompt, undefined, undefined, {
+        skipCommandHint: true,
+      }),
+  };
 }

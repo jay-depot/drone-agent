@@ -61,3 +61,55 @@ add` queued).
   notice, share one ordered queue with deferred steering text, and drain at the
   next loop boundary (or run as their own full round on normal completion).
   Queued entries are preserved across an Escape-cancel and flushed by `/clear`.
+
+## Missed-slash handling (ADR 335)
+
+A user can forget the leading `/` — for example, typing `checkpoint create foo`
+instead of `/checkpoint create foo`. A bare line has no `/`, so the agent sends
+it to the model as prose; the model then hunts for a `checkpoint` tool that does
+not exist and pollutes the session. Two mechanisms cover this failure (ADR 335).
+
+### TUI interceptor (precise, blocks)
+
+The TUI intercepts a bare line in the idle state when the line is
+**subcommand-shaped**:
+
+1. the line has no leading `/`;
+2. the first whitespace token is a registered command name; and
+3. the line is the bare name alone, OR the second token is one of the command's
+   declared `subcommands`.
+
+The declaration is the optional `DroneSlashCommand.subcommands?: string[]`
+field. Commands with no positional subcommands (`/help`, `/clear`, `/exec`,
+`/exit`, and similar) omit it, so `clear the cache` and `help me understand`
+pass through as prose.
+
+When the gate fires, the TUI shows a confirm picker with three choices:
+`Run /<line>`, `Send as message`, and `Cancel`. The picker has **no default
+selection** — Enter does nothing until the user selects. `↑` from no selection
+selects the first item; `↓` from no selection selects the last item; after a
+selection, the keys wrap. The number keys `1`–`9` select and commit. `Esc`
+cancels and **restores the text to the input line**, with the caret at the end,
+so the user can prepend `/`. The interceptor never loses the message.
+
+### Missed-slash reminder (broad, advises)
+
+The reminder is a one-shot, broad, reactive advisory. The conversation service
+queues it at the text-append funnel (the single chokepoint every host shares:
+the TUI, readline, remote, JSON, and drain paths). The gate is the first
+whitespace token of the turn alone: if that token is a registered command name,
+the service queues ONE reminder via `engine.queueSystemReminder`. The gate does
+not look at the second token — that is the broad property.
+
+The reminder tells the model the message can be a slash command, names the
+matched word, and lists the session's commands. The model then asks the user to
+re-send with a leading `/` rather than looking for a tool of that name.
+
+- **Config key** — `session.announceSlashCommandHints` (default `true`) gates
+  the reminder. Set it to `false` to silence the reminder. The interceptor has
+  no toggle — it is always on.
+- **Suppression flag** — `sendUserMessage` takes an optional fourth argument
+  `options?: { skipCommandHint?: boolean }`. The interceptor's `Send as message`
+  branch and all synthetic senders (macro chat steps, workflow/ephemeral agent
+  steps) pass `skipCommandHint: true`, so the user's own adjudication is not
+  second-guessed and agent instructions do not trigger a spurious reminder.

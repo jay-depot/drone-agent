@@ -41,6 +41,10 @@ import type { DronePluginEngine } from './plugin-engine.js';
 import type { DroneSessionManager } from './session-manager.js';
 import type { ContextBudgetService } from './context-budget-service.js';
 import { buildAsideMessages } from './aside.js';
+import {
+  buildMissedCommandReminder,
+  matchFirstTokenCommand,
+} from './slash-command-detection.js';
 import { buildRequestMessages } from './turn-utils.js';
 import { deduplicateToolCalls, toolCallSignature } from './tool-call-utils.js';
 import { capToolResultContent, resolveTokenBudget } from './cap-tool-result.js';
@@ -79,7 +83,8 @@ export type ConversationService = {
   sendUserMessage: (
     prompt: string,
     onEvent?: ConversationEventHandler,
-    images?: DroneImageContent[]
+    images?: DroneImageContent[],
+    options?: { skipCommandHint?: boolean }
   ) => Promise<string>;
   /**
    * Concurrency-safe synthetic-turn submission. If a turn is currently in
@@ -658,7 +663,7 @@ export function createConversationService({
   }
 
   const service: ConversationService = {
-    sendUserMessage: async (prompt, onEvent, images) => {
+    sendUserMessage: async (prompt, onEvent, images, options) => {
       // True when the turn reached a real-content return (assistant reply,
       // empty-string from a broken-response limit, or stopLoop early exit).
       // NOT set when cancelled (CANCEL_SENTINEL) or on a thrown error — the
@@ -698,6 +703,19 @@ export function createConversationService({
         activeTurnAbort = turnAbort;
 
         const expandedPrompt = await expandAndAppend(prompt, images);
+
+        if (
+          !options?.skipCommandHint &&
+          config.session.announceSlashCommandHints !== false
+        ) {
+          const commands = engine.getSlashCommands();
+          const name = matchFirstTokenCommand(prompt, commands);
+          if (name) {
+            engine.queueSystemReminder(
+              buildMissedCommandReminder(name, commands)
+            );
+          }
+        }
 
         // A new user message resets the identical-tool-call streak and
         // the broken-response counter (this is a fresh turn).

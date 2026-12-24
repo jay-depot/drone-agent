@@ -97,6 +97,7 @@ export function registerMcpCommand(
   registration.registerSlashCommand({
     command: '/mcp',
     description: 'MCP servers: list, status, login, logout',
+    subcommands: ['list', 'status', 'login', 'logout'],
     // Read-only subcommands run immediately while the LLM works; login and
     // logout mutate shared connection state, so they queue unless --now.
     busyBehavior: (invocation: { subcommand: string | undefined }) => {

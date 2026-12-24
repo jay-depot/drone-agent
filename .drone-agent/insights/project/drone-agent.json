@@ -2068,5 +2068,9 @@
   {
     "timestamp": "2026-12-24T17:31:50.697Z",
     "insight": "There are FOUR independent sites that decide \"is this line a slash command or plain text\" (tui/app.tsx idle+busy, interactive.ts readline, conversation-service.ts submitUserMessage). Only the match RULE is shared (resolveSlashCommand); the channel DECISION is duplicated. A new input-classification feature must either (a) live in the engine and be consumed by all hosts, or (b) explicitly scope to one host and document the gap. Also: any per-turn advisory that must fire for text from ALL hosts belongs at the conversation-service text-append funnel (expandAndAppend), which every host routes through, not in a single host."
+  },
+  {
+    "timestamp": "2026-12-24T17:51:07.288Z",
+    "insight": "The system-reminder queue is drained during the request build in `sendUserMessage` (conversation-service.ts, the `buildSystemReminderMessage([...engine.drainSystemReminders()])` site). So a test that calls `engine.__reminderQueue.drainAll()` AFTER `await conversation.sendUserMessage(...)` always sees an empty queue — the reminder was already consumed into the same request. Assert on the queue CALLS instead: wrap `engine.queueSystemReminder` to push into a local array before delegating. A drain-based assertion passes vacuously (or fails) for the wrong reason and can hide a missing queue entirely."
   }
 ]

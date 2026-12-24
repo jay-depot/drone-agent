@@ -7,7 +7,7 @@ tags:
   - system-reminder
   - adr-335
 created: 2026-12-24T17:31:26.056Z
-updated: 2026-12-24T17:31:26.056Z
+updated: 2026-12-24T17:51:02.631Z
 ---
 
 # PLAN — Bare-command interception and missed-slash reminders
@@ -92,16 +92,16 @@ otherwise -> no interception
 
 Results (use these as test vectors):
 
-| line | intercept? | reason |
-| --- | --- | --- |
-| `checkpoint create foo` | yes | `create` is declared |
-| `checkpoint` | yes | bare name, subcommands declared |
-| `checkpoint frobnicate` | no | `frobnicate` is not declared |
-| `clear the cache` | no | `/clear` declares no subcommands |
-| `help me understand` | no | `/help` declares no subcommands |
-| `todo add buy milk` | yes | `add` is declared |
-| `model gpt-4o` | no | `/model` declares no subcommands (v1 limit) |
-| `swarm-memory status` | yes | `status` is declared |
+| line                    | intercept? | reason                                      |
+| ----------------------- | ---------- | ------------------------------------------- |
+| `checkpoint create foo` | yes        | `create` is declared                        |
+| `checkpoint`            | yes        | bare name, subcommands declared             |
+| `checkpoint frobnicate` | no         | `frobnicate` is not declared                |
+| `clear the cache`       | no         | `/clear` declares no subcommands            |
+| `help me understand`    | no         | `/help` declares no subcommands             |
+| `todo add buy milk`     | yes        | `add` is declared                           |
+| `model gpt-4o`          | no         | `/model` declares no subcommands (v1 limit) |
+| `swarm-memory status`   | yes        | `status` is declared                        |
 
 ## 5. The reminder gate — exact rules
 
@@ -144,6 +144,7 @@ Each step lists: the agent type, the dependencies, the files, and the work.
 Dependencies: none.
 
 Files:
+
 - `drone-core/src/plugin-system.ts`
 - `drone-core/src/config-types.ts`
 - `drone-core/src/config-schema.ts`
@@ -283,9 +284,7 @@ export function moveSelection(
 ): number {
   if (count <= 0) return 0;
   if (current === null) return dir === 'up' ? 0 : count - 1;
-  return dir === 'up'
-    ? (current - 1 + count) % count
-    : (current + 1) % count;
+  return dir === 'up' ? (current - 1 + count) % count : (current + 1) % count;
 }
 ```
 
@@ -343,7 +342,7 @@ export function ChoicePicker({
 
 2. In `ElicitationPrompt.tsx`, replace the inline closed-set rendering with
    `<ChoicePicker items={(question.choices ?? []).map(c => ({ value: c.value,
-   label: c.label }))} selectedIndex={pickerIndex} scheme={scheme} />`. Keep
+label: c.label }))} selectedIndex={pickerIndex} scheme={scheme} />`. Keep
    the `(default)` suffix behavior if the component needs it: pass the default
    value through and let `ChoicePicker` append ` (default)`. (Keep the existing
    visible text identical.)
@@ -389,6 +388,7 @@ Validation for S5: type-check only.
 Dependencies: S4, S5, S1.
 
 Files:
+
 - `drone-agent/src/tui/types.ts`
 - `drone-agent/src/tui/app.tsx`
 
@@ -403,9 +403,13 @@ Work:
    the send:
 
 ```ts
-if (trimmed.startsWith('/')) { /* existing slash handling */ }
-else {
-  const cmd = matchSubcommandShapedLine(trimmed, opts.engine.getSlashCommands());
+if (trimmed.startsWith('/')) {
+  /* existing slash handling */
+} else {
+  const cmd = matchSubcommandShapedLine(
+    trimmed,
+    opts.engine.getSlashCommands()
+  );
   if (cmd) {
     intercept.open(trimmed);
     return; // do not send; the picker drives the outcome
@@ -419,9 +423,9 @@ else {
    and the number keys. On Enter, if `selection === null` do nothing.
 
 4. On commit `run`: call `opts.engine.dispatchSlashCommand('/' + originalLine,
-   buildSlashDispatchCtx())`. On commit `send`: call
+buildSlashDispatchCtx())`. On commit `send`: call
    `opts.conversation.sendUserMessage(originalLine, undefined, undefined,
-   { skipCommandHint: true })`. On commit `cancel`: restore.
+{ skipCommandHint: true })`. On commit `cancel`: restore.
 
 5. On cancel, restore the text: `setInput(originalLine)` and
    `setCursorOffset(originalLine.length)`.
@@ -438,6 +442,7 @@ Validation for S6: TUI tests in `test/slash-intercept.test.tsx` (S10).
 Dependencies: S0, S1.
 
 Files:
+
 - `drone-agent/src/runtime/conversation-service.ts`
 - synthetic senders: `drone-agent/src/plugins/macros/index.ts`,
   `drone-agent/src/runtime/ephemeral-conversation.ts`
@@ -462,17 +467,21 @@ Thread `options` to the text-append funnel.
    gate:
 
 ```ts
-if (!options?.skipCommandHint && config.session.announceSlashCommandHints !== false) {
+if (
+  !options?.skipCommandHint &&
+  config.session.announceSlashCommandHints !== false
+) {
   const commands = engine.getSlashCommands();
   const name = matchFirstTokenCommand(prompt, commands);
-  if (name) engine.queueSystemReminder(buildMissedCommandReminder(name, commands));
+  if (name)
+    engine.queueSystemReminder(buildMissedCommandReminder(name, commands));
 }
 ```
 
-   Note: `engine` is `DronePluginEngine` (`conversation-service.ts:149`), so
-   `engine.queueSystemReminder` and `engine.getSlashCommands` are available
-   directly. The reminder drains into the same request (drain site
-   `conversation-service.ts:1185`).
+Note: `engine` is `DronePluginEngine` (`conversation-service.ts:149`), so
+`engine.queueSystemReminder` and `engine.getSlashCommands` are available
+directly. The reminder drains into the same request (drain site
+`conversation-service.ts:1185`).
 
 3. Synthetic senders pass `{ skipCommandHint: true }`:
    - `macros/index.ts` chat-prompt step send.
@@ -492,20 +501,20 @@ Dependencies: S0.
 
 Files and values (set `subcommands` on each `registerSlashCommand` object):
 
-| file | command | subcommands |
-| --- | --- | --- |
-| `runtime/builtin-commands.ts` | `/tool` | `['mount', 'unmount']` |
-| `runtime/builtin-commands.ts` | `/debug` | `['enable', 'disable']` |
-| `plugins/checkpoint/index.ts` | `/checkpoint` | `['create', 'restore', 'delete', 'rename', 'list']` |
-| `plugins/todo/index.ts` | `/todo` | `['show', 'add', 'clear']` |
-| `plugins/focus.ts` | `/focus` | `['show', 'set', 'clear']` |
-| `plugins/skills/index.ts` | `/skills` | `['list', 'recall', 'reload', 'create']` |
-| `plugins/persona/index.ts` | `/persona` | `['list', 'current', 'select', 'create']` |
-| `plugins/macros/index.ts` | `/macro` | `['list', 'reload', 'show', 'providers']` |
-| `plugins/mcp/slash-command.ts` | `/mcp` | `['list', 'status', 'login', 'logout']` |
-| `plugins/compaction/index.ts` | `/compact` | `['show', 'drop']` |
-| `plugins/swarm/session-command.ts` | `/swarm-session` | `['list', 'import']` |
-| `plugins/swarm/slash-swarm-memory.ts` | `/swarm-memory` | `['status', 'refresh', 'session-scope']` |
+| file                                  | command          | subcommands                                         |
+| ------------------------------------- | ---------------- | --------------------------------------------------- |
+| `runtime/builtin-commands.ts`         | `/tool`          | `['mount', 'unmount']`                              |
+| `runtime/builtin-commands.ts`         | `/debug`         | `['enable', 'disable']`                             |
+| `plugins/checkpoint/index.ts`         | `/checkpoint`    | `['create', 'restore', 'delete', 'rename', 'list']` |
+| `plugins/todo/index.ts`               | `/todo`          | `['show', 'add', 'clear']`                          |
+| `plugins/focus.ts`                    | `/focus`         | `['show', 'set', 'clear']`                          |
+| `plugins/skills/index.ts`             | `/skills`        | `['list', 'recall', 'reload', 'create']`            |
+| `plugins/persona/index.ts`            | `/persona`       | `['list', 'current', 'select', 'create']`           |
+| `plugins/macros/index.ts`             | `/macro`         | `['list', 'reload', 'show', 'providers']`           |
+| `plugins/mcp/slash-command.ts`        | `/mcp`           | `['list', 'status', 'login', 'logout']`             |
+| `plugins/compaction/index.ts`         | `/compact`       | `['show', 'drop']`                                  |
+| `plugins/swarm/session-command.ts`    | `/swarm-session` | `['list', 'import']`                                |
+| `plugins/swarm/slash-swarm-memory.ts` | `/swarm-memory`  | `['status', 'refresh', 'session-scope']`            |
 
 Do NOT change the handler bodies or the `busyBehavior` predicates. ADR 335
 tracks the duplication.
@@ -539,6 +548,7 @@ existing `test/tui-harness.tsx`. Use a poll helper (`waitUntilFrame`) and NOT a
 fixed-tick delay.
 
 Required coverage:
+
 - Every row of the S4 line vector table.
 - `moveSelection`: null+up, null+down, wrap, count 0.
 - The picker: opening on a subcommand-shaped line, Enter inert with no
@@ -609,3 +619,49 @@ Run all of these. All must pass.
   interceptor's "Send as message" choice suppresses the reminder for that turn.
 - The interceptor is TUI-only and idle-only. This is deliberate. The reminder
   covers the other hosts and the busy path.
+
+## 9. Completion summary (2026-12-24)
+
+Status: DONE. All steps S0-S12 executed. All 15 validation criteria pass.
+
+S0-S6: `DroneSlashCommand.subcommands` and `session.announceSlashCommandHints`
+added to drone-core. New `runtime/slash-command-detection.ts` (pure gate +
+reminder helpers) and `tui/choice-nav.ts` (pure `moveSelection`). New
+presentational `ChoicePicker` extracted; `ElicitationPrompt` reuses it (its
+visible text is unchanged, including the `(default)` suffix). New
+`useSlashIntercept` hook and `SlashCommandInterceptPrompt` component. The App
+intercepts a subcommand-shaped bare line on the idle path, before the send.
+
+S7: `sendUserMessage` gained the optional 4th `options` argument; the reminder
+gate sits right after `expandAndAppend`. The workflow `conversation` type in
+drone-core (plugin-system.ts) also gained the argument, so the macros synthetic
+sender and the ephemeral-conversation sender type-check. Macro chat steps and
+`ctx.agent` pass `skipCommandHint: true`.
+
+S8: `subcommands` declared on 12 commands (built-ins `/tool` `/debug` plus 10
+plugin commands). The plan said 13; the table lists 12 distinct commands and
+the swarm plugin registers `/swarm-session` and `/swarm-memory` from two
+functions. Dynamic macro commands were correctly left alone.
+
+S9: `docs/agents/slash-commands.md` gained the "Missed-slash handling (ADR 335)"
+section. S11: the ADR index already carried the 335 row (written in the planning
+session).
+
+S10: five new test files. 48 tests. `slash-command-detection.test.ts` covers
+every vector-table row; `choice-nav.test.ts` the nav helper;
+`slash-intercept.test.tsx` the TUI picker (open, Enter-inert, up/down snap,
+number commit, Esc restore, prose pass-through, suppression);
+`conversation-service-slash-hint.test.ts` the reminder (queued, drained into the
+trailing `<system-reminder>`, suppressed, config-off, absent for prose);
+`subcommands-declaration.test.ts` asserts each command's declared list. The TUI
+harness gained a `slashCommands` override.
+
+Verification: LSP clean; `pnpm run lint` clean; `pnpm -r run build` clean;
+`pnpm run typecheck` clean; `npx tsc -p tsconfig.test.json` clean;
+`pnpm run test` 5491 passed / 0 failed. Behavioral revert-proofs: neutering
+`matchSubcommandShapedLine` fails 13 tests; neutering the reminder gate fails 2.
+Both files were restored and re-verified.
+
+Assumption corrected: the reminder queue is drained during the request build, so
+a test cannot assert on `drainAll()` after `sendUserMessage` — it must record
+queue CALLS. Noted as an insight.

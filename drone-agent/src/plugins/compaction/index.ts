@@ -765,6 +765,7 @@ export function createCompactionPlugin(
       registration.registerSlashCommand({
         command: '/compact',
         description: 'Manage context compaction: show, drop, or force compact',
+        subcommands: ['show', 'drop'],
         // `show` is read-only and instant -> immediate while the LLM works.
         // `drop`/force-compact mutate the session context mid-turn, so they
         // queue unless --now is passed.

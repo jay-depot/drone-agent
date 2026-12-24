@@ -583,6 +583,7 @@ export const personaPlugin: DronePlugin = {
     registration.registerSlashCommand({
       command: '/persona',
       description: 'Manage personas: list, create, select, current.',
+      subcommands: ['list', 'current', 'select', 'create'],
       // Read-only subcommands (list, current) run immediately while the LLM
       // works; select/create mutate session state -> queue unless --now.
       busyBehavior: (invocation: { subcommand: string | undefined }) =>
