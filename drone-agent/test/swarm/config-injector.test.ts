@@ -136,6 +136,28 @@ describe('normalizeFlatUnderlay', () => {
       llm: { active: 'swarm/model' },
     });
   });
+
+  it('nests a valid mcp.servers entry and keeps mcp.enabled skipped', () => {
+    const { config, skippedKeys } = normalizeFlatUnderlay({
+      'mcp.servers.remote': {
+        transport: 'streamable_http',
+        url: 'https://example.test/mcp',
+      },
+      'mcp.enabled': true,
+    });
+
+    expect(skippedKeys).toEqual(['mcp.enabled']);
+    expect(config).toEqual({
+      mcp: {
+        servers: {
+          remote: {
+            transport: 'streamable_http',
+            url: 'https://example.test/mcp',
+          },
+        },
+      },
+    });
+  });
 });
 
 describe('BeaconConfigInjector.inject', () => {
@@ -200,6 +222,95 @@ describe('BeaconConfigInjector.inject', () => {
     const second = await injector.inject();
     expect(second).toEqual(first);
     expect(warnings).toHaveLength(1);
+    vi.restoreAllMocks();
+  });
+
+  it('drops a stdio mcp.servers row and warns once per key', async () => {
+    const warnings: string[] = [];
+    const entries = [
+      {
+        key: 'mcp.servers.local',
+        value: '{"command":"node","args":["server.js"]}',
+      },
+      { key: 'llm.active', value: '"swarm/model"' },
+    ];
+    vi.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => entries,
+    } as unknown as Response);
+    const injector = new BeaconConfigInjector(
+      'http://localhost:3457',
+      (message: string) => warnings.push(message)
+    );
+
+    const first = await injector.inject();
+
+    expect(first).toEqual({ llm: { active: 'swarm/model' } });
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('mcp.servers.local');
+    expect(warnings[0]).toContain('stdio');
+
+    const second = await injector.inject();
+    expect(second).toEqual(first);
+    expect(warnings).toHaveLength(1);
+    vi.restoreAllMocks();
+  });
+
+  it('drops a deep mcp.servers key and warns once per key', async () => {
+    const warnings: string[] = [];
+    const entries = [
+      {
+        key: 'mcp.servers.remote.headers',
+        value: '{"Authorization":"Bearer x"}',
+      },
+    ];
+    vi.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => entries,
+    } as unknown as Response);
+    const injector = new BeaconConfigInjector(
+      'http://localhost:3457',
+      (message: string) => warnings.push(message)
+    );
+
+    const result = await injector.inject();
+
+    expect(result).toEqual({});
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain('whole entry');
+    vi.restoreAllMocks();
+  });
+
+  it('accepts a valid streamable_http mcp.servers row', async () => {
+    const warnings: string[] = [];
+    const entries = [
+      {
+        key: 'mcp.servers.remote',
+        value: '{"transport":"streamable_http","url":"https://example.test/mcp"}',
+      },
+    ];
+    vi.spyOn(global, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => entries,
+    } as unknown as Response);
+    const injector = new BeaconConfigInjector(
+      'http://localhost:3457',
+      (message: string) => warnings.push(message)
+    );
+
+    const result = await injector.inject();
+
+    expect(result).toEqual({
+      mcp: {
+        servers: {
+          remote: {
+            transport: 'streamable_http',
+            url: 'https://example.test/mcp',
+          },
+        },
+      },
+    });
+    expect(warnings).toHaveLength(0);
     vi.restoreAllMocks();
   });
 
