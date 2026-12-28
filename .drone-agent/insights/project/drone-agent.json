@@ -2072,5 +2072,9 @@
   {
     "timestamp": "2026-12-24T17:51:07.288Z",
     "insight": "The system-reminder queue is drained during the request build in `sendUserMessage` (conversation-service.ts, the `buildSystemReminderMessage([...engine.drainSystemReminders()])` site). So a test that calls `engine.__reminderQueue.drainAll()` AFTER `await conversation.sendUserMessage(...)` always sees an empty queue — the reminder was already consumed into the same request. Assert on the queue CALLS instead: wrap `engine.queueSystemReminder` to push into a local array before delegating. A drain-based assertion passes vacuously (or fails) for the wrong reason and can hide a missing queue entirely."
+  },
+  {
+    "timestamp": "2026-12-28T21:33:49.226Z",
+    "insight": "A wiki page's summary of a change's SIZE is as unreliable as its summary of behaviour, and it fails in the same way: the page said adding mcp.servers.* to the underlay allowlist was \"one array element plus the UI mirror\", but the live repo had three plumbing blockers underneath (applyLiveSectionsInto drops the mcp section; the MCP plugin captures mcp at register time; the plugin connects in onPluginsLoaded, before the underlay applies). A page that says a change is small must be checked against the code before it is used to plan, for the same reason a page that says a capability exists must be checked: neither claim is visible to the type checker, the linter, or the tests."
   }
 ]
