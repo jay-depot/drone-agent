@@ -4,7 +4,9 @@ import { withKeyLock } from '../../shared/keyed-lock.js';
 import { sanitizeToolSegment } from '../../shared/tool-name.js';
 import { getCanonicalToolName } from 'drone-core';
 import type {
+  DroneConfigCapability,
   DroneLlmCapability,
+  DroneMcpConfig,
   DroneMcpRoot,
   DroneMcpServerConfig,
   DroneMcpStreamableHttpServerConfig,
@@ -160,10 +162,14 @@ export const mcpPlugin: DronePlugin = {
     dependencies: [
       { id: 'llm', optional: true },
       { id: 'persona', optional: true },
+      { id: 'config', optional: true },
     ],
   },
   register: async registration => {
-    const mcpConfig = registration.getConfig().mcp;
+    // Read mcp config live (not a register-time capture) so the swarm underlay
+    // value applied at session start is observed. See the onLayersChanged
+    // subscriber below.
+    const getMcpConfig = (): DroneMcpConfig => registration.getConfig().mcp;
     const sessionConfig = registration.getConfig().session;
     // 10% of context window as byte limit (1 token ≈ 4 bytes), min 1MB
     const defaultMaxResponseSizeBytes = Math.max(
@@ -379,13 +385,13 @@ export const mcpPlugin: DronePlugin = {
         connection = await createMcpClientConnection({
           serverId,
           config: serverConfig,
-          defaultRequestTimeoutMs: mcpConfig.requestTimeoutMs,
-          defaultSpawnTimeoutMs: mcpConfig.spawnTimeoutMs,
-          defaultRetryCount: mcpConfig.retryCount,
-          defaultRetryDelayMs: mcpConfig.retryDelayMs,
-          defaultMaxListPages: mcpConfig.maxListPages,
-          defaultMaxListItems: mcpConfig.maxListItems,
-          defaultCompatibilityMode: mcpConfig.compatibilityMode,
+          defaultRequestTimeoutMs: getMcpConfig().requestTimeoutMs,
+          defaultSpawnTimeoutMs: getMcpConfig().spawnTimeoutMs,
+          defaultRetryCount: getMcpConfig().retryCount,
+          defaultRetryDelayMs: getMcpConfig().retryDelayMs,
+          defaultMaxListPages: getMcpConfig().maxListPages,
+          defaultMaxListItems: getMcpConfig().maxListItems,
+          defaultCompatibilityMode: getMcpConfig().compatibilityMode,
           defaultMaxResponseSizeBytes,
           onNotification,
           onStreamError,
@@ -443,9 +449,10 @@ export const mcpPlugin: DronePlugin = {
           promptsListTruncated: false,
           compatibilityMode:
             serverConfig.transport === 'streamable_http'
-              ? (serverConfig.compatibilityMode ?? mcpConfig.compatibilityMode)
+              ? (serverConfig.compatibilityMode ??
+                getMcpConfig().compatibilityMode)
               : undefined,
-          retryCount: serverConfig.retryCount ?? mcpConfig.retryCount,
+          retryCount: serverConfig.retryCount ?? getMcpConfig().retryCount,
           retryAttemptCount: 0,
           lastErrorCategory: 'unknown',
           lastError: message,
@@ -465,7 +472,7 @@ export const mcpPlugin: DronePlugin = {
         { uri: `file://${process.cwd()}`, name: 'Project Root' },
         { uri: `file://${os.homedir()}`, name: 'Home Directory' },
       ];
-      return [...defaultRoots, ...(mcpConfig.roots ?? [])];
+      return [...defaultRoots, ...(getMcpConfig().roots ?? [])];
     }
 
     async function reconnectServer(
@@ -475,6 +482,42 @@ export const mcpPlugin: DronePlugin = {
       await connections.get(serverId)?.disconnect();
       connections.delete(serverId);
       await connectServer(serverId, serverConfig, buildRoots());
+    }
+
+    /**
+     * Connect servers the swarm config underlay added. The `onPluginsLoaded`
+     * connect pass runs before the underlay is applied (the swarm plugin
+     * applies it in `onSessionStart`), so a distributed server is missing from
+     * the baseline connect. This runs on the first `onLayersChanged` fire —
+     * the session-start rebuild — and is ADD-ONLY: it connects ids not already
+     * connected, and never disconnects or reconnects. A later change takes
+     * effect at the next session start.
+     */
+    async function connectUnderlayServers(): Promise<void> {
+      const cfg = getMcpConfig();
+      if (!cfg.enabled) {
+        return;
+      }
+      const roots = buildRoots();
+      for (const [serverId, serverConfig] of Object.entries(cfg.servers)) {
+        if (serverConfig === null || connections.has(serverId)) {
+          continue;
+        }
+        await connectServer(serverId, serverConfig, roots);
+      }
+    }
+
+    const configCapability =
+      registration.request<DroneConfigCapability>('config');
+    let underlayReconciled = false;
+    if (configCapability?.onLayersChanged) {
+      configCapability.onLayersChanged(() => {
+        if (underlayReconciled) {
+          return;
+        }
+        underlayReconciled = true;
+        void connectUnderlayServers();
+      });
     }
 
     function registerResourcePromptTools(
@@ -673,7 +716,7 @@ export const mcpPlugin: DronePlugin = {
       const personaCap =
         registration.request<DronePersonaCapability>('persona');
       const summaries: McpServerSummary[] = [];
-      for (const serverId of Object.keys(mcpConfig.servers)) {
+      for (const serverId of Object.keys(getMcpConfig().servers)) {
         const state = serverStates.get(serverId);
         if (!state) continue;
         const descriptors: DroneToolDescriptor[] = Array.from(
@@ -747,7 +790,9 @@ export const mcpPlugin: DronePlugin = {
 
     // Register per-server authorize/logout tools at plugin registration time.
     // Both stay unmounted; the footer fragment names the authorize tool.
-    for (const [serverId, serverConfig] of Object.entries(mcpConfig.servers)) {
+    for (const [serverId, serverConfig] of Object.entries(
+      getMcpConfig().servers
+    )) {
       if (!isAuthServer(serverConfig) || registeredAuthServers.has(serverId)) {
         continue;
       }
@@ -824,9 +869,9 @@ export const mcpPlugin: DronePlugin = {
     }
 
     registerMcpCommand(registration, {
-      listServerIds: () => Object.keys(mcpConfig.servers),
+      listServerIds: () => Object.keys(getMcpConfig().servers),
       getServerState: serverId => serverStates.get(serverId),
-      getServerConfig: serverId => mcpConfig.servers[serverId],
+      getServerConfig: serverId => getMcpConfig().servers[serverId],
       isAuthServer,
       reconnect: reconnectServer,
       requestElicitation: () => registration.requestElicitation(),
@@ -834,12 +879,12 @@ export const mcpPlugin: DronePlugin = {
     });
 
     registration.hooks.onPluginsLoaded(async () => {
-      if (!mcpConfig.enabled) {
+      if (!getMcpConfig().enabled) {
         registration.logger.info('mcp runtime disabled by config');
         return;
       }
 
-      const configuredServers = Object.entries(mcpConfig.servers);
+      const configuredServers = Object.entries(getMcpConfig().servers);
       if (configuredServers.length === 0) {
         registration.logger.info('mcp enabled but no servers configured');
         return;
@@ -858,7 +903,7 @@ export const mcpPlugin: DronePlugin = {
         { uri: `file://${process.cwd()}`, name: 'Project Root' },
         { uri: `file://${os.homedir()}`, name: 'Home Directory' },
       ];
-      const roots = [...defaultRoots, ...(mcpConfig.roots ?? [])];
+      const roots = [...defaultRoots, ...(getMcpConfig().roots ?? [])];
 
       for (const [serverId, serverConfig] of configuredServers) {
         await connectServer(serverId, serverConfig, roots);

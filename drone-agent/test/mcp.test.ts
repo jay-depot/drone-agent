@@ -30,12 +30,14 @@ import path from 'node:path';
 import {
   toToolResultContent,
   type DroneAgentConfig,
+  type DroneConfigCapability,
   type DronePersonaCapability,
   type DronePlugin,
   type DroneToolDescriptor,
 } from 'drone-core';
 
 import { mcpPlugin } from '../src/plugins/mcp/index.js';
+import { createConfigPlugin } from '../src/plugins/config/index.js';
 import { createMockFetch, startFakeMcpServer } from './mcp-fake-server.js';
 import {
   readMcpAuthRecord,
@@ -781,5 +783,84 @@ describe('mcp oauth integration (streamable_http)', () => {
     expect(await readMcpAuthRecord('github')).toBeUndefined();
     const github = await statusOf(engine, 'github');
     expect(github.authStatus).toBe('none');
+  });
+});
+
+describe('mcp underlay reconcile (onLayersChanged)', () => {
+  const savedFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = savedFetch;
+  });
+
+  async function waitForAsync(
+    predicate: () => Promise<boolean>,
+    timeoutMs = 5000
+  ): Promise<void> {
+    const start = Date.now();
+    while (!(await predicate())) {
+      if (Date.now() - start > timeoutMs) {
+        throw new Error(`waitForAsync timed out after ${timeoutMs}ms`);
+      }
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+  }
+
+  function streamable(url: string): Record<string, unknown> {
+    return { transport: 'streamable_http', url };
+  }
+
+  it('connects a server added by the underlay on the first fire only', async () => {
+    globalThis.fetch = createMockFetch().fetch;
+    const engine = await bootWithServers(
+      { base: streamable('http://localhost:9999/base') },
+      { extraPlugins: [createConfigPlugin()] }
+    );
+    const configCap =
+      engine.getCapability<DroneConfigCapability>('config')!;
+
+    // The underlay adds a server that the onPluginsLoaded baseline pass never saw.
+    configCap.applyLive({
+      mcp: {
+        servers: {
+          late: streamable('http://localhost:9999/late'),
+        },
+      },
+    });
+
+    await waitForAsync(async () => {
+      const status = await statusOf(engine, 'late');
+      return status?.status === 'connected';
+    });
+    expect((await statusOf(engine, 'base')).status).toBe('connected');
+  });
+
+  it('ignores a second fire (no live mid-session connect)', async () => {
+    globalThis.fetch = createMockFetch().fetch;
+    const engine = await bootWithServers(
+      { base: streamable('http://localhost:9999/base') },
+      { extraPlugins: [createConfigPlugin()] }
+    );
+    const configCap =
+      engine.getCapability<DroneConfigCapability>('config')!;
+
+    configCap.applyLive({
+      mcp: {
+        servers: { first: streamable('http://localhost:9999/first') },
+      },
+    });
+    await waitForAsync(async () => {
+      const status = await statusOf(engine, 'first');
+      return status?.status === 'connected';
+    });
+
+    configCap.applyLive({
+      mcp: {
+        servers: { second: streamable('http://localhost:9999/second') },
+      },
+    });
+    // Give the (ignored) second fire time to have connected if it were going to.
+    await new Promise(resolve => setTimeout(resolve, 200));
+    expect(await statusOf(engine, 'second')).toBeUndefined();
   });
 });
