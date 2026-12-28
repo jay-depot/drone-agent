@@ -12,7 +12,7 @@ tags:
   - allowlist
   - locked-design
 created: 2026-12-28T21:33:39.416Z
-updated: 2026-12-28T21:33:39.416Z
+updated: 2026-12-28T22:21:29.293Z
 ---
 
 # Plan: Distribute MCP Server Configs Through the Swarm Config Underlay
@@ -529,3 +529,66 @@ work complete until every item passes.
 9. A `mcp.servers.foo` row with a `command` field is refused by the coordinator and dropped
    by the agent.
 10. The project memory and the wiki page correction are committed with the change.
+
+---
+
+# EXECUTION SUMMARY (2026-12-28) — COMPLETE
+
+Branch: `feat/distribute-mcp-server-configs` (base `origin/rc/beta-1` = `cc691ee8`).
+11 commits. All validation criteria pass.
+
+## Steps executed
+- S1 `90260ea3`+`6bb3d15b` drone-core: `'mcp.servers.*'` on `UNDERLAY_ALLOWLIST`;
+  `checkDistributableMcpEntry` + `MCP_SERVER_ENTRY_KEY_PATTERN` + `McpEntryCheck`; exported.
+  New `drone-core/test/config-keys.test.ts` (16 tests).
+- S2 `f1e72a08` coordinator: `maskMcpServerEntry`; `maskForRead` helper at the 3 read sites.
+- S3 `e10aa6f9` coordinator: PUT validates `mcp.servers.*` via the shared rule (400).
+- S4 `7311df8b` agent: `applyLiveSectionsInto` copies `shared.mcp` (blocker B1).
+- S5 `e16b707a` agent: underlay row loop gates `mcp.servers.*` (blocker D5).
+- S6 `c1a3066b` agent: MCP plugin live `getMcpConfig()` getter (blocker B2), `config`
+  optional dependency, first-fire add-only `onLayersChanged` reconcile (blocker B3).
+- S7 `d98ec9b0` UI: mirror + a parity test that reads drone-core's allowlist as text.
+- S8 `a008648b` docs: ADR 336 + index row; `swarm-plugin.md`; a "Distributed MCP Servers"
+  section in `mcp-plugin.md`.
+- S9 `8c62b649` review-gate fixes: B1 (test helper type), B2 (per-value masking, so a
+  non-string sibling cannot disable masking), S1 (no fixed-tick barrier), S2 (a test that
+  drives the real `rebuild()` path), S3 (latch only when a fire has an unconnected server).
+- `843e0eb5` prettier reformat from `pnpm run lint`.
+
+## Deviations from the plan (all justified)
+1. **The plan said "one array element plus the UI mirror".** Wrong. Three plumbing blockers
+   (B1/B2/B3) were fixed; the plan's §3 already recorded them, but its §1 wording undercounted.
+2. **D5's predicate is `checkDistributableMcpEntry` (returns `McpEntryCheck`), not a boolean
+   `isDistributableMcpServerEntry`.** The plan's own S1 code sample names the former; the D5
+   prose names the latter. The code sample won.
+3. **S8 said to DELETE the `allowedTools` "never enforced" note.** WRONG — the note is
+   accurate. Kept it. See insight below.
+4. **Masking hardened beyond the plan's sample.** The plan's `isStringRecord` gate meant a
+   non-string sibling in `headers`/`env` disabled masking for the whole map (a real leak).
+   Now masked per value.
+
+## Environment issue hit
+The `git__branch create` tool returned "ok" but did NOT switch branches (documented in
+`~/.drone-agent/HOST.md`). The first 9 commits landed on `rc/beta-1`. Fixed by
+fast-forwarding the feature branch to the work and `git branch -f rc/beta-1 origin/rc/beta-1`.
+Verified `origin/rc/beta-1` was never touched.
+
+## Validation (all green on the final tree)
+- LSP: clean. `pnpm -r run build`: clean. `pnpm run lint`: clean.
+- `pnpm run test`: 5529 passed, 19 skipped, 0 failed.
+- `tsc -p tsconfig.test.json`: clean (this is what caught blocker B1).
+- Revert proof: removing the allowlist entry fails 2 drone-core tests; removing the agent
+  gate fails 4 drone-agent tests.
+- `isUnderlayAllowed('mcp.enabled') === false`; `isUnderlayAllowed('mcp.servers.foo') === true`.
+- `KNOWN_CONFIG_KEYS` byte-identical to base.
+
+## Durable output
+- ADR `docs/adr/336-distribute-mcp-server-configs-via-underlay.md`.
+- Wiki page `drone-agent-swarm-config-underlay-pipeline-map-2026-12-28` corrected (bottom
+  line + hazard 6).
+
+## Follow-ups (not done)
+- Move the UI allowlist mirror into a shared module (the parity test guards it meanwhile).
+- Live mid-session reconcile of added/removed MCP servers (D6 is session-start, add-only).
+- `checkDistributableMcpEntry` could also gate `normalizeFlatUnderlay` (its only caller is
+  already gated, so it is defense-in-depth, not a live hole).
