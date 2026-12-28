@@ -206,3 +206,27 @@ Then run `/mcp login <serverId>` on the host and open the printed URL in your lo
 ## Dependencies
 
 `llm` and `persona` are both **optional** dependencies. Without `llm`, no descriptions are generated (cached ones are still shown). Without `persona`, no tool filtering is applied and the available count is the unfiltered total.
+
+## Distributed MCP Servers (swarm config underlay)
+
+An MCP server entry can be pushed to every connected agent through the swarm config
+underlay: set `mcp.servers.<id>` in the coordinator's Config page. The value is a JSON
+object (the whole entry). See `docs/agents/swarm-plugin.md` for the distribution path.
+
+Rules:
+
+- **Remote servers only.** A distributable entry must be a `streamable_http` entry with a
+  non-empty `url` and no `command`/`args`. A stdio entry is refused by the coordinator
+  (HTTP 400) and dropped by the agent. A stdio server belongs in local config.
+- **Whole entry only.** The key must be exactly `mcp.servers.<id>`. A deeper key
+  (`mcp.servers.<id>.headers`) is refused.
+- **Use a template for a credential, never a literal.** Write `${secret:NAME}` (resolved
+  by the coordinator, held memory-only on the beacon) or `${VAR}` (resolved from the
+  agent's environment). A literal token in a `secret: true` row is masked on read, but a
+  literal token in a non-secret row is stored and served as-is.
+- **Applied at session start.** The underlay is applied at session start. A change takes
+  effect at the next session start.
+- **Add-only.** A distributed entry connects a server the agent did not have. It does not
+  remove or reconnect a server mid-session. To remove a distributed server, delete the
+  coordinator entry; to override it locally, set `mcp.servers.<id>: null` in local config
+  (the local layer wins).
