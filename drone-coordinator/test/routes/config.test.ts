@@ -234,6 +234,80 @@ describe('CoordinatorConfig Routes', () => {
     expect(res.statusCode).toBe(200);
   });
 
+  it('PUT /api/config/:key accepts a valid streamable_http MCP server entry', async () => {
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/api/config/mcp.servers.remote',
+      payload: {
+        value: JSON.stringify({
+          transport: 'streamable_http',
+          url: 'https://example.test/mcp',
+        }),
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(getCoordinatorConfig('mcp.servers.remote')).toBeDefined();
+  });
+
+  it('PUT /api/config/:key rejects a deep mcp.servers key with 400', async () => {
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/api/config/mcp.servers.remote.headers',
+      payload: { value: JSON.stringify({ Authorization: 'Bearer x' }) },
+    });
+    expect(res.statusCode).toBe(400);
+    const body = JSON.parse(res.body) as { error: string };
+    expect(body.error).toContain('whole entry');
+    expect(getCoordinatorConfig('mcp.servers.remote.headers')).toBeUndefined();
+  });
+
+  it('PUT /api/config/:key rejects a stdio MCP entry with 400', async () => {
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/api/config/mcp.servers.local',
+      payload: {
+        value: JSON.stringify({ command: 'node', args: ['server.js'] }),
+      },
+    });
+    expect(res.statusCode).toBe(400);
+    const body = JSON.parse(res.body) as { error: string };
+    expect(body.error).toContain('stdio');
+    expect(getCoordinatorConfig('mcp.servers.local')).toBeUndefined();
+  });
+
+  it('PUT /api/config/:key rejects an MCP entry with no url with 400', async () => {
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/api/config/mcp.servers.remote',
+      payload: { value: JSON.stringify({ transport: 'streamable_http' }) },
+    });
+    expect(res.statusCode).toBe(400);
+    const body = JSON.parse(res.body) as { error: string };
+    expect(body.error).toContain('url');
+  });
+
+  it('PUT /api/config/:key rejects a non-object MCP value with 400', async () => {
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/api/config/mcp.servers.remote',
+      payload: { value: JSON.stringify('nope') },
+    });
+    expect(res.statusCode).toBe(400);
+    const body = JSON.parse(res.body) as { error: string };
+    expect(body.error).toContain('not a JSON object');
+  });
+
+  it('PUT /api/config/:key rejects an unparseable MCP value with 400', async () => {
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/api/config/mcp.servers.remote',
+      payload: { value: '{ "transport": "streamable_http", }' },
+    });
+    expect(res.statusCode).toBe(400);
+    const body = JSON.parse(res.body) as { error: string };
+    expect(body.error).toContain('must be a JSON object');
+  });
+
   it('PUT /api/config/:key keeps the write-only secret sentinel for providers rows', async () => {
     upsertCoordinatorConfig({
       key: 'providers.legacy',

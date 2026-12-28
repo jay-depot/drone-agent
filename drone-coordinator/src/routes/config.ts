@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import {
+  checkDistributableMcpEntry,
   extractSecretRefs,
   isUnderlayAllowed,
   UNDERLAY_ALLOWLIST,
@@ -115,6 +116,34 @@ export default function configRoutes(app: FastifyInstance) {
               ? parsed.message
               : 'value is not a JSON object'
           }`,
+        });
+      }
+    }
+
+    // mcp.servers.* entries are whole-entry units too, and only a
+    // streamable_http entry is distributable. Validate with the same shared
+    // rule the agent applies at underlay-ingest time, so a bad entry is
+    // refused here instead of being silently dropped by every agent.
+    if (
+      typeof value === 'string' &&
+      value.trim() !== '' &&
+      key.startsWith('mcp.servers.')
+    ) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(value);
+      } catch (err) {
+        parsed = err;
+      }
+      if (parsed instanceof Error) {
+        return reply.code(400).send({
+          error: `Config key "${key}" must be a JSON object: ${parsed.message}`,
+        });
+      }
+      const check = checkDistributableMcpEntry(key, parsed);
+      if (!check.ok) {
+        return reply.code(400).send({
+          error: `Config key "${key}" is not distributable: ${check.reason}`,
         });
       }
     }
