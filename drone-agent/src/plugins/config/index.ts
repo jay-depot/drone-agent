@@ -299,6 +299,7 @@ function applyLiveSectionsInto(
   shared.llm = merged.llm;
   shared.compaction = merged.compaction;
   shared.session = merged.session;
+  shared.mcp = merged.mcp;
 }
 
 // ---------------------------------------------------------------------------
