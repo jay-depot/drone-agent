@@ -286,7 +286,8 @@ describe('BeaconConfigInjector.inject', () => {
     const entries = [
       {
         key: 'mcp.servers.remote',
-        value: '{"transport":"streamable_http","url":"https://example.test/mcp"}',
+        value:
+          '{"transport":"streamable_http","url":"https://example.test/mcp"}',
       },
     ];
     vi.spyOn(global, 'fetch').mockResolvedValue({

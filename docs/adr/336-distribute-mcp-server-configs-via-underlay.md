@@ -60,7 +60,7 @@ Adding the array element was necessary but not sufficient.
    `providers`, `llm`, `compaction`, and `session` onto the live shared config
    object, so the merged `mcp` value never reached a consumer.
 2. **The MCP plugin captured `mcp` at register time.** `const mcpConfig =
-   registration.getConfig().mcp` was held for the session and read at 18 sites,
+registration.getConfig().mcp` was held for the session and read at 18 sites,
    so a replaced live object would not be seen.
 3. **The MCP plugin connected before the underlay applied.** The plugin connects
    servers in `onPluginsLoaded`; the swarm plugin applies the underlay in

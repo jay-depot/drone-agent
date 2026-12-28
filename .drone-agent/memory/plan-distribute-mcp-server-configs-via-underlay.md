@@ -30,45 +30,48 @@ This plan adds `mcp.servers.<id>` to the allowlist. After this change, a user se
 MCP server entry in the coordinator UI. The entry then reaches every connected agent.
 
 The user wants both credential methods:
+
 - `${secret:NAME}` — the coordinator resolves it. The value never touches beacon disk.
 - `${VAR}` — the agent resolves it from its own process environment.
 
 ## 2. Locked decisions
 
 D1. Masking (option C).
-  Extend `maskSecretValue` for `mcp.servers.*` rows. The rules are:
-  - Mask all `headers` values when the row is `secret: true`.
-  - Mask a `headers` value always when the header name is `Authorization`, or ends in
-    `-token` or `-key`, or is `x-api-key`.
-  - Mask all stdio `env` values when the row is `secret: true`.
-  - Mask `auth.clientSecret` always.
-  - Do not mask `auth.clientId`.
+Extend `maskSecretValue` for `mcp.servers.*` rows. The rules are:
+
+- Mask all `headers` values when the row is `secret: true`.
+- Mask a `headers` value always when the header name is `Authorization`, or ends in
+  `-token` or `-key`, or is `x-api-key`.
+- Mask all stdio `env` values when the row is `secret: true`.
+- Mask `auth.clientSecret` always.
+- Do not mask `auth.clientId`.
   Also write the rule in the docs: use a template for a credential, not a literal.
 
 D2. Allowlist pattern `mcp.servers.*`. Whole-entry only.
-  The coordinator `PUT` accepts exactly three segments: `mcp.servers.<id>`. It rejects a
-  deeper key with HTTP 400. `mcp.enabled` stays local. The pattern does not match it.
+The coordinator `PUT` accepts exactly three segments: `mcp.servers.<id>`. It rejects a
+deeper key with HTTP 400. `mcp.enabled` stays local. The pattern does not match it.
 
 D3. Both credential methods are allowed. No new machinery is necessary.
 
 D4. Remote servers only. The coordinator rejects a distributed entry when:
-  - the entry has `command` or `args`, or
-  - `transport` is not `streamable_http`, or
-  - `url` is not a non-empty string.
+
+- the entry has `command` or `args`, or
+- `transport` is not `streamable_http`, or
+- `url` is not a non-empty string.
   A local stdio server stays in the local config. Reason: a distributed stdio entry makes
   every agent run a command. That is a footgun. This is not a security boundary. The swarm
   has one user.
 
 D5. One shared rule. Add one function to `drone-core`. The coordinator and the agent call
-  the same function. Therefore the beacon-local `/config` route is gated too.
+the same function. Therefore the beacon-local `/config` route is gated too.
 
 D6. The underlay applies at session start. The MCP plugin subscribes to
-  `onLayersChanged`. On the first fire only, the plugin connects the servers that the
-  underlay added. It connects no other server. It disconnects nothing. It reconnects
-  nothing. A later change takes effect at the next session start.
+`onLayersChanged`. On the first fire only, the plugin connects the servers that the
+underlay added. It connects no other server. It disconnects nothing. It reconnects
+nothing. A later change takes effect at the next session start.
 
 D7. A local disk entry wins. `mcp.servers.<id>: null` in a local config deletes the
-  distributed entry. The disk layers apply after the underlay.
+distributed entry. The disk layers apply after the underlay.
 
 ## 3. Important mechanism facts (read before you start)
 
@@ -76,19 +79,20 @@ The wiki page `drone-agent-swarm-config-underlay-pipeline-map-2026-12-28` says t
 is "one array element plus the UI mirror". That statement is wrong. Three blockers exist:
 
 B1. `applyLiveSectionsInto` (`drone-agent/src/plugins/config/index.ts:294-306`) copies only
-    `providers`, `llm`, `compaction`, and `session`. It does not copy `mcp`. Therefore the
-    merged `mcp` value never reaches the live config.
+`providers`, `llm`, `compaction`, and `session`. It does not copy `mcp`. Therefore the
+merged `mcp` value never reaches the live config.
 
 B2. The MCP plugin captures the config at register time:
-    `const mcpConfig = registration.getConfig().mcp;` (`mcp/index.ts:166`). The plugin reads
-    this captured object at 18 sites. A new live object would not be seen.
+`const mcpConfig = registration.getConfig().mcp;` (`mcp/index.ts:166`). The plugin reads
+this captured object at 18 sites. A new live object would not be seen.
 
 B3. The MCP plugin connects servers in `onPluginsLoaded` (`mcp/index.ts:836`). The swarm
-    underlay applies in `onSessionStart` (`swarm/hooks.ts:307-312`). `index.tsx:385-386`
-    runs `onPluginsLoaded` first. Therefore the connect pass runs before the underlay
-    exists.
+underlay applies in `onSessionStart` (`swarm/hooks.ts:307-312`). `index.tsx:385-386`
+runs `onPluginsLoaded` first. Therefore the connect pass runs before the underlay
+exists.
 
 You cannot repair B3 with a hook order change. Two facts prove this:
+
 - `onPluginsLoaded` and `onSessionStart` each fire one time per process.
 - The engine ignores hook priority for `onSessionStart`
   (`plugin-engine.ts:1418`). The priority sort applies to `onShutdown` only.
@@ -103,6 +107,7 @@ Therefore the plugin must keep the `onPluginsLoaded` connect as its baseline.
 ## 4. Steps
 
 ### S1. drone-core: add the allowlist pattern and the shared rule
+
 Agent: code. Depends on: nothing.
 
 File: `drone-core/src/config-keys.ts`
@@ -178,6 +183,7 @@ Tests: `drone-core/test/` — add a case for each rule branch. Assert
 `isUnderlayAllowed('mcp.enabled') === false`.
 
 ### S2. Coordinator: extend masking
+
 Agent: code. Depends on: nothing.
 
 File: `drone-coordinator/src/mask.ts`
@@ -196,7 +202,10 @@ function isStringRecord(value: unknown): value is Record<string, string> {
   );
 }
 
-export function maskMcpServerEntry(value: string, isSecretRow: boolean): string {
+export function maskMcpServerEntry(
+  value: string,
+  isSecretRow: boolean
+): string {
   let parsed: unknown;
   try {
     parsed = JSON.parse(value);
@@ -225,7 +234,10 @@ export function maskMcpServerEntry(value: string, isSecretRow: boolean): string 
     entry.env = env;
   }
 
-  if (isStringRecord(entry.auth) && typeof entry.auth.clientSecret === 'string') {
+  if (
+    isStringRecord(entry.auth) &&
+    typeof entry.auth.clientSecret === 'string'
+  ) {
     entry.auth = {
       ...entry.auth,
       clientSecret: maskScalar(entry.auth.clientSecret),
@@ -261,6 +273,7 @@ that `auth.clientSecret` is masked, that `auth.clientId` is not masked, and that
 whole-value `${VAR}` header survives.
 
 ### S3. Coordinator: validate a distributed MCP entry at save time
+
 Agent: code. Depends on: S1.
 
 File: `drone-coordinator/src/routes/config.ts`
@@ -301,6 +314,7 @@ Tests: `drone-coordinator/test/routes/config.test.ts` — assert 400 for a deep 
 non-object value, and 200 for a valid streamable_http entry.
 
 ### S4. Agent: propagate `mcp` in the live config
+
 Agent: code. Depends on: nothing.
 
 File: `drone-agent/src/plugins/config/index.ts`
@@ -326,6 +340,7 @@ Tests: `drone-agent/test/config-plugin.test.ts` — extend the `applyLive` case.
 partial with an `mcp` section lands on the shared object.
 
 ### S5. Agent: gate a distributed MCP row in the underlay
+
 Agent: code. Depends on: S1.
 
 File: `drone-agent/src/plugins/swarm/config.ts`
@@ -363,6 +378,7 @@ row nests into `mcp.servers.foo`, and that the existing
 `skippedKeys === ['systemPrompt', 'mcp.enabled']` case is unchanged.
 
 ### S6. Agent: make the MCP plugin read live config and reconcile the underlay
+
 Agent: code. Depends on: S4.
 
 File: `drone-agent/src/plugins/mcp/index.ts`
@@ -432,6 +448,7 @@ connected once after the first `onLayersChanged` fire, and that a second fire co
 nothing new.
 
 ### S7. Coordinator UI: mirror the allowlist and add a parity test
+
 Agent: code. Depends on: S1.
 
 File: `drone-coordinator-ui/src/lib/config-completions.ts`
@@ -447,6 +464,7 @@ This test fails when the two lists drift. The user agreed that the shared-module
 later task, not this one. Record that follow-up in the ADR.
 
 ### S8. Docs and ADR
+
 Agent: code. Depends on: S1-S7.
 
 1. `docs/agents/swarm-plugin.md` — add `mcp.servers.*` to the allowlist sentence
@@ -458,8 +476,8 @@ Agent: code. Depends on: S1-S7.
    - The underlay applies at session start. A change takes effect at the next session start.
    - A distributed entry adds a server. It does not remove or reconnect a server.
    - A local `mcp.servers.<id>: null` deletes a distributed entry.
-   Also remove the stale "Known gap" note that says per-server `allowedTools` is never
-   enforced. It is enforced at `mcp/index.ts:592-596`.
+     Also remove the stale "Known gap" note that says per-server `allowedTools` is never
+     enforced. It is enforced at `mcp/index.ts:592-596`.
 
 3. Write ADR `docs/adr/336-distribute-mcp-server-configs-via-underlay.md`. Number 335 is
    taken. Add the index row to `docs/adr/index.md`. Record: the three blockers, decisions
@@ -469,9 +487,11 @@ Agent: code. Depends on: S1-S7.
    sentence "one array element plus the UI mirror" is wrong. Add the three blockers.
 
 ### S9. Review gate
+
 Agent: review. Depends on: S1-S8.
 
 Check the diff against this plan. Confirm:
+
 - The shared rule is called at both sites.
 - The agent gate is in `inject()`, not only in the coordinator route.
 - `mcp.enabled` is still refused.
@@ -480,6 +500,7 @@ Check the diff against this plan. Confirm:
 - `KNOWN_CONFIG_KEYS` is unchanged.
 
 ### S10. Final validation
+
 Agent: code. Depends on: S1-S9.
 
 Run the full validation. Check every item in section 5. Fix every failure. Do not mark the

@@ -50,11 +50,7 @@ export function maskScalar(raw: string): string {
 const MASK_ALWAYS_HEADER = /^(authorization|.*-token|.*-key|x-api-key)$/i;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    !Array.isArray(value)
-  );
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -80,7 +76,10 @@ function maskMapValue(raw: unknown): unknown {
  * Masking is per value, so a non-string sibling in `headers`/`env` cannot
  * disable masking for the whole map.
  */
-export function maskMcpServerEntry(value: string, isSecretRow: boolean): string {
+export function maskMcpServerEntry(
+  value: string,
+  isSecretRow: boolean
+): string {
   let parsed: unknown;
   try {
     parsed = JSON.parse(value);
@@ -96,9 +95,7 @@ export function maskMcpServerEntry(value: string, isSecretRow: boolean): string 
     const headers: Record<string, unknown> = {};
     for (const [name, raw] of Object.entries(entry.headers)) {
       headers[name] =
-        isSecretRow || MASK_ALWAYS_HEADER.test(name)
-          ? maskMapValue(raw)
-          : raw;
+        isSecretRow || MASK_ALWAYS_HEADER.test(name) ? maskMapValue(raw) : raw;
     }
     entry.headers = headers;
   }

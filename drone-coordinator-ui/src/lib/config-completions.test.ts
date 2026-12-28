@@ -20,11 +20,14 @@ function readDroneCoreAllowlist(): string[] {
     path.resolve(here, '../../../drone-core/src/config-keys.ts'),
     'utf-8'
   );
-  const match = /export const UNDERLAY_ALLOWLIST: string\[\] = \[([\s\S]*?)\];/.exec(
-    source
-  );
+  const match =
+    /export const UNDERLAY_ALLOWLIST: string\[\] = \[([\s\S]*?)\];/.exec(
+      source
+    );
   if (!match) {
-    throw new Error('UNDERLAY_ALLOWLIST not found in drone-core config-keys.ts');
+    throw new Error(
+      'UNDERLAY_ALLOWLIST not found in drone-core config-keys.ts'
+    );
   }
   return [...match[1].matchAll(/'([^']+)'/g)].map(m => m[1]);
 }

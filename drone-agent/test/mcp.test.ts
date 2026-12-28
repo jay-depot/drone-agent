@@ -817,8 +817,7 @@ describe('mcp underlay reconcile (onLayersChanged)', () => {
       { base: streamable('http://localhost:9999/base') },
       { extraPlugins: [createConfigPlugin()] }
     );
-    const configCap =
-      engine.getCapability<DroneConfigCapability>('config')!;
+    const configCap = engine.getCapability<DroneConfigCapability>('config')!;
 
     // The underlay adds a server that the onPluginsLoaded baseline pass never saw.
     configCap.applyLive({
@@ -842,8 +841,7 @@ describe('mcp underlay reconcile (onLayersChanged)', () => {
       { base: streamable('http://localhost:9999/base') },
       { extraPlugins: [createConfigPlugin()] }
     );
-    const configCap =
-      engine.getCapability<DroneConfigCapability>('config')!;
+    const configCap = engine.getCapability<DroneConfigCapability>('config')!;
 
     configCap.applyLive({
       mcp: {
@@ -872,8 +870,7 @@ describe('mcp underlay reconcile (onLayersChanged)', () => {
       { base: streamable('http://localhost:9999/base') },
       { extraPlugins: [createConfigPlugin()] }
     );
-    const configCap =
-      engine.getCapability<DroneConfigCapability>('config')!;
+    const configCap = engine.getCapability<DroneConfigCapability>('config')!;
 
     // Drive the production trigger: an injector (the stand-in for the swarm
     // beacon injector) plus rebuild(), not applyLive().

@@ -62,10 +62,7 @@ describe('checkDistributableMcpEntry', () => {
   });
 
   it('refuses a deeper key', () => {
-    const result = checkDistributableMcpEntry(
-      'mcp.servers.foo.headers',
-      valid
-    );
+    const result = checkDistributableMcpEntry('mcp.servers.foo.headers', valid);
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.reason).toContain('whole entry');
