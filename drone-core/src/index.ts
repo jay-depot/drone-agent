@@ -110,6 +110,9 @@ export {
   KNOWN_CONFIG_KEYS,
   UNDERLAY_ALLOWLIST,
   isUnderlayAllowed,
+  MCP_SERVER_ENTRY_KEY_PATTERN,
+  McpEntryCheck,
+  checkDistributableMcpEntry,
   SECRET_REF_PATTERN,
   extractSecretRefs,
 } from './config-keys.js';
