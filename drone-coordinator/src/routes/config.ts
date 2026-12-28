@@ -5,10 +5,22 @@ import {
   UNDERLAY_ALLOWLIST,
 } from 'drone-core';
 import * as db from '../db/index.js';
-import { maskSecretValue } from '../mask.js';
+import { maskMcpServerEntry, maskSecretValue } from '../mask.js';
 import { buildDistributionEntries } from '../config-resolve.js';
 import { notifyConfigChanged } from '../beacon-ws.js';
 import { logger } from '../logger.js';
+
+/**
+ * Mask a config value for a read endpoint. MCP server entries need a deeper
+ * walk than the top-level `maskSecretValue` (their credentials live inside
+ * `headers`, `env`, and `auth`).
+ */
+function maskForRead(key: string, value: string, secret: boolean): string {
+  if (key.startsWith('mcp.servers.')) {
+    return maskMcpServerEntry(value, secret);
+  }
+  return secret ? maskSecretValue(value) : value;
+}
 
 export default function configRoutes(app: FastifyInstance) {
   // List all config entries. Secret values are masked on read.
@@ -16,7 +28,7 @@ export default function configRoutes(app: FastifyInstance) {
     const entries = db.listCoordinatorConfig();
     return entries.map(entry => ({
       key: entry.key,
-      value: entry.secret ? maskSecretValue(entry.value) : entry.value,
+      value: maskForRead(entry.key, entry.value, entry.secret),
       secret: entry.secret,
       description: entry.description ?? null,
       updatedAt: entry.updatedAt,
@@ -33,7 +45,7 @@ export default function configRoutes(app: FastifyInstance) {
       }
       return {
         key: entry.key,
-        value: entry.secret ? maskSecretValue(entry.value) : entry.value,
+        value: maskForRead(entry.key, entry.value, entry.secret),
         secret: entry.secret,
         description: entry.description ?? null,
         updatedAt: entry.updatedAt,
@@ -141,7 +153,7 @@ export default function configRoutes(app: FastifyInstance) {
     notifyConfigChanged();
     return {
       key: entry.key,
-      value: entry.secret ? maskSecretValue(entry.value) : entry.value,
+      value: maskForRead(entry.key, entry.value, entry.secret),
       secret: entry.secret,
       description: entry.description ?? null,
       updatedAt: entry.updatedAt,
