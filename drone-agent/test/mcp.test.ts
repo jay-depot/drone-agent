@@ -31,6 +31,7 @@ import {
   toToolResultContent,
   type DroneAgentConfig,
   type DroneConfigCapability,
+  type DroneMcpStreamableHttpServerConfig,
   type DronePersonaCapability,
   type DronePlugin,
   type DroneToolDescriptor,
@@ -806,7 +807,7 @@ describe('mcp underlay reconcile (onLayersChanged)', () => {
     }
   }
 
-  function streamable(url: string): Record<string, unknown> {
+  function streamable(url: string): DroneMcpStreamableHttpServerConfig {
     return { transport: 'streamable_http', url };
   }
 
@@ -859,8 +860,38 @@ describe('mcp underlay reconcile (onLayersChanged)', () => {
         servers: { second: streamable('http://localhost:9999/second') },
       },
     });
-    // Give the (ignored) second fire time to have connected if it were going to.
-    await new Promise(resolve => setTimeout(resolve, 200));
+    // The second fire's callback runs synchronously and returns on the latch,
+    // so it schedules no connect: the server is absent the moment applyLive
+    // returns. No sleep needed.
     expect(await statusOf(engine, 'second')).toBeUndefined();
+  });
+
+  it('connects an underlay-added server through the real rebuild() path', async () => {
+    globalThis.fetch = createMockFetch().fetch;
+    const engine = await bootWithServers(
+      { base: streamable('http://localhost:9999/base') },
+      { extraPlugins: [createConfigPlugin()] }
+    );
+    const configCap =
+      engine.getCapability<DroneConfigCapability>('config')!;
+
+    // Drive the production trigger: an injector (the stand-in for the swarm
+    // beacon injector) plus rebuild(), not applyLive().
+    configCap.registerInjector({
+      id: 'test-underlay',
+      precedence: 75,
+      inject: async () => ({
+        mcp: {
+          servers: { distributed: streamable('http://localhost:9999/dist') },
+        },
+      }),
+    });
+    await configCap.rebuild();
+
+    await waitForAsync(async () => {
+      const status = await statusOf(engine, 'distributed');
+      return status?.status === 'connected';
+    });
+    expect((await statusOf(engine, 'base')).status).toBe('connected');
   });
 });

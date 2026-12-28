@@ -49,13 +49,22 @@ export function maskScalar(raw: string): string {
  */
 const MASK_ALWAYS_HEADER = /^(authorization|.*-token|.*-key|x-api-key)$/i;
 
-function isStringRecord(value: unknown): value is Record<string, string> {
+function isPlainObject(value: unknown): value is Record<string, unknown> {
   return (
     typeof value === 'object' &&
     value !== null &&
-    !Array.isArray(value) &&
-    Object.values(value).every(v => typeof v === 'string')
+    !Array.isArray(value)
   );
+}
+
+/**
+ * Mask a single map entry. A string value is masked with `maskScalar` (so a
+ * whole-value `${VAR}` template survives); any non-string value (a nested
+ * object, an array, a number) is replaced with a full mask, because a
+ * credential could be nested inside it and its shape is not preserved on read.
+ */
+function maskMapValue(raw: unknown): unknown {
+  return typeof raw === 'string' ? maskScalar(raw) : '••••';
 }
 
 /**
@@ -68,6 +77,8 @@ function isStringRecord(value: unknown): value is Record<string, string> {
  *   - every `env` value when the row is secret;
  *   - `auth.clientSecret` always (`auth.clientId` is not a secret).
  * A whole-value `${VAR}` template survives via `maskScalar`'s pass-through.
+ * Masking is per value, so a non-string sibling in `headers`/`env` cannot
+ * disable masking for the whole map.
  */
 export function maskMcpServerEntry(value: string, isSecretRow: boolean): string {
   let parsed: unknown;
@@ -81,28 +92,26 @@ export function maskMcpServerEntry(value: string, isSecretRow: boolean): string 
   }
   const entry = { ...(parsed as Record<string, unknown>) };
 
-  if (isStringRecord(entry.headers)) {
-    const headers: Record<string, string> = {};
+  if (isPlainObject(entry.headers)) {
+    const headers: Record<string, unknown> = {};
     for (const [name, raw] of Object.entries(entry.headers)) {
       headers[name] =
-        isSecretRow || MASK_ALWAYS_HEADER.test(name) ? maskScalar(raw) : raw;
+        isSecretRow || MASK_ALWAYS_HEADER.test(name)
+          ? maskMapValue(raw)
+          : raw;
     }
     entry.headers = headers;
   }
 
-  if (isSecretRow && isStringRecord(entry.env)) {
-    const env: Record<string, string> = {};
+  if (isSecretRow && isPlainObject(entry.env)) {
+    const env: Record<string, unknown> = {};
     for (const [name, raw] of Object.entries(entry.env)) {
-      env[name] = maskScalar(raw);
+      env[name] = maskMapValue(raw);
     }
     entry.env = env;
   }
 
-  if (
-    typeof entry.auth === 'object' &&
-    entry.auth !== null &&
-    !Array.isArray(entry.auth)
-  ) {
+  if (isPlainObject(entry.auth)) {
     const auth = { ...(entry.auth as Record<string, unknown>) };
     if (typeof auth.clientSecret === 'string') {
       auth.clientSecret = maskScalar(auth.clientSecret);

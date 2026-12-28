@@ -467,6 +467,34 @@ describe('maskMcpServerEntry', () => {
       '${MCP_TOKEN}'
     );
   });
+
+  it('still masks a credential when a sibling header is not a string', () => {
+    const value = JSON.stringify({
+      headers: {
+        Authorization: 'Bearer sk-live-SECRET1234',
+        'X-Num': 5,
+      },
+    });
+    const masked = JSON.parse(maskMcpServerEntry(value, true)) as Record<
+      string,
+      unknown
+    >;
+    const headers = masked.headers as Record<string, unknown>;
+    expect(headers.Authorization).toBe('••••1234');
+    expect(headers['X-Num']).toBe('••••');
+  });
+
+  it('masks a nested object header value rather than passing it through', () => {
+    const value = JSON.stringify({
+      headers: { 'X-Auth': { token: 'sk-live-SECRET1234' } },
+    });
+    const masked = JSON.parse(maskMcpServerEntry(value, true)) as Record<
+      string,
+      unknown
+    >;
+    const headers = masked.headers as Record<string, unknown>;
+    expect(headers['X-Auth']).toBe('••••');
+  });
 });
 
 describe('Config secret-reference validation + distribution', () => {

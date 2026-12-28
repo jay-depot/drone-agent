@@ -515,6 +515,20 @@ export const mcpPlugin: DronePlugin = {
         if (underlayReconciled) {
           return;
         }
+        // Latch only when a fire actually has a server to connect, so an
+        // unrelated first fire (e.g. a plugin's `applyLive`) cannot consume the
+        // one shot and leave the underlay's servers unconnected. The latch is
+        // set synchronously, so a second fire cannot start a concurrent pass.
+        const cfg = getMcpConfig();
+        const hasUnconnected =
+          cfg.enabled &&
+          Object.entries(cfg.servers).some(
+            ([serverId, serverConfig]) =>
+              serverConfig !== null && !connections.has(serverId)
+          );
+        if (!hasUnconnected) {
+          return;
+        }
         underlayReconciled = true;
         void connectUnderlayServers();
       });
