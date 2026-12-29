@@ -294,6 +294,35 @@ describe('config plugin', () => {
       expect(shared.llm.active).toBe('openrouter/anthropic/claude-3.5-sonnet');
       expect(fired).toBe(1);
     });
+
+    it('propagates the mcp section onto the shared config', async () => {
+      const { projectDir } = await setupDirs();
+      process.chdir(projectDir);
+      const engine = createTestEngine({
+        plugins: [createConfigPlugin()],
+        config: createDefaultAgentConfig(),
+        logger: silentLogger(),
+      });
+      await engine.initialize();
+      const cap = engine.getCapability<DroneConfigCapability>('config')!;
+
+      cap.applyLive({
+        mcp: {
+          servers: {
+            remote: {
+              transport: 'streamable_http',
+              url: 'https://example.test/mcp',
+            },
+          },
+        },
+      });
+
+      const shared = engine.getConfig();
+      expect(shared.mcp.servers.remote).toEqual({
+        transport: 'streamable_http',
+        url: 'https://example.test/mcp',
+      });
+    });
   });
 
   describe('resolveUserConfigPath via options', () => {

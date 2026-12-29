@@ -25,7 +25,8 @@ warning per row and failure kind).
 The coordinator UI's **Config** page manages the allowed entries (global
 allowlist in `drone-core`'s `UNDERLAY_ALLOWLIST`): `providers.*` (whole-entry
 units), `llm.active`, `llm.reasoningLevel`, `compaction.enabled`,
-`compaction.strategy`, and `session.guardrail.*`. API keys and other secrets
+`compaction.strategy`, `session.guardrail.*`, and `mcp.servers.*` (whole-entry
+units; remote `streamable_http` servers only). API keys and other secrets
 are managed through the **Stored Secrets** manager (button at the top of the
 Config page) and referenced from settings via the distinct `${secret:NAME}`
 token — the coordinator resolves those tokens into the real stored values at

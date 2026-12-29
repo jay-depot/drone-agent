@@ -2,7 +2,11 @@
  * Configuration types and helpers for the swarm plugin.
  */
 
-import { isUnderlayAllowed, transformEnvVars } from 'drone-core';
+import {
+  checkDistributableMcpEntry,
+  isUnderlayAllowed,
+  transformEnvVars,
+} from 'drone-core';
 import { deepSet } from '../config/helpers.js';
 
 export type UnderlayResolution =
@@ -114,6 +118,7 @@ export class BeaconConfigInjector {
   private cachedConfig: Record<string, unknown> = {};
   private warnedUnparseableKeys = new Set<string>();
   private warnedUnresolvedKeys = new Set<string>();
+  private warnedInvalidKeys = new Set<string>();
   private readonly warn: (message: string) => void;
   private lastFetchedRows: Array<{ key: string; updatedAt: number }> = [];
   private readonly fetchImpl: typeof fetch;
@@ -163,6 +168,18 @@ export class BeaconConfigInjector {
         }
         if (!isUnderlayAllowed(entry.key)) {
           continue;
+        }
+        if (entry.key.startsWith('mcp.servers.')) {
+          const check = checkDistributableMcpEntry(entry.key, parsed);
+          if (!check.ok) {
+            if (!this.warnedInvalidKeys.has(entry.key)) {
+              this.warnedInvalidKeys.add(entry.key);
+              this.warn(
+                `Dropping underlay entry "${entry.key}": ${check.reason}`
+              );
+            }
+            continue;
+          }
         }
         const resolution = resolveEnvTemplates(entry.key, parsed);
         if (!resolution.ok) {

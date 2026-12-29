@@ -97,6 +97,7 @@ export const KNOWN_CONFIG_KEYS: string[] = [
  * - `llm.active`, `llm.reasoningLevel`
  * - `compaction.enabled`, `compaction.strategy`
  * - `session.guardrail.*` — any guardrail sub-key
+ * - `mcp.servers.*` — any MCP server entry, treated as a whole-entry unit
  *
  * Matching uses `*` as a single wildcard segment (any suffix).
  */
@@ -107,6 +108,7 @@ export const UNDERLAY_ALLOWLIST: string[] = [
   'compaction.enabled',
   'compaction.strategy',
   'session.guardrail.*',
+  'mcp.servers.*',
 ];
 
 /**
@@ -122,6 +124,62 @@ export function isUnderlayAllowed(key: string): boolean {
     }
     return key === pattern;
   });
+}
+
+/**
+ * Matches a whole-entry MCP server key: `mcp.servers.<id>` with no further
+ * segments. A deeper key (e.g. `mcp.servers.foo.headers`) is not distributable:
+ * `mcp.servers` merges one level with whole-entry replacement, so a partial
+ * write would produce an entry that cannot connect.
+ */
+export const MCP_SERVER_ENTRY_KEY_PATTERN = /^mcp\.servers\.[^.]+$/;
+
+/** Result of {@link checkDistributableMcpEntry}. */
+export type McpEntryCheck = { ok: true } | { ok: false; reason: string };
+
+/**
+ * Validate a distributed MCP server entry. This is the ONE shared rule that
+ * both the coordinator (reject at save time, HTTP 400) and the agent (skip at
+ * underlay-ingest time) call, so the beacon-local config route is gated too.
+ *
+ * A key that is not under `mcp.servers.` passes (the caller applies the rule
+ * only to MCP server rows). A distributable entry must be a whole-entry key
+ * (`mcp.servers.<id>`), a JSON object, a `streamable_http` transport, and
+ * carry a non-empty `url`. A stdio entry (`command`/`args`) is refused: a
+ * distributed stdio entry would make every agent run a command.
+ */
+export function checkDistributableMcpEntry(
+  key: string,
+  value: unknown
+): McpEntryCheck {
+  if (!key.startsWith('mcp.servers.')) {
+    return { ok: true };
+  }
+  if (!MCP_SERVER_ENTRY_KEY_PATTERN.test(key)) {
+    return {
+      ok: false,
+      reason:
+        'an MCP server entry must be a whole entry (mcp.servers.<id>); deeper keys are not distributable',
+    };
+  }
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return { ok: false, reason: 'value is not a JSON object' };
+  }
+  const entry = value as Record<string, unknown>;
+  if ('command' in entry || 'args' in entry) {
+    return {
+      ok: false,
+      reason:
+        'stdio MCP servers are not distributable; only streamable_http servers are',
+    };
+  }
+  if (entry.transport !== 'streamable_http') {
+    return { ok: false, reason: "transport must be 'streamable_http'" };
+  }
+  if (typeof entry.url !== 'string' || entry.url.trim() === '') {
+    return { ok: false, reason: 'url must be a non-empty string' };
+  }
+  return { ok: true };
 }
 
 /**

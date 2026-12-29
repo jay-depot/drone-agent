@@ -2,7 +2,7 @@ import { describe, expect, it, beforeEach, afterEach } from 'vitest';
 import { setupDb, teardownDb } from '../setup.js';
 import { buildTestApp } from '../app-helper.js';
 import type { FastifyInstance } from 'fastify';
-import { maskSecretValue } from '../../src/mask.js';
+import { maskMcpServerEntry, maskSecretValue } from '../../src/mask.js';
 import {
   upsertCoordinatorConfig,
   getCoordinatorConfig,
@@ -234,6 +234,80 @@ describe('CoordinatorConfig Routes', () => {
     expect(res.statusCode).toBe(200);
   });
 
+  it('PUT /api/config/:key accepts a valid streamable_http MCP server entry', async () => {
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/api/config/mcp.servers.remote',
+      payload: {
+        value: JSON.stringify({
+          transport: 'streamable_http',
+          url: 'https://example.test/mcp',
+        }),
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(getCoordinatorConfig('mcp.servers.remote')).toBeDefined();
+  });
+
+  it('PUT /api/config/:key rejects a deep mcp.servers key with 400', async () => {
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/api/config/mcp.servers.remote.headers',
+      payload: { value: JSON.stringify({ Authorization: 'Bearer x' }) },
+    });
+    expect(res.statusCode).toBe(400);
+    const body = JSON.parse(res.body) as { error: string };
+    expect(body.error).toContain('whole entry');
+    expect(getCoordinatorConfig('mcp.servers.remote.headers')).toBeUndefined();
+  });
+
+  it('PUT /api/config/:key rejects a stdio MCP entry with 400', async () => {
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/api/config/mcp.servers.local',
+      payload: {
+        value: JSON.stringify({ command: 'node', args: ['server.js'] }),
+      },
+    });
+    expect(res.statusCode).toBe(400);
+    const body = JSON.parse(res.body) as { error: string };
+    expect(body.error).toContain('stdio');
+    expect(getCoordinatorConfig('mcp.servers.local')).toBeUndefined();
+  });
+
+  it('PUT /api/config/:key rejects an MCP entry with no url with 400', async () => {
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/api/config/mcp.servers.remote',
+      payload: { value: JSON.stringify({ transport: 'streamable_http' }) },
+    });
+    expect(res.statusCode).toBe(400);
+    const body = JSON.parse(res.body) as { error: string };
+    expect(body.error).toContain('url');
+  });
+
+  it('PUT /api/config/:key rejects a non-object MCP value with 400', async () => {
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/api/config/mcp.servers.remote',
+      payload: { value: JSON.stringify('nope') },
+    });
+    expect(res.statusCode).toBe(400);
+    const body = JSON.parse(res.body) as { error: string };
+    expect(body.error).toContain('not a JSON object');
+  });
+
+  it('PUT /api/config/:key rejects an unparseable MCP value with 400', async () => {
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/api/config/mcp.servers.remote',
+      payload: { value: '{ "transport": "streamable_http", }' },
+    });
+    expect(res.statusCode).toBe(400);
+    const body = JSON.parse(res.body) as { error: string };
+    expect(body.error).toContain('must be a JSON object');
+  });
+
   it('PUT /api/config/:key keeps the write-only secret sentinel for providers rows', async () => {
     upsertCoordinatorConfig({
       key: 'providers.legacy',
@@ -304,6 +378,122 @@ describe('maskSecretValue', () => {
 
   it('masks strings that only embed a template mid-string', () => {
     expect(maskSecretValue('prefix ${VAR}')).toBe('••••VAR}');
+  });
+});
+
+describe('maskMcpServerEntry', () => {
+  it('masks every headers and env value when the row is secret', () => {
+    const value = JSON.stringify({
+      transport: 'streamable_http',
+      url: 'https://example.test/mcp',
+      headers: { 'X-Custom': 'plainvalue-1234' },
+      env: { TOKEN: 'envvalue-5678' },
+    });
+    const masked = JSON.parse(maskMcpServerEntry(value, true)) as Record<
+      string,
+      unknown
+    >;
+    expect((masked.headers as Record<string, string>)['X-Custom']).toBe(
+      '••••1234'
+    );
+    expect((masked.env as Record<string, string>).TOKEN).toBe('••••5678');
+    expect(masked.url).toBe('https://example.test/mcp');
+  });
+
+  it('masks an Authorization header even on a non-secret row', () => {
+    const value = JSON.stringify({
+      transport: 'streamable_http',
+      url: 'https://example.test/mcp',
+      headers: {
+        Authorization: 'Bearer sk-live-abcd1234',
+        'X-Trace': 'keep-me',
+      },
+    });
+    const masked = JSON.parse(maskMcpServerEntry(value, false)) as Record<
+      string,
+      unknown
+    >;
+    const headers = masked.headers as Record<string, string>;
+    expect(headers.Authorization).toBe('••••1234');
+    expect(headers['X-Trace']).toBe('keep-me');
+  });
+
+  it('masks a *-key header on a non-secret row', () => {
+    const value = JSON.stringify({
+      headers: { 'x-api-key': 'secretvalue-9999' },
+    });
+    const masked = JSON.parse(maskMcpServerEntry(value, false)) as Record<
+      string,
+      unknown
+    >;
+    expect((masked.headers as Record<string, string>)['x-api-key']).toBe(
+      '••••9999'
+    );
+  });
+
+  it('leaves a non-secret env value alone', () => {
+    const value = JSON.stringify({
+      env: { PATH: '/usr/bin' },
+    });
+    const masked = JSON.parse(maskMcpServerEntry(value, false)) as Record<
+      string,
+      unknown
+    >;
+    expect((masked.env as Record<string, string>).PATH).toBe('/usr/bin');
+  });
+
+  it('masks auth.clientSecret but not auth.clientId', () => {
+    const value = JSON.stringify({
+      auth: { enabled: true, clientId: 'public-id', clientSecret: 'shh-1234' },
+    });
+    const masked = JSON.parse(maskMcpServerEntry(value, false)) as Record<
+      string,
+      unknown
+    >;
+    const auth = masked.auth as Record<string, string>;
+    expect(auth.clientSecret).toBe('••••1234');
+    expect(auth.clientId).toBe('public-id');
+  });
+
+  it('preserves a whole-value ${VAR} header template', () => {
+    const value = JSON.stringify({
+      headers: { Authorization: '${MCP_TOKEN}' },
+    });
+    const masked = JSON.parse(maskMcpServerEntry(value, true)) as Record<
+      string,
+      unknown
+    >;
+    expect((masked.headers as Record<string, string>).Authorization).toBe(
+      '${MCP_TOKEN}'
+    );
+  });
+
+  it('still masks a credential when a sibling header is not a string', () => {
+    const value = JSON.stringify({
+      headers: {
+        Authorization: 'Bearer sk-live-SECRET1234',
+        'X-Num': 5,
+      },
+    });
+    const masked = JSON.parse(maskMcpServerEntry(value, true)) as Record<
+      string,
+      unknown
+    >;
+    const headers = masked.headers as Record<string, unknown>;
+    expect(headers.Authorization).toBe('••••1234');
+    expect(headers['X-Num']).toBe('••••');
+  });
+
+  it('masks a nested object header value rather than passing it through', () => {
+    const value = JSON.stringify({
+      headers: { 'X-Auth': { token: 'sk-live-SECRET1234' } },
+    });
+    const masked = JSON.parse(maskMcpServerEntry(value, true)) as Record<
+      string,
+      unknown
+    >;
+    const headers = masked.headers as Record<string, unknown>;
+    expect(headers['X-Auth']).toBe('••••');
   });
 });
 
