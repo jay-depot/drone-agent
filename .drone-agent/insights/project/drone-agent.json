@@ -2092,5 +2092,9 @@
   {
     "timestamp": "2026-12-29T04:55:17.346Z",
     "insight": "Test-harness design that paid off: extending the wire-level fake LSP server (`lsp-fake-server.mjs`) to append `{ pid, params }` as JSON lines on `initialize` let the project-root test assert the exact `rootUri`/`workspaceFolders` sent to the server — i.e., it asserted the actual handshake bytes, not a mock. Append (not overwrite) was necessary because several spawns share one scenario dir. This is the \"assert against the real implementation at least once\" principle: the root-aware handshake is a cross-process contract, so the test reads what the child process actually received."
+  },
+  {
+    "timestamp": "2026-12-29T20:57:18.783Z",
+    "insight": "Resettable-VM recipe for this project/host (validated by recon, plan-vm-image-setup-testing): rootless QEMU/KVM works because /dev/kvm is world-writable and nested KVM is on, so -enable-kvm + slirp run as the user with no libvirt/daemon/root. Two reusable techniques: (1) cloud-init NoCloud delivered over HTTP with `-smbios type=1,serial=ds=nocloud-net;s=http://10.0.2.2:PORT/` avoids genisoimage/cloud-localds entirely, so the host needs only qemu-base; (2) a qcow2 backing-file overlay (`qemu-img create -F qcow2 -b base.qcow2 overlay.qcow2`) gives a one-command whole-disk reset that is instant and costs no space at rest. Constraint: drone sessions cannot sudo on this host, so `pacman -S qemu-base` is an operator step; and the project's services are user-scoped systemd units (README:68), so a container (no init/per-user systemd) cannot test that requirement."
   }
 ]
