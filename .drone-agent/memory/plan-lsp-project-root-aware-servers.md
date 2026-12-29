@@ -5,7 +5,7 @@ tags:
   - lsp
   - drone-agent
 created: 2026-12-29T04:30:50.340Z
-updated: 2026-12-29T04:30:50.340Z
+updated: 2026-12-29T04:55:11.459Z
 ---
 
 # Plan — LSP project-root-aware servers (start project-oriented servers at the correct root)
@@ -353,3 +353,74 @@ the removed text). Revert one test at a time to prove each new test discriminate
   shows both, with the B root named.
 - `git diff --stat` shows no change to packages other than `drone-core` and `drone-agent` (plus
   docs).
+
+---
+
+## COMPLETION SUMMARY (executed 2026-12-28, commit `d3b85c29`, branch `rc/beta-1`)
+
+All 10 steps executed. The plan was followed as written; one in-plan gap was closed (see below).
+
+### What shipped
+
+- `drone-core/src/lsp-types.ts` — `DroneLspServerState` gained `root?: string`.
+- `server/helpers.ts` — new `resolveProjectRoot(startDir, markers)` (walk up, stop at fs root;
+  empty markers → undefined) and `isUnder(child, root)` (path-boundary aware).
+- `server/types.ts` — `ServerRuntime` gained `serverId`, `root`, `projectOriented`.
+- `server/runtime-factory.ts` — signature is now
+  `createRuntimeFromConfig(runtimeId, serverId, language, config, resolved, root, projectOriented, hooks)`.
+  `initializeClient` uses `runtime.root` for `rootUri` + `workspaceFolders`; spawn `cwd = cacheDir ?? root`;
+  `workspaceRoot` removed from `RuntimeFactoryHooks`; state seed carries `root`.
+- `server/documents.ts` — `SyncRuntime` gained `root`; `syncServerDocuments(runtime, isConnected)`
+  drops the `workspaceRoot` param and walks `runtime.root`.
+- `server.ts` — `runtimeKey`; root-aware `findRuntimeForFile` (containment for project-oriented);
+  `resolveRootForFile` + `attemptStartServerForFile` returning `{ started, missingRootPatterns? }`;
+  D4 refusal in `requireRuntimeForFile` (`No LSP project root found for <file> (looked for: …).`);
+  keyed `startDedup`/`crashGuard`; `getAvailableServers`/`preinstallKnownServers` dedupe by
+  `runtime.serverId`; `renderDiagnosticsPrompt` absolute-path fallback for out-of-workspace files;
+  `workspaceRoot` exposed on the manager object.
+- `server/manager-types.ts` — `ServerManager` gained `workspaceRoot`.
+- `plugin.ts` — new exported `formatServerStatusLine(state, workspaceRoot)` used by the `lsp-status`
+  fragment to show the root of a non-workspace runtime.
+
+### Gap closed (not in the original plan text)
+
+The plan's eager-start step (6f) only said "pass root = workspaceRoot". But a *configured*
+project-oriented server was being eager-started at a marker-less CWD, producing exactly the
+wrong-rooted server the change exists to prevent — the two-project test surfaced this as a third,
+rootless runtime. Fix: the eager path now skips a configured project-oriented server unless the
+workspace root itself carries one of its markers (`workspaceHasMarkers(workspaceRoot, patterns)`),
+matching the gate the known-spec eager path already had. Consequence recorded in ADR 337.
+
+### Tests
+
+- NEW `drone-agent/test/lsp-project-root.test.ts` (13 tests): `resolveProjectRoot` (dir, ancestor,
+  none, multiple patterns, empty list), `isUnder` (self, descendant, sibling/parent, shared-string
+  prefix), and four ServerManager integration cases (root at nearest marker with the recorded
+  initialize `rootUri`/`workspaceFolders`; no-marker refusal; two isolated runtimes; ambient
+  unchanged).
+- `test/lsp-fake-server.{ts,mjs}` gained `recordInitialize` → appends `{ pid, params }` JSON lines
+  to `initialize-params.jsonl` in the scenario dir (append, so multiple spawns in one scenario dir
+  are all captured).
+- `test/lsp-server-lifecycle.test.ts`: fixed the "eager-starts" fixture (marker now at the
+  workspace root) and added "does not eager-start a configured project-oriented server when the
+  workspace lacks its marker".
+- `test/lsp-plugin.test.ts`: three `formatServerStatusLine` cases.
+- `test/lsp-ergonomics.test.ts`: added `workspaceRoot: ''` to the `ServerManager` mock (the test
+  type-check caught the missing required field).
+
+### Validation (all green)
+
+- `pnpm -r run build` clean; `pnpm run typecheck` clean (incl. `tsc -p tsconfig.test.json`).
+- `pnpm run lint` clean; LSP diagnostics clean on every changed file.
+- `pnpm run test`: **5546 passed / 19 skipped / 0 failed**. (An initial run failed one TUI test,
+  `multiline-text-input.test.tsx` "renders cursor at end of a non-last line" — a pre-existing
+  flake, untouched by this work; it passes in isolation and on the second full run.)
+- Revert-and-prove (each discriminates): reverting the containment guard → "two isolated runtimes"
+  fails; reverting the D4 throw → "refuses to start … when no marker exists" fails; reverting the
+  eager gate → "does not eager-start … when the workspace lacks its marker" fails; reverting the
+  handshake root to `process.cwd()` → "roots a project-oriented server at the nearest marker" fails.
+  All four restored from `/tmp/lsp-revert-proof/` backups and re-verified.
+
+### Files touched
+
+19 files, +906/−97. Packages: `drone-core`, `drone-agent` (plus docs). No other package changed.

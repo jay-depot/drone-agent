@@ -2076,5 +2076,21 @@
   {
     "timestamp": "2026-12-28T21:33:49.226Z",
     "insight": "A wiki page's summary of a change's SIZE is as unreliable as its summary of behaviour, and it fails in the same way: the page said adding mcp.servers.* to the underlay allowlist was \"one array element plus the UI mirror\", but the live repo had three plumbing blockers underneath (applyLiveSectionsInto drops the mcp section; the MCP plugin captures mcp at register time; the plugin connects in onPluginsLoaded, before the underlay applies). A page that says a change is small must be checked against the code before it is used to plan, for the same reason a page that says a capability exists must be checked: neither claim is visible to the type checker, the linter, or the tests."
+  },
+  {
+    "timestamp": "2026-12-29T04:55:17.316Z",
+    "insight": "LSP project-root-aware servers (ADR 337, commit d3b85c29): the plan text had a real gap that only a test exposed. Step 6f (\"eager start: pass root = workspaceRoot\") omitted that a *configured* project-oriented server was being eager-started at a marker-less CWD — the exact wrong-rooted server the change exists to prevent. The new \"two projects, two isolated runtimes\" test surfaced it as a spurious third runtime. Fix: gate the configured eager path on `workspaceHasMarkers(workspaceRoot, patterns)`, matching the gate the known-spec eager path already had. Lesson: when a plan changes how a shared resource is keyed or rooted, enumerate EVERY path that creates that resource — the bug was in a second creation path the plan didn't name."
+  },
+  {
+    "timestamp": "2026-12-29T04:55:17.325Z",
+    "insight": "`file__apply_diff` was unreliable for multi-hunk patches this session: a well-formed patch with two `@@` hunks repeatedly reported \"The old code was not found in any form\" even though the context was correct (verified by re-reading). Applying one hunk per call worked every time. Separately, one hunk whose `+` lines were omitted (I sent only the removal) deleted a function header with no replacement, silently corrupting the file until typecheck caught it. Workarounds that worked: (1) one hunk per `apply_diff` call; (2) verify each change by grepping the file for the new text immediately after; (3) for a large contiguous region rewrite, use an anchored node script (find start/end anchors, assert both present, splice) rather than a giant patch. This is the same failure class noted in project principle \"A tool can report success and write nothing\" — here it is worse: a partial/ambiguous hunk can delete code."
+  },
+  {
+    "timestamp": "2026-12-29T04:55:17.337Z",
+    "insight": "Adding a required field to a shared interface (`ServerManager.workspaceRoot`) broke a hand-written test double that the normal gates missed: `pnpm -r run build` and `vitest` both passed, and only `tsc -p tsconfig.test.json` caught the mock cast to `ServerManager` missing the new field. This reconfirms ADR 299's standing rule (test files are type-checked only by the explicit test tsconfig) and the project principle about sweeping every implementer, consumer, and test mock when changing a shared interface. Grepping for the interface name in tests found the double quickly (one occurrence, `lsp-ergonomics.test.ts`)."
+  },
+  {
+    "timestamp": "2026-12-29T04:55:17.346Z",
+    "insight": "Test-harness design that paid off: extending the wire-level fake LSP server (`lsp-fake-server.mjs`) to append `{ pid, params }` as JSON lines on `initialize` let the project-root test assert the exact `rootUri`/`workspaceFolders` sent to the server — i.e., it asserted the actual handshake bytes, not a mock. Append (not overwrite) was necessary because several spawns share one scenario dir. This is the \"assert against the real implementation at least once\" principle: the root-aware handshake is a cross-process contract, so the test reads what the child process actually received."
   }
 ]
