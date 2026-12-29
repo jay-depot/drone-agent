@@ -16,6 +16,9 @@
  * (the parent harness uses it as the spawn barrier).
  */
 
+import { appendFileSync } from 'node:fs';
+import path from 'node:path';
+
 const scenarioPath = process.argv[2];
 const scenario = JSON.parse(
   await import('node:fs/promises').then(fs => fs.readFile(scenarioPath, 'utf8'))
@@ -42,6 +45,16 @@ function handle(message) {
     return;
   }
   if (message.method === 'initialize') {
+    if (scenario.recordInitialize) {
+      try {
+        appendFileSync(
+          path.join(path.dirname(scenarioPath), 'initialize-params.jsonl'),
+          `${JSON.stringify({ pid: process.pid, params: message.params ?? {} })}\n`
+        );
+      } catch {
+        // Recording is best-effort; never block the protocol.
+      }
+    }
     if (scenario.respondToInitialize) {
       frame({
         jsonrpc: '2.0',

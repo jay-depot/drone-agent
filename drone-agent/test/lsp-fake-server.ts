@@ -27,6 +27,12 @@ export type FakeLspScenario = {
   exitOnMethod?: string;
   hangOnMethod?: string;
   results?: Record<string, unknown>;
+  /**
+   * When true, each `initialize` request appends a JSON line
+   * `{ pid, params }` to `initialize-params.jsonl` in the scenario dir.
+   * Lets a test assert the handshake rootUri/workspaceFolders.
+   */
+  recordInitialize?: boolean;
 };
 
 export type FakeLspServer = {

@@ -52,7 +52,7 @@ wrong-rooted server.
   ambient OR the file is under the runtime's root). This keeps one server for a whole workspace,
   including nested packages. It is the pragmatic form of "nearest marker". If strict per-file
   nearest is wanted later, change `findRuntimeForFile` to compare `resolveProjectRoot(dirname(file),
-  patterns) === runtime.root` instead of containment.
+patterns) === runtime.root` instead of containment.
 - D4. Fallback (call it "A"): a project-oriented file with no marker above it starts NO server.
   `startServerForFile` returns `false`, `requireRuntimeForFile` throws
   `No LSP project root found for <file> (looked for: <patterns>).` and the manager logs a warning.
@@ -69,6 +69,7 @@ wrong-rooted server.
 ## Files
 
 Change list:
+
 - `drone-core/src/lsp-types.ts` — add `root?: string` to `DroneLspServerState`.
 - `drone-agent/src/plugins/lsp/server/helpers.ts` — add `resolveProjectRoot` and `isUnder`.
 - `drone-agent/src/plugins/lsp/server/types.ts` — add `serverId`, `root`, `projectOriented` to
@@ -89,18 +90,23 @@ Change list:
 
 ## Steps
 
-### Step 1 — drone-core: add `root` to the server state  (agent: coder)
+### Step 1 — drone-core: add `root` to the server state (agent: coder)
+
 File: `drone-core/src/lsp-types.ts`.
 Add the field to `DroneLspServerState`:
+
 ```ts
 /** Absolute project root this server instance serves. Absent on legacy rows. */
 root?: string;
 ```
+
 The state is not schema-validated, so no schema change is needed.
 Run `pnpm -r run build` after this step (dependents resolve `drone-core` from `dist/`).
 
-### Step 2 — helpers: root discovery and containment  (agent: coder)
+### Step 2 — helpers: root discovery and containment (agent: coder)
+
 File: `drone-agent/src/plugins/lsp/server/helpers.ts`. Reuse the existing `workspaceHasMarkers`.
+
 ```ts
 /** Nearest ancestor dir of startDir that holds a marker. startDir is tested first. */
 export async function resolveProjectRoot(
@@ -123,16 +129,20 @@ export function isUnder(childPath: string, rootPath: string): boolean {
 }
 ```
 
-### Step 3 — runtime type: carry the root  (agent: coder)
+### Step 3 — runtime type: carry the root (agent: coder)
+
 File: `drone-agent/src/plugins/lsp/server/types.ts`. Add to `ServerRuntime`:
+
 ```ts
-serverId: string;          // bare spec id, e.g. 'typescript'
-root: string;              // absolute project root this instance serves
-projectOriented: boolean;  // true when effective rootPatterns is not empty
+serverId: string; // bare spec id, e.g. 'typescript'
+root: string; // absolute project root this instance serves
+projectOriented: boolean; // true when effective rootPatterns is not empty
 ```
 
-### Step 4 — runtime factory: root-driven handshake and spawn  (agent: coder)
+### Step 4 — runtime factory: root-driven handshake and spawn (agent: coder)
+
 File: `drone-agent/src/plugins/lsp/server/runtime-factory.ts`.
+
 - Change the signature:
   `createRuntimeFromConfig(serverId, language, config, resolved, root, projectOriented, hooks)`.
 - Set `serverId`, `root`, `projectOriented` on the returned runtime (both the tcp and stdio paths).
@@ -142,17 +152,21 @@ File: `drone-agent/src/plugins/lsp/server/runtime-factory.ts`.
 - Remove `workspaceRoot` from `RuntimeFactoryHooks` (it is now per-runtime) and remove its
   assignment in `server.ts`.
 
-### Step 5 — documents: sync under the runtime root  (agent: coder)
+### Step 5 — documents: sync under the runtime root (agent: coder)
+
 File: `drone-agent/src/plugins/lsp/server/documents.ts`.
+
 - `SyncRuntime` gains `root: string`.
 - `syncServerDocuments(runtime, isConnected)` drops the `workspaceRoot` parameter and uses
   `runtime.root` in the `collectWorkspaceFiles` call.
 - Update the call site in `server.ts`: `syncServerDocumentsImpl(runtime, () => ...)`.
 
-### Step 6 — manager: keying, discovery, matching, fallback  (agent: coder)
+### Step 6 — manager: keying, discovery, matching, fallback (agent: coder)
+
 File: `drone-agent/src/plugins/lsp/server.ts`. This is the core change.
 
 6a. Key helper:
+
 ```ts
 function runtimeKey(serverId: string, root: string): string {
   return root === workspaceRoot ? serverId : `${serverId}@${root}`;
@@ -167,9 +181,11 @@ Compute `key = runtimeKey(serverId, root)`. Use `key` for `startDedup.run`, the 
 state with `root`.
 
 6c. `findRuntimeForFile(filePath)`: add the containment test.
+
 ```ts
 for (const runtime of serverRuntimes.values()) {
-  if ((serverStates.get(runtime.id)?.status ?? 'connecting') !== 'connected') continue;
+  if ((serverStates.get(runtime.id)?.status ?? 'connecting') !== 'connected')
+    continue;
   if (!runtime.fileExtensions.includes(ext)) continue;
   if (runtime.projectOriented && !isUnder(filePath, runtime.root)) continue;
   return runtime;
@@ -177,6 +193,7 @@ for (const runtime of serverRuntimes.values()) {
 ```
 
 6d. `startServerForFile(filePath)`: discover the root, then start or refuse.
+
 ```ts
 const ext = path.extname(filePath).toLowerCase();
 if (!ext) return false;
@@ -186,27 +203,46 @@ if (configured) {
   const language = configured.config.language ?? configured.serverId;
   const spec = getKnownServerSpec(language);
   const patterns = configured.config.rootPatterns ?? spec?.rootPatterns ?? [];
-  const root = patterns.length === 0
-    ? workspaceRoot
-    : await resolveProjectRoot(path.dirname(filePath), patterns);
+  const root =
+    patterns.length === 0
+      ? workspaceRoot
+      : await resolveProjectRoot(path.dirname(filePath), patterns);
   if (!root) {
-    logger.warn(`lsp: no project root for ${filePath} (looked for ${patterns.join(', ')})`);
+    logger.warn(
+      `lsp: no project root for ${filePath} (looked for ${patterns.join(', ')})`
+    );
     return false;
   }
-  return startCandidate(configured.serverId, language, configured.config, spec, root);
+  return startCandidate(
+    configured.serverId,
+    language,
+    configured.config,
+    spec,
+    root
+  );
 }
 
 const spec = KNOWN_SERVER_SPECS.find(s =>
-  s.fileExtensions.some(fe => fe.toLowerCase() === ext));
+  s.fileExtensions.some(fe => fe.toLowerCase() === ext)
+);
 if (!spec) return false;
-const root = spec.rootPatterns.length === 0
-  ? workspaceRoot
-  : await resolveProjectRoot(path.dirname(filePath), spec.rootPatterns);
+const root =
+  spec.rootPatterns.length === 0
+    ? workspaceRoot
+    : await resolveProjectRoot(path.dirname(filePath), spec.rootPatterns);
 if (!root) {
-  logger.warn(`lsp: no project root for ${filePath} (looked for ${spec.rootPatterns.join(', ')})`);
+  logger.warn(
+    `lsp: no project root for ${filePath} (looked for ${spec.rootPatterns.join(', ')})`
+  );
   return false;
 }
-return startCandidate(spec.id, spec.language, knownSpecToConfig(spec), spec, root);
+return startCandidate(
+  spec.id,
+  spec.language,
+  knownSpecToConfig(spec),
+  spec,
+  root
+);
 ```
 
 6e. `requireRuntimeForFile(filePath)`: keep the demand-start, then change the throw to name the
@@ -219,11 +255,13 @@ computed `projectOriented` to `createRuntimeFromConfig`. Keep the key `candidate
 because `root === workspaceRoot`). Seed state with `root: workspaceRoot`.
 
 6g. De-duplication fixes (required once keys are compound):
+
 - `getAvailableServers`: `const running = new Set([...serverRuntimes.values()].map(r => r.serverId));`
 - `preinstallKnownServers`: `const skip = new Set([...serverRuntimes.values()].map(r => r.serverId), ...Object.keys(lspConfig.servers));`
 
 6h. `renderDiagnosticsPrompt`: show a workspace-relative path when the file is under
 `workspaceRoot`, otherwise the absolute path:
+
 ```ts
 const relativePath = isUnder(diagnostic.filePath, workspaceRoot)
   ? path.relative(workspaceRoot, diagnostic.filePath) || diagnostic.filePath
@@ -233,17 +271,22 @@ const relativePath = isUnder(diagnostic.filePath, workspaceRoot)
 6i. Return `workspaceRoot` on the manager object (for the fragment): add `workspaceRoot` to
 `ServerManager` in `manager-types.ts` and to the returned object.
 
-### Step 7 — fragment: show the root  (agent: coder)
+### Step 7 — fragment: show the root (agent: coder)
+
 File: `drone-agent/src/plugins/lsp/plugin.ts`.
+
 ```ts
 const serverLines = states.map(s => {
-  const suffix = s.root && s.root !== server.workspaceRoot ? ` (${s.root})` : '';
+  const suffix =
+    s.root && s.root !== server.workspaceRoot ? ` (${s.root})` : '';
   return `${s.language}: ${s.status}${suffix}`;
 });
 ```
+
 Keep the rest of the fragment.
 
-### Step 8 — tests  (agent: tester)
+### Step 8 — tests (agent: tester)
+
 - NEW `drone-agent/test/lsp-project-root.test.ts`: `resolveProjectRoot` and `isUnder`.
   Cases: marker in the start dir; marker in an ancestor dir; no marker (undefined); several
   patterns; walk stops at the filesystem root.
@@ -260,7 +303,8 @@ Keep the rest of the fragment.
 - Update existing tests that assert `states[0]?.id` for the workspace-root server (still the bare
   id) and any test that assumed extension-only matching for a project-oriented spec.
 
-### Step 9 — docs and ADR  (agent: coder)
+### Step 9 — docs and ADR (agent: coder)
+
 - New `docs/adr/337-lsp-project-root-aware-servers.md`. Record: the single-CWD-root defect; D1
   lazy discovery; D2 nearest marker; D3 containment matching; D4 no-marker refusal; D5 per-key
   crash guard; D6 ambient unchanged. Related: ADR 199, 102, 162, 114.
@@ -270,7 +314,8 @@ Keep the rest of the fragment.
   server.
 - `docs/agents/`: add one line to the LSP/testing note if a suitable page exists.
 
-### Step 10 — check the work against the validation criteria  (agent: reviewer)
+### Step 10 — check the work against the validation criteria (agent: reviewer)
+
 Run every item in the Validation Criteria section. Re-read each changed file after linting
 (prettier reflows files). Confirm each change is present (search the file for the new text and for
 the removed text). Revert one test at a time to prove each new test discriminates.
@@ -286,8 +331,8 @@ the removed text). Revert one test at a time to prove each new test discriminate
 5. Step 8 after Steps 1–7.
 6. Step 9 after Step 8.
 7. Step 10 last.
-Steps 1–3 are independent of each other and can run in parallel. Steps 4 and 5 are independent of
-each other. Steps 8 and 9 can run in parallel after Step 7.
+   Steps 1–3 are independent of each other and can run in parallel. Steps 4 and 5 are independent of
+   each other. Steps 8 and 9 can run in parallel after Step 7.
 
 ## Validation criteria
 

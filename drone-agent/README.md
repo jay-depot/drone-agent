@@ -108,6 +108,8 @@ LSP tools available:
 
 The plugin ships specs for 14 language servers (TypeScript/JavaScript, Python, Rust, Go, Lua, Shell, YAML, JSON, Dockerfile, TOML, CSS, HTML, Svelte, PHP). Servers start lazily: servers you configure explicitly start when a root marker matches, and the built-in ambient specs start on demand when a matching file is touched.
 
+**Project roots.** A project-oriented server (TypeScript, Python, Rust, Go, Lua, Svelte, PHP) serves one project. When you touch a file outside the launched directory, the plugin walks up from that file to the nearest directory holding one of the server's root markers (a `tsconfig.json`, `pyproject.toml`, `Cargo.toml`, and so on) and starts a server rooted there, so the server gets the right project model. Two projects get two separate servers. If no marker is found above the file, no server starts and the tool reports `No LSP project root found`. Ambient servers (Shell, YAML, JSON, Dockerfile, TOML, CSS, HTML) are per-file and always root at the launched directory.
+
 If drone-agent spawns a language server itself, that server exits when drone-agent exits. If drone-agent connects to an externally managed server, it leaves that server running.
 
 #### Auto-installing language servers

@@ -8,6 +8,8 @@ export type SyncRuntime = {
   id: string;
   language: string;
   fileExtensions: string[];
+  /** Absolute project root this runtime serves; syncs files under it. */
+  root: string;
   client: {
     notify: (method: string, params?: unknown) => void;
   };
@@ -21,7 +23,6 @@ export type SyncRuntime = {
  */
 export async function syncServerDocuments(
   runtime: SyncRuntime,
-  workspaceRoot: string,
   isServerConnected: () => boolean
 ): Promise<string[]> {
   if (!isServerConnected()) {
@@ -30,7 +31,7 @@ export async function syncServerDocuments(
 
   const closedPaths: string[] = [];
   const matchingFiles = await collectWorkspaceFiles(
-    workspaceRoot,
+    runtime.root,
     runtime.fileExtensions
   );
   const nextFiles = new Set(

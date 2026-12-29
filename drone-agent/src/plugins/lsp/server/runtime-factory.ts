@@ -15,17 +15,16 @@ import type { ServerRuntime } from './types.js';
 import type { ResolvedSpawn } from './spawn-resolution.js';
 
 export type RuntimeFactoryHooks = {
-  workspaceRoot: string;
   requestTimeoutMs: number;
-  /** Seed (or fetch) the state record for a server id. */
-  ensureServerState: (serverId: string, seed: DroneLspServerState) => void;
+  /** Seed (or fetch) the state record for a runtime id. */
+  ensureServerState: (runtimeId: string, seed: DroneLspServerState) => void;
   updateServerState: (
-    serverId: string,
+    runtimeId: string,
     update: Partial<DroneLspServerState>
   ) => void;
   onPublishDiagnostics: (params: unknown) => void;
   /** Live-runtime lookup for spawned transport issue routing. */
-  getLiveRuntime: (serverId: string) => ServerRuntime | undefined;
+  getLiveRuntime: (runtimeId: string) => ServerRuntime | undefined;
   /** Failure path for a spawned server's transport issue. */
   handleSpawnedTransportIssue: (
     runtime: ServerRuntime,
@@ -45,7 +44,7 @@ export async function initializeClient(
 
   await runtime.client.request('initialize', {
     processId: process.pid,
-    rootUri: pathToFileURL(hooks.workspaceRoot).href,
+    rootUri: pathToFileURL(runtime.root).href,
     capabilities: {
       textDocument: {
         publishDiagnostics: {
@@ -63,8 +62,8 @@ export async function initializeClient(
     },
     workspaceFolders: [
       {
-        uri: pathToFileURL(hooks.workspaceRoot).href,
-        name: path.basename(hooks.workspaceRoot),
+        uri: pathToFileURL(runtime.root).href,
+        name: path.basename(runtime.root),
       },
     ],
   });
@@ -77,10 +76,13 @@ export async function initializeClient(
 }
 
 export async function createRuntimeFromConfig(
+  runtimeId: string,
   serverId: string,
   language: string,
   config: DroneLspServerConfig,
   resolved: ResolvedSpawn | null,
+  root: string,
+  projectOriented: boolean,
   hooks: RuntimeFactoryHooks
 ): Promise<ServerRuntime> {
   const knownSpec = getKnownServerSpec(language);
@@ -88,13 +90,14 @@ export async function createRuntimeFromConfig(
     config.fileExtensions ?? knownSpec?.fileExtensions ?? []
   );
   const detail = formatServerDetail(config);
-  hooks.ensureServerState(serverId, {
-    id: serverId,
+  hooks.ensureServerState(runtimeId, {
+    id: runtimeId,
     language,
     transport: config.transport === 'tcp' ? 'tcp' : 'stdio',
     ownership: config.transport === 'tcp' ? 'external' : 'spawned',
     status: 'connecting',
     detail,
+    root,
   });
 
   if (config.transport === 'tcp') {
@@ -108,7 +111,7 @@ export async function createRuntimeFromConfig(
         }
       },
       onTransportIssue: message => {
-        hooks.updateServerState(serverId, {
+        hooks.updateServerState(runtimeId, {
           status: 'error',
           lastError: message,
         });
@@ -116,11 +119,14 @@ export async function createRuntimeFromConfig(
     });
 
     return {
-      id: serverId,
+      id: runtimeId,
+      serverId,
       language,
       transport: 'tcp',
       ownership: 'external',
       detail,
+      root,
+      projectOriented,
       fileExtensions,
       client,
       documents: new Map(),
@@ -137,8 +143,9 @@ export async function createRuntimeFromConfig(
   const childProcess = spawn(resolved.command, resolved.args, {
     // Native binaries (e.g., lua-language-server) need to run from
     // their own directory to find support files. Use cacheDir when
-    // available, falling back to workspaceRoot for PATH-based servers.
-    cwd: resolved.cacheDir ?? hooks.workspaceRoot,
+    // available, falling back to the runtime's project root for
+    // PATH-based servers.
+    cwd: resolved.cacheDir ?? root,
     env: process.env,
     stdio: 'pipe',
   });
@@ -152,11 +159,11 @@ export async function createRuntimeFromConfig(
       }
     },
     onTransportIssue: message => {
-      const runtime = hooks.getLiveRuntime(serverId);
+      const runtime = hooks.getLiveRuntime(runtimeId);
       if (runtime) {
         hooks.handleSpawnedTransportIssue(runtime, message);
       } else {
-        hooks.updateServerState(serverId, {
+        hooks.updateServerState(runtimeId, {
           status: 'error',
           lastError: message,
         });
@@ -165,11 +172,14 @@ export async function createRuntimeFromConfig(
   });
 
   return {
-    id: serverId,
+    id: runtimeId,
+    serverId,
     language,
     transport: 'stdio',
     ownership: 'spawned',
     detail,
+    root,
+    projectOriented,
     fileExtensions,
     client,
     documents: new Map(),

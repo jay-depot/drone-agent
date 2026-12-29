@@ -47,6 +47,8 @@ import {
 } from './server/position.js';
 import {
   workspaceHasMarkers,
+  resolveProjectRoot,
+  isUnder,
   estimateTokenCount,
   sortDiagnostics,
   type PublishDiagnosticsParams,
@@ -200,7 +202,6 @@ export function createServerManager(
   }
 
   const runtimeFactoryHooks: RuntimeFactoryHooks = {
-    workspaceRoot,
     requestTimeoutMs: lspConfig.requestTimeoutMs,
     ensureServerState,
     updateServerState,
@@ -214,16 +215,22 @@ export function createServerManager(
   }
 
   function createRuntimeFromConfig(
+    runtimeId: string,
     serverId: string,
     language: string,
     config: DroneLspServerConfig,
-    resolved: ResolvedSpawn | null
+    resolved: ResolvedSpawn | null,
+    root: string,
+    projectOriented: boolean
   ): Promise<ServerRuntime> {
     return createRuntimeFromConfigImpl(
+      runtimeId,
       serverId,
       language,
       config,
       resolved,
+      root,
+      projectOriented,
       runtimeFactoryHooks
     );
   }
@@ -319,8 +326,23 @@ export function createServerManager(
             continue;
           }
         }
+        const primary = configured[0];
+        const patterns =
+          primary.config.rootPatterns ??
+          getKnownServerSpec(language)?.rootPatterns ??
+          [];
+        if (
+          patterns.length > 0 &&
+          !(await workspaceHasMarkers(workspaceRoot, patterns))
+        ) {
+          // A project-oriented server starts eagerly only when the workspace
+          // root itself carries its marker. Otherwise it would come up
+          // rooted at a directory with no project model; skip it here and
+          // let a demand start root it at the file's nearest marker.
+          continue;
+        }
         selected.push({
-          ...configured[0],
+          ...primary,
           knownSpec: getKnownServerSpec(language),
         });
         continue;
@@ -381,9 +403,16 @@ export function createServerManager(
       try {
         const runtime = await createRuntimeFromConfig(
           candidate.serverId,
+          candidate.serverId,
           candidate.language,
           candidate.config,
-          resolved
+          resolved,
+          workspaceRoot,
+          (
+            candidate.config.rootPatterns ??
+            candidate.knownSpec?.rootPatterns ??
+            []
+          ).length > 0
         );
         // Surface install provenance on the runtime state.
         if (resolved) {
@@ -439,7 +468,7 @@ export function createServerManager(
 
   function preinstallKnownServers(): void {
     const skip = new Set<string>([
-      ...serverRuntimes.keys(),
+      ...[...serverRuntimes.values()].map(runtime => runtime.serverId),
       ...Object.keys(lspConfig.servers),
     ]);
     for (const spec of KNOWN_SERVER_SPECS) {
@@ -479,12 +508,19 @@ export function createServerManager(
     const extension = path.extname(filePath).toLowerCase();
     for (const runtime of serverRuntimes.values()) {
       if (
-        (serverStates.get(runtime.id)?.status ?? 'connecting') ===
-          'connected' &&
-        runtime.fileExtensions.includes(extension)
+        (serverStates.get(runtime.id)?.status ?? 'connecting') !== 'connected'
       ) {
-        return runtime;
+        continue;
       }
+      if (!runtime.fileExtensions.includes(extension)) {
+        continue;
+      }
+      // A project-oriented server only serves files under its own root.
+      // An ambient server has no project model and serves any matching file.
+      if (runtime.projectOriented && !isUnder(filePath, runtime.root)) {
+        continue;
+      }
+      return runtime;
     }
     return undefined;
   }
@@ -492,7 +528,6 @@ export function createServerManager(
   async function syncServerDocuments(runtime: ServerRuntime): Promise<void> {
     const closedPaths = await syncServerDocumentsImpl(
       runtime,
-      workspaceRoot,
       () => serverStates.get(runtime.id)?.status === 'connected'
     );
     for (const closedPath of closedPaths) {
@@ -672,22 +707,30 @@ export function createServerManager(
 
   // ── Public API ────────────────────────────────────────────────────
 
+  function runtimeKey(serverId: string, root: string): string {
+    return root === workspaceRoot ? serverId : `${serverId}@${root}`;
+  }
+
   async function startCandidate(
     serverId: string,
     language: string,
     config: DroneLspServerConfig,
-    knownSpec: KnownServerSpec | undefined
+    knownSpec: KnownServerSpec | undefined,
+    root: string
   ): Promise<boolean> {
-    return startDedup.run(serverId, async () => {
+    const projectOriented =
+      (config.rootPatterns ?? knownSpec?.rootPatterns ?? []).length > 0;
+    const runtimeId = runtimeKey(serverId, root);
+    return startDedup.run(runtimeId, async () => {
       // Re-check under the dedup: another caller may have finished a start
       // while we waited, or a runtime may already be live (even connecting).
-      const live = serverRuntimes.get(serverId);
+      const live = serverRuntimes.get(runtimeId);
       if (live) {
         return false;
       }
-      if (crashGuard.isBlocked(serverId)) {
+      if (crashGuard.isBlocked(runtimeId)) {
         logger.warn(
-          `lsp server ${serverId} refused to start: crash guard tripped (${CRASH_GUARD_FAILURE_LIMIT} failures in ${CRASH_GUARD_WINDOW_MS}ms)`
+          `lsp server ${runtimeId} refused to start: crash guard tripped (${CRASH_GUARD_FAILURE_LIMIT} failures in ${CRASH_GUARD_WINDOW_MS}ms)`
         );
         return false;
       }
@@ -709,8 +752,8 @@ export function createServerManager(
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         logger.warn(`lsp server unavailable: ${serverId} (${message})`);
-        ensureServerState(serverId, {
-          id: serverId,
+        ensureServerState(runtimeId, {
+          id: runtimeId,
           language,
           transport: config.transport === 'tcp' ? 'tcp' : 'stdio',
           ownership: config.transport === 'tcp' ? 'external' : 'spawned',
@@ -719,6 +762,7 @@ export function createServerManager(
           lastError: message,
           installSource: 'path',
           installStatus: 'failed',
+          root,
         });
         throw new Error(
           `Failed to prepare LSP server ${serverId}: ${message}`,
@@ -728,10 +772,13 @@ export function createServerManager(
 
       try {
         const runtime = await createRuntimeFromConfig(
+          runtimeId,
           serverId,
           language,
           config,
-          resolved
+          resolved,
+          root,
+          projectOriented
         );
         if (shuttingDown) {
           // Teardown began while this start was in flight. Kill the child
@@ -740,7 +787,7 @@ export function createServerManager(
           if (runtime.childProcess) {
             await killWithEscalation(runtime.childProcess, KILL_GRACE_MS);
           }
-          removeServer(serverId);
+          removeServer(runtimeId);
           return false;
         }
         if (resolved) {
@@ -759,9 +806,9 @@ export function createServerManager(
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         logger.warn(`lsp server unavailable: ${serverId} (${message})`);
-        serverRuntimes.delete(serverId);
-        ensureServerState(serverId, {
-          id: serverId,
+        serverRuntimes.delete(runtimeId);
+        ensureServerState(runtimeId, {
+          id: runtimeId,
           language,
           transport: config.transport === 'tcp' ? 'tcp' : 'stdio',
           ownership: config.transport === 'tcp' ? 'external' : 'spawned',
@@ -770,8 +817,9 @@ export function createServerManager(
           lastError: message,
           installSource: resolved?.source ?? 'path',
           installStatus: 'failed',
+          root,
         });
-        crashGuard.record(serverId);
+        crashGuard.record(runtimeId);
         throw new Error(`Failed to start LSP server ${serverId}: ${message}`, {
           cause: error,
         });
@@ -796,10 +844,58 @@ export function createServerManager(
     return undefined;
   }
 
-  async function startServerForFile(filePath: string): Promise<boolean> {
+  /**
+   * Resolve the project root a file should be served from. Ambient
+   * languages (no root patterns) resolve to the workspace root. A
+   * project-oriented language resolves to the nearest project marker above
+   * the file; `root` is undefined when no marker is found.
+   */
+  async function resolveRootForFile(
+    filePath: string
+  ): Promise<{ root: string | undefined; patterns: string[] }> {
+    const ext = path.extname(filePath).toLowerCase();
+    const configured = ext ? findConfiguredServerForExtension(ext) : undefined;
+    let patterns: string[];
+    if (configured) {
+      const language = configured.config.language ?? configured.serverId;
+      patterns =
+        configured.config.rootPatterns ??
+        getKnownServerSpec(language)?.rootPatterns ??
+        [];
+    } else {
+      const spec = KNOWN_SERVER_SPECS.find(s =>
+        s.fileExtensions.some(fe => fe.toLowerCase() === ext)
+      );
+      patterns = spec?.rootPatterns ?? [];
+    }
+
+    if (patterns.length === 0) {
+      return { root: workspaceRoot, patterns };
+    }
+    const root = await resolveProjectRoot(path.dirname(filePath), patterns);
+    return { root, patterns };
+  }
+
+  type StartForFileOutcome = {
+    started: boolean;
+    /** Set when a project-oriented file has no marker above it (D4). */
+    missingRootPatterns?: string[];
+  };
+
+  async function attemptStartServerForFile(
+    filePath: string
+  ): Promise<StartForFileOutcome> {
     const ext = path.extname(filePath).toLowerCase();
     if (!ext) {
-      return false;
+      return { started: false };
+    }
+
+    const { root, patterns } = await resolveRootForFile(filePath);
+    if (!root) {
+      logger.warn(
+        `lsp: no project root found for ${filePath} (looked for: ${patterns.join(', ')})`
+      );
+      return { started: false, missingRootPatterns: patterns };
     }
 
     // A configured server whose declared extensions match the file wins —
@@ -807,12 +903,15 @@ export function createServerManager(
     const configured = findConfiguredServerForExtension(ext);
     if (configured) {
       const language = configured.config.language ?? configured.serverId;
-      return startCandidate(
-        configured.serverId,
-        language,
-        configured.config,
-        getKnownServerSpec(language)
-      );
+      return {
+        started: await startCandidate(
+          configured.serverId,
+          language,
+          configured.config,
+          getKnownServerSpec(language),
+          root
+        ),
+      };
     }
 
     // Otherwise, a known spec that handles this extension (ambient lazy
@@ -821,14 +920,21 @@ export function createServerManager(
       s.fileExtensions.some(fe => fe.toLowerCase() === ext)
     );
     if (!spec) {
-      return false;
+      return { started: false };
     }
-    return startCandidate(
-      spec.id,
-      spec.language,
-      knownSpecToConfig(spec),
-      spec
-    );
+    return {
+      started: await startCandidate(
+        spec.id,
+        spec.language,
+        knownSpecToConfig(spec),
+        spec,
+        root
+      ),
+    };
+  }
+
+  async function startServerForFile(filePath: string): Promise<boolean> {
+    return (await attemptStartServerForFile(filePath)).started;
   }
 
   /**
@@ -844,22 +950,29 @@ export function createServerManager(
     if (existing) {
       return existing;
     }
-    const started = await startServerForFile(filePath).catch(error => {
+    const outcome = await attemptStartServerForFile(filePath).catch(error => {
       logger.warn(
         `lsp demand start failed for ${filePath}: ${error instanceof Error ? error.message : String(error)}`
       );
-      return false;
+      return { started: false } as StartForFileOutcome;
     });
-    if (started) {
+    if (outcome.started) {
       const runtime = findRuntimeForFile(filePath);
       if (runtime) {
         return runtime;
       }
     }
+    if (outcome.missingRootPatterns && outcome.missingRootPatterns.length > 0) {
+      throw new Error(
+        `No LSP project root found for ${filePath} (looked for: ${outcome.missingRootPatterns.join(', ')}).`
+      );
+    }
     throw new Error(`No connected LSP server is available for ${filePath}.`);
   }
 
   return {
+    workspaceRoot,
+
     initialize: async () => {
       await initializeServers();
       if (lspConfig.preinstall) {
@@ -889,7 +1002,9 @@ export function createServerManager(
     getServerStates: () => Array.from(serverStates.values()),
 
     getAvailableServers: () => {
-      const running = new Set(serverRuntimes.keys());
+      const running = new Set(
+        [...serverRuntimes.values()].map(runtime => runtime.serverId)
+      );
       return KNOWN_SERVER_SPECS.filter(spec => !running.has(spec.id)).map(
         spec => ({
           id: spec.id,
@@ -916,8 +1031,10 @@ export function createServerManager(
 
       for (const diagnostic of diagnostics) {
         const relativePath =
-          path.relative(workspaceRoot, diagnostic.filePath) ||
-          diagnostic.filePath;
+          isUnder(diagnostic.filePath, workspaceRoot) &&
+          path.relative(workspaceRoot, diagnostic.filePath)
+            ? path.relative(workspaceRoot, diagnostic.filePath)
+            : diagnostic.filePath;
         const codePrefix = diagnostic.code ? `${diagnostic.code} ` : '';
         const line = `${relativePath}:${diagnostic.range.start.line + 1}:${diagnostic.range.start.character + 1} ${diagnostic.severity.toUpperCase()} ${codePrefix}${diagnostic.message}`;
         const tokens = estimateTokenCount(line);

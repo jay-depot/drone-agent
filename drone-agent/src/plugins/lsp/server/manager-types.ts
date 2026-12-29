@@ -13,6 +13,8 @@ export type ResolvedPosition = {
 };
 
 export type ServerManager = {
+  /** Absolute workspace root the manager was created with (the CWD). */
+  workspaceRoot: string;
   initialize: () => Promise<void>;
   refreshIfNeeded: () => Promise<void>;
   markDirty: () => void;

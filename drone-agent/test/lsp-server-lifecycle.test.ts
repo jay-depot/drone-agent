@@ -364,9 +364,11 @@ describe('ServerManager lifecycle (integration)', () => {
     });
     try {
       await fake.waitForReady();
-      await mkdir(path.join(dir, 'nested'), { recursive: true });
+      // The marker must be at the workspace root for an eager start; a
+      // project-oriented server only comes up eagerly when the workspace
+      // itself carries its marker (see the demand/lazy path for the rest).
       await writeFile(
-        path.join(dir, 'nested', 'tsconfig.json'),
+        path.join(dir, 'tsconfig.json'),
         '{"compilerOptions":{}}'
       );
       const manager = createServerManager({
@@ -396,6 +398,47 @@ describe('ServerManager lifecycle (integration)', () => {
       expect(states).toHaveLength(1);
       expect(states[0]?.id).toBe('typescript');
       expect(states[0]?.status).toBe('connected');
+    } finally {
+      await fake.stop();
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('does not eager-start a configured project-oriented server when the workspace lacks its marker', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'lsp-lifecycle-'));
+    const fake = await startFakeLspServer({ respondToInitialize: true });
+    try {
+      await fake.waitForReady();
+      // A nested marker must NOT trigger an eager start rooted at the
+      // workspace: the server would have no project model at that root.
+      await mkdir(path.join(dir, 'nested'), { recursive: true });
+      await writeFile(
+        path.join(dir, 'nested', 'tsconfig.json'),
+        '{"compilerOptions":{}}'
+      );
+      const manager = createServerManager({
+        workspaceRoot: dir,
+        lspConfig: makeLspConfig({
+          servers: {
+            typescript: {
+              transport: 'stdio',
+              language: 'typescript',
+              command: process.execPath,
+              args: [
+                path.join(
+                  path.dirname(new URL(import.meta.url).pathname),
+                  'lsp-fake-server.mjs'
+                ),
+                path.join(fake.scenarioDir, 'scenario.json'),
+              ],
+              fileExtensions: ['.ts', '.tsx', '.js'],
+            },
+          },
+        }),
+        logger: silentLogger(),
+      });
+      await manager.initialize();
+      expect(manager.getServerStates()).toHaveLength(0);
     } finally {
       await fake.stop();
       await rm(dir, { recursive: true, force: true });
