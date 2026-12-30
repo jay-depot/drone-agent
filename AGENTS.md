@@ -41,18 +41,24 @@ Key source directories within `drone-agent/`:
 
 ## Development Commands
 
-| Command                  | Purpose                             |
-| ------------------------ | ----------------------------------- |
-| `pnpm build`             | Compile all packages                |
-| `pnpm typecheck`         | Type-check all packages             |
-| `pnpm test`              | Run all tests (vitest), repo root   |
-| `pnpm test:watch`        | Watch mode                          |
-| `pnpm test:coverage`     | Run tests with coverage             |
-| `pnpm test:integration`  | Run integration tests               |
-| `pnpm lint`              | ESLint + Prettier                   |
-| `pnpm clean`             | Remove all dist/ directories        |
-| `pnpm docker:build`      | Build Docker images for smoke test  |
-| `pnpm docker:smoke-test` | Run full smoke test suite in Docker |
+| Command                  | Purpose                                          |
+| ------------------------ | ------------------------------------------------ |
+| `pnpm build`             | Compile all packages                             |
+| `pnpm typecheck`         | Type-check all packages                          |
+| `pnpm test`              | Run all tests (vitest), repo root                |
+| `pnpm test:watch`        | Watch mode                                       |
+| `pnpm test:coverage`     | Run tests with coverage                          |
+| `pnpm test:integration`  | Run integration tests                            |
+| `pnpm lint`              | ESLint + Prettier                                |
+| `pnpm clean`             | Remove all dist/ directories                     |
+| `pnpm docker:build`      | Build Docker images for smoke test               |
+| `pnpm docker:smoke-test` | Run full smoke test suite in Docker              |
+| `pnpm vm:bake`           | Build the base VM image (once, reproducible)     |
+| `pnpm vm:up`             | Start the VM (create from the base on first run) |
+| `pnpm vm:down`           | Stop the VM (keep state)                         |
+| `pnpm vm:reset`          | Reset the VM to the initialized state            |
+| `pnpm vm:sync`           | Copy the current source into `source@vm`         |
+| `pnpm vm:ssh`            | Open an SSH session into the VM                  |
 
 `pnpm test` runs the whole suite from the repository root. To run one package, use `pnpm --filter <package> test`. Every package with tests has a `vitest.config.ts` that imports the shared alias map, so a package-local run resolves modules the same way the root run does. See `docs/agents/testing.md`.
 

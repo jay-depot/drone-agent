@@ -26,6 +26,10 @@ export default defineConfig({
       'drone-gateway/test/**/*.test.ts',
       'mcp-swarm/test/**/*.test.ts',
       'drone-swarm-project/test/**/*.test.ts',
+      'scripts/vm/config.test.ts',
+      ...(process.env.RUN_VM_TESTS === '1'
+        ? ['scripts/vm/runner/**/*.test.ts']
+        : []),
     ],
     // Exclude integration tests that require external services:
     // - Docker: e2e-swarm, coordinator-sync, spawn, inter-agent, agent-beacon

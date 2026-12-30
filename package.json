@@ -24,7 +24,13 @@
     "docker:down": "docker compose -f docker/docker-compose.smoke-test.yaml down",
     "docker:smoke-test": "pnpm docker:build && pnpm docker:up && pnpm docker:smoke-test:run",
     "docker:smoke-test:run": "docker compose -f docker/docker-compose.smoke-test.yaml run --rm smoke-test-runner",
-    "docker:clean": "docker compose -f docker/docker-compose.smoke-test.yaml down -v --remove-orphans"
+    "docker:clean": "docker compose -f docker/docker-compose.smoke-test.yaml down -v --remove-orphans",
+    "vm:bake": "node scripts/vm/vm.mjs bake",
+    "vm:up": "node scripts/vm/vm.mjs up",
+    "vm:down": "node scripts/vm/vm.mjs down",
+    "vm:reset": "node scripts/vm/vm.mjs reset",
+    "vm:sync": "node scripts/vm/vm.mjs sync",
+    "vm:ssh": "node scripts/vm/vm.mjs ssh"
   },
   "keywords": [],
   "author": "",

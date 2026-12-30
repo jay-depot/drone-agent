@@ -10,7 +10,8 @@
     "rootDir": ".",
     "jsx": "react-jsx",
     "jsxImportSource": "react",
-    "types": ["node"]
+    "types": ["node"],
+    "allowJs": true
   },
   "include": [
     "drone-core/src/**/*.ts",
@@ -45,6 +46,9 @@
     "drone-swarm/vitest.config.ts",
     "drone-agent/vitest.config.ts",
     "drone-gateway/vitest.config.ts",
-    "mcp-swarm/vitest.config.ts"
+    "mcp-swarm/vitest.config.ts",
+    "scripts/vm/**/*.mjs",
+    "scripts/vm/config.test.ts",
+    "scripts/vm/runner/**/*.test.ts"
   ]
 }

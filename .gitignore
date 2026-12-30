@@ -5,4 +5,5 @@ test-results/
 LOCAL.md
 .drone-agent/config.json
 .drone-agent/checkpoints/
+.drone-agent/vm/
 knowledge-base/
