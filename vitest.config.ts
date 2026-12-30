@@ -28,6 +28,7 @@ export default defineConfig({
       'drone-swarm-project/test/**/*.test.ts',
       'scripts/vm/config.test.ts',
       'scripts/vm/diagnose.test.ts',
+      'scripts/vm/verify.test.ts',
       ...(process.env.RUN_VM_TESTS === '1'
         ? ['scripts/vm/runner/**/*.test.ts']
         : []),

@@ -134,6 +134,14 @@ describe('scripts/vm runner (live VM)', () => {
     TEST_TIMEOUT
   );
 
+  it(
+    'refuses to bake while the VM is running',
+    async () => {
+      await expect(runVm('bake')).rejects.toThrow(/pnpm vm:down/);
+    },
+    TEST_TIMEOUT
+  );
+
   it('reports diagnostics and leaves the VM running when the SSH wait times out', async () => {
     await runVm('down');
     await expect(runVm('up', { VM_SSH_TIMEOUT_MS: '1' })).rejects.toThrow(

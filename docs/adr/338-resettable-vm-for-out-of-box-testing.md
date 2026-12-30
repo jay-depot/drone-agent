@@ -103,6 +103,9 @@ the internet through the host with no host configuration.
 - `scripts/vm/path.mjs`, `state.mjs`, `keys.mjs`, `qmp.mjs`, `remote.mjs` —
   binary resolution, the run state, the key generation, the QMP client, and the
   shared SSH helpers.
+- `scripts/vm/shutdown.mjs` — the shared ACPI, then SIGTERM, then SIGKILL stop
+  path (`bake` and `down` both use it); `scripts/vm/verify.mjs` — the
+  provisioning gate and its failure formatters.
 - `scripts/vm/seed.mjs`, `bake.mjs` — the Debian and cloud-init specific layer,
   the boot-level module.
 - `scripts/vm/up.mjs`, `down.mjs`, `reset.mjs`, `sync.mjs`, `ssh.mjs` — the
@@ -138,8 +141,9 @@ module and does not change the clone level.
 
 ## As-built amendments (2026-12-30)
 
-Three defects were found after the initial ship, all exposed by giving the
-commands specific failure reporting instead of a bare timeout message.
+Four defects were found after the initial ship. The first three were exposed
+by giving the commands specific failure reporting instead of a bare timeout
+message; the fourth by holding `vm:sync` to the same standard.
 
 1. **A re-bake corrupts every overlay from a previous bake.** `vm:bake` replaces
    `base.qcow2`, but an overlay's backing file is the base it was created from;
@@ -166,6 +170,21 @@ init!`). What looks like "SSH did not come up" is a dead guest. Fix: `bake`
    forced stop can dirty the overlay. `ssh` pre-checks the VM state and maps
    exit 255 to its causes. The SSH wait is 120 s (`VM_SSH_TIMEOUT_MS`
    overrides).
+4. **The bake sealed the base image before the guest finished provisioning.**
+   `bake` waited for the guest's `DRONE_VM_BAKE_READY` final message and then
+   issued QMP `quit` — which, once the greeting fix made it work, cut power
+   instantly. The guest's last seconds of writes were still in its page cache:
+   the provisioning runcmd's late items (the `~/.local` directories, the home
+   ownership, the completion marker) and cloud-init's own completion record
+   were lost, so both homes stayed `root:root` and `vm:sync` failed with
+   `mkdir /home/source/drone-agent: Permission denied`. The earlier bakes had
+   been kept intact _by the greeting bug_ — the broken `quit` left QEMU running
+   long enough for the guest to flush. Fix: `bake` waits for cloud-init's
+   completion record (`/var/lib/cloud/data/result.json`), runs a verification
+   gate over SSH (`verify.mjs`: marker present, each home owned by its user,
+   source home `0700`, both `.npmrc` files, Node 22), flushes the guest
+   (`sync`), and powers it down through the clean ACPI path — and `sync`
+   pre-flights the same gate so a bad base is named before rsync runs.
 
 ## Considered and Rejected
 

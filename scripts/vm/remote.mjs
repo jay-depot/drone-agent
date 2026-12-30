@@ -7,7 +7,6 @@ import { SSH_HOST_PORT } from './config.mjs';
 const execFileAsync = promisify(execFile);
 
 const HOST = '127.0.0.1';
-export const BAKED_SENTINEL = '/var/lib/drone-vm-baked';
 
 // Kill any process holding the SSH host-forward port. A stale VM from an
 // earlier run holds the port, and a new QEMU then fails to bind the forward.
@@ -80,10 +79,6 @@ export function sshTarget(user) {
   return `${user}@${HOST}`;
 }
 
-export function sshCommand(user, remoteCommand, options) {
-  return ['ssh', ...sshOptions(user, options), sshTarget(user), remoteCommand];
-}
-
 export async function runSsh(user, remoteCommand, options) {
   const { stdout } = await execFileAsync('ssh', [
     ...sshOptions(user, options),
@@ -133,15 +128,24 @@ export async function sshReady() {
   }
 }
 
-export async function isBakeComplete() {
-  try {
-    const out = await runSsh(
-      'source',
-      `test -f ${BAKED_SENTINEL} && echo READY`,
-      { batch: true }
-    );
-    return out.includes('READY');
-  } catch {
-    return false;
+// Wait until a file exists in the guest. cloud-init writes its completion
+// record only after every final-stage module (runcmd included) has finished,
+// so this is the "the guest has finished provisioning" signal.
+export async function waitGuestFile(
+  path,
+  timeoutMs = 60000,
+  intervalMs = 2000
+) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    try {
+      await runSsh('source', `sudo test -f ${path}`, { batch: true });
+      return;
+    } catch {
+      if (Date.now() > deadline) {
+        throw new Error(`The guest did not create ${path} within the timeout.`);
+      }
+      await new Promise(resolve => setTimeout(resolve, intervalMs));
+    }
   }
 }

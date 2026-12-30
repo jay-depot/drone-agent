@@ -33,6 +33,12 @@ export const USERS = [
 // `up` captures the guest's serial console here, so a failed boot can be
 // diagnosed. (The bake writes its own bake-console.log.)
 export const CONSOLE_LOG = 'vm-console.log';
+
+// Guest paths the bake depends on. /var/lib/drone-vm-baked is the seed's last
+// runcmd item; result.json is cloud-init's own completion record, written
+// only after every final-stage module has finished.
+export const BAKED_SENTINEL = '/var/lib/drone-vm-baked';
+export const CLOUD_INIT_RESULT = '/var/lib/cloud/data/result.json';
 export function vmPath(name) {
   return path.resolve(process.cwd(), VM_DIR, name);
 }

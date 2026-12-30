@@ -20,14 +20,18 @@ export async function writeBaseMeta(meta) {
   );
 }
 
-export async function readPid() {
+export async function readPidFile(file) {
   try {
-    const raw = await readFile(vmPath(RUN_PID), 'utf8');
+    const raw = await readFile(file, 'utf8');
     const pid = Number(raw.trim());
     return Number.isInteger(pid) && pid > 0 ? pid : null;
   } catch {
     return null;
   }
+}
+
+export async function readPid() {
+  return readPidFile(vmPath(RUN_PID));
 }
 
 export function pidAlive(pid) {

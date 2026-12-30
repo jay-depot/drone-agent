@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { access, mkdir, readFile, rename, unlink } from 'node:fs/promises';
+import { mkdir, readFile, rename, unlink } from 'node:fs/promises';
 import { createWriteStream } from 'node:fs';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -9,6 +9,7 @@ import path from 'node:path';
 import {
   BASE_IMG,
   BASE_META,
+  CLOUD_INIT_RESULT,
   CPUS,
   DISK_GB,
   MEMORY_MB,
@@ -24,9 +25,22 @@ import {
 import { ensureKeys } from './keys.mjs';
 import { resolveQemuBinary } from './path.mjs';
 import { startSeedServer } from './seed.mjs';
-import { pidAlive, readPid, writeBaseMeta } from './state.mjs';
-import { qmpCommand } from './qmp.mjs';
-import { freeSshHostPort } from './remote.mjs';
+import { pidAlive, readPid, readPidFile, writeBaseMeta } from './state.mjs';
+import { poweroffGuest } from './shutdown.mjs';
+import {
+  freeSshHostPort,
+  runSsh,
+  waitForSsh,
+  waitGuestFile,
+  waitPortFree,
+} from './remote.mjs';
+import {
+  evaluateProvisioning,
+  formatBakeWaitFailure,
+  formatProvisioningFailure,
+  parseProvisioningReport,
+  provisioningProbeCommand,
+} from './verify.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -34,7 +48,6 @@ const DEBIAN_IMAGE_URL =
   'https://cloud.debian.org/images/cloud/trixie/latest/debian-13-genericcloud-amd64.qcow2';
 
 const BAKE_TIMEOUT_MS = 600000;
-const CONSOLE_MARKER = 'DRONE_VM_BAKE_READY';
 
 async function downloadImage(dest) {
   const response = await fetch(DEBIAN_IMAGE_URL);
@@ -90,6 +103,12 @@ export async function bake() {
   const consoleLog = vmPath('bake-console.log');
   await unlink(consoleLog).catch(() => {});
   await freeSshHostPort();
+  if (!(await waitPortFree(SSH_HOST_PORT, 10000))) {
+    await server.close();
+    throw new Error(
+      `Port ${SSH_HOST_PORT} is still in use after clearing it. Find the holder with: fuser -v ${SSH_HOST_PORT}/tcp`
+    );
+  }
 
   const qemu = spawn(
     qemuSystem,
@@ -115,35 +134,79 @@ export async function bake() {
     qemu.on('error', reject);
   });
 
+  const bakePid = await readPidFile(vmPath('bake.pid'));
+
   try {
-    const deadline = Date.now() + BAKE_TIMEOUT_MS;
-    for (;;) {
-      const text = await readFile(consoleLog, 'utf8').catch(() => '');
-      if (text.includes(CONSOLE_MARKER)) break;
-      if (Date.now() > deadline) {
-        throw new Error('The bake did not finish within the timeout.');
-      }
-      await new Promise(resolve => setTimeout(resolve, 2000));
+    // A bake used to cut power the moment the guest printed its final message,
+    // losing the last seconds of guest page cache (the provisioning runcmd's
+    // late items). Wait for cloud-init's own completion record instead — it
+    // exists only after every final-stage module has finished.
+    try {
+      await waitForSsh(BAKE_TIMEOUT_MS);
+      await waitGuestFile(CLOUD_INIT_RESULT, BAKE_TIMEOUT_MS);
+    } catch (err) {
+      throw new Error(
+        formatBakeWaitFailure({
+          reason: `no completion record at ${CLOUD_INIT_RESULT}`,
+          consolePath: consoleLog,
+          consoleText: await readFile(consoleLog, 'utf8').catch(() => ''),
+        }),
+        { cause: err }
+      );
     }
+
+    // Verify the provisioned state before sealing the image. The completion
+    // record proves cloud-init finished; this proves WHAT it produced.
+    const report = await runSsh('source', provisioningProbeCommand(), {
+      batch: true,
+    });
+    const evaluation = evaluateProvisioning(parseProvisioningReport(report));
+    if (!evaluation.ok) {
+      throw new Error(
+        formatProvisioningFailure({
+          evaluation,
+          consolePath: consoleLog,
+          consoleText: await readFile(consoleLog, 'utf8').catch(() => ''),
+        })
+      );
+    }
+
+    // Flush the guest page cache, then power down cleanly. The ACPI path is
+    // the only one that unmounts the filesystem; anything else means the
+    // image contents are not trustworthy.
+    await runSsh('source', 'sudo sync', { batch: true });
+    const { method, monitorError } = await poweroffGuest({
+      sockPath: vmPath(RUN_SOCK),
+      pid: bakePid,
+    });
+    if (method !== 'acpi') {
+      throw new Error(
+        `The bake guest did not power down cleanly via ACPI (method: ${method}${monitorError ? `, monitor: ${monitorError}` : ''}). The base image may be incomplete; run \`pnpm vm:bake\` again.`
+      );
+    }
+
+    await writeBaseMeta({
+      image: DEBIAN_IMAGE_URL,
+      sha256,
+      node: nodeVersion,
+      bakedAt: new Date().toISOString(),
+    });
+
+    // The previous bake's overlay has the OLD base as its backing file; booted
+    // over the new base its rootfs is corrupt by construction. Drop it so the
+    // next `up` builds a fresh copy-on-write overlay.
+    await unlink(vmPath(OVERLAY_IMG)).catch(() => {});
   } finally {
-    await qmpCommand(vmPath(RUN_SOCK), 'quit').catch(() => {});
+    if (bakePid && pidAlive(bakePid)) {
+      await poweroffGuest({
+        sockPath: vmPath(RUN_SOCK),
+        pid: bakePid,
+      }).catch(() => {});
+    }
     await server.close();
     await unlink(vmPath('bake.pid')).catch(() => {});
     await unlink(vmPath(RUN_SOCK)).catch(() => {});
-    await access(vmPath(BASE_META)).catch(() => {});
   }
-
-  await writeBaseMeta({
-    image: DEBIAN_IMAGE_URL,
-    sha256,
-    node: nodeVersion,
-    bakedAt: new Date().toISOString(),
-  });
-
-  // The previous bake's overlay has the OLD base as its backing file; booted
-  // over the new base its rootfs is corrupt by construction (the guest panics
-  // at init). Drop it so the next `up` builds a fresh copy-on-write overlay.
-  await unlink(vmPath(OVERLAY_IMG)).catch(() => {});
 
   console.log('Base image is ready.');
   console.log(`  ${vmPath(BASE_IMG)}`);
