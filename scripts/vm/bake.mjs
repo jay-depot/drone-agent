@@ -12,6 +12,7 @@ import {
   CPUS,
   DISK_GB,
   MEMORY_MB,
+  OVERLAY_IMG,
   RUN_SOCK,
   SSH_GUEST_PORT,
   SSH_HOST_PORT,
@@ -23,7 +24,7 @@ import {
 import { ensureKeys } from './keys.mjs';
 import { resolveQemuBinary } from './path.mjs';
 import { startSeedServer } from './seed.mjs';
-import { writeBaseMeta } from './state.mjs';
+import { pidAlive, readPid, writeBaseMeta } from './state.mjs';
 import { qmpCommand } from './qmp.mjs';
 import { freeSshHostPort } from './remote.mjs';
 
@@ -63,6 +64,16 @@ async function readPinnedNodeVersion() {
 export async function bake() {
   const qemuSystem = resolveQemuBinary('qemu-system-x86_64');
   const qemuImg = resolveQemuBinary('qemu-img');
+
+  // A bake REPLACES base.qcow2. An overlay from a previous bake has the old
+  // base as its backing file; booting it over the new base corrupts the rootfs
+  // by construction (the guest panics at init). Refuse under a running VM.
+  const runningPid = await readPid();
+  if (runningPid && pidAlive(runningPid)) {
+    throw new Error(
+      `The VM is running (pid ${runningPid}). Run \`pnpm vm:down\` before rebaking.`
+    );
+  }
 
   await mkdir(path.resolve(process.cwd(), VM_DIR), { recursive: true });
   const publicKeys = await ensureKeys();
@@ -129,7 +140,15 @@ export async function bake() {
     bakedAt: new Date().toISOString(),
   });
 
+  // The previous bake's overlay has the OLD base as its backing file; booted
+  // over the new base its rootfs is corrupt by construction (the guest panics
+  // at init). Drop it so the next `up` builds a fresh copy-on-write overlay.
+  await unlink(vmPath(OVERLAY_IMG)).catch(() => {});
+
   console.log('Base image is ready.');
   console.log(`  ${vmPath(BASE_IMG)}`);
   console.log(`  ${vmPath(BASE_META)}`);
+  console.log(
+    'The overlay from the previous bake was removed; the next `pnpm vm:up` creates a fresh one.'
+  );
 }

@@ -10,7 +10,11 @@ export function qmpCommand(sockPath, execute, timeoutMs = 10000) {
     let capsSent = false;
     const timer = setTimeout(() => {
       socket.destroy();
-      reject(new Error(`QMP command "${execute}" timed out.`));
+      reject(
+        new Error(
+          `QMP command "${execute}" timed out on ${sockPath} (no reply to the capability handshake).`
+        )
+      );
     }, timeoutMs);
 
     const finish = (fn, value) => {
@@ -32,7 +36,9 @@ export function qmpCommand(sockPath, execute, timeoutMs = 10000) {
         } catch {
           continue;
         }
-        if (message.greeting && !capsSent) {
+        // QEMU's greeting is {"QMP": {...}} — the key is the literal string
+        // "QMP", not a "greeting" field.
+        if (message.QMP && !capsSent) {
           capsSent = true;
           socket.write(
             `${JSON.stringify({ execute: 'qmp_capabilities', id: 1 })}\n`

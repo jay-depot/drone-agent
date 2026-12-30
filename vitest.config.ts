@@ -27,6 +27,7 @@ export default defineConfig({
       'mcp-swarm/test/**/*.test.ts',
       'drone-swarm-project/test/**/*.test.ts',
       'scripts/vm/config.test.ts',
+      'scripts/vm/diagnose.test.ts',
       ...(process.env.RUN_VM_TESTS === '1'
         ? ['scripts/vm/runner/**/*.test.ts']
         : []),

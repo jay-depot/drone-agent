@@ -30,8 +30,19 @@ export const USERS = [
   { name: 'source', password: 'source', sudo: true },
 ];
 
+// `up` captures the guest's serial console here, so a failed boot can be
+// diagnosed. (The bake writes its own bake-console.log.)
+export const CONSOLE_LOG = 'vm-console.log';
 export function vmPath(name) {
   return path.resolve(process.cwd(), VM_DIR, name);
+}
+
+// How long `up` waits for the guest to accept SSH. A cold first boot of a
+// freshly created overlay can outwait a short timeout on a busy host; override
+// with VM_SSH_TIMEOUT_MS (tests use small values).
+export function sshWaitTimeoutMs() {
+  const raw = Number(process.env.VM_SSH_TIMEOUT_MS ?? '');
+  return Number.isFinite(raw) && raw > 0 ? raw : 120000;
 }
 
 export function seedSmbios(port) {

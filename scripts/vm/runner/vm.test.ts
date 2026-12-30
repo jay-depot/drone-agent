@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BASE_IMG, BASE_META, vmPath } from '../config.mjs';
 import { sshOptions, sshTarget } from '../remote.mjs';
+import { pidAlive, readPid } from '../state.mjs';
 
 const execFileAsync = promisify(execFile);
 const repoRoot = process.cwd();
@@ -25,10 +26,11 @@ async function exists(file: string) {
   }
 }
 
-async function runVm(command: string) {
+async function runVm(command: string, env?: NodeJS.ProcessEnv) {
   return execFileAsync('node', [vmEntry, command], {
     cwd: repoRoot,
     maxBuffer: 64 * 1024 * 1024,
+    ...(env ? { env: { ...process.env, ...env } } : {}),
   });
 }
 
@@ -121,4 +123,26 @@ describe('scripts/vm runner (live VM)', () => {
     },
     TEST_TIMEOUT
   );
+
+  it(
+    'is idempotent when the VM is already up',
+    async () => {
+      // The beforeAll reset leaves the VM up; a second up must succeed.
+      const { stdout } = await runVm('up');
+      expect(stdout).toContain('already up');
+    },
+    TEST_TIMEOUT
+  );
+
+  it('reports diagnostics and leaves the VM running when the SSH wait times out', async () => {
+    await runVm('down');
+    await expect(runVm('up', { VM_SSH_TIMEOUT_MS: '1' })).rejects.toThrow(
+      /vm-console\.log/
+    );
+    // The failed up leaves the guest running so it can be inspected.
+    const pid = await readPid();
+    expect(pid).toBeTruthy();
+    expect(pidAlive(pid as number)).toBe(true);
+    await runVm('down');
+  }, 120000);
 });

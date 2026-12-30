@@ -90,9 +90,11 @@ Installing any of these would defeat the purpose of testing the setup process.
 group, with a passwordless sudoers entry. This is realistic for a fresh machine,
 and it lets a scripted setup step run a system-level command.
 
-**D11 — Resources and network.** 2 vCPU, 2048 MB RAM, a 20 GB overlay disk, and
-a headless console. Networking is slirp user-mode with one host-forward for SSH.
-The machine reaches the internet through the host with no host configuration.
+**D11 — Resources and network.** 2 vCPU, 4096 MB RAM, a 20 GB overlay disk, and
+a headless console. (Amended from 2048 MB: a from-source `pnpm install` — the
+native `node-pty` build and `onnxruntime-node` — is OOM-killed at 2048 MB.)
+Networking is slirp user-mode with one host-forward for SSH. The machine reaches
+the internet through the host with no host configuration.
 
 ## Implementation
 
@@ -133,6 +135,37 @@ module and does not change the clone level.
   before `pnpm vm:reset`, or the operator uses `pnpm vm:down` instead.
 - The runner tests need the base image and KVM, so they are excluded from CI and
   from the default `pnpm test`.
+
+## As-built amendments (2026-12-30)
+
+Three defects were found after the initial ship, all exposed by giving the
+commands specific failure reporting instead of a bare timeout message.
+
+1. **A re-bake corrupts every overlay from a previous bake.** `vm:bake` replaces
+   `base.qcow2`, but an overlay's backing file is the base it was created from;
+   booting an old overlay over the new base corrupts the rootfs by construction,
+   and the guest panics at init (`Kernel panic - not syncing: Attempted to kill
+init!`). What looks like "SSH did not come up" is a dead guest. Fix: `bake`
+   refuses to run under a live VM and removes the stale overlay after a
+   re-bake; the next `vm:up` creates a fresh one.
+2. **The QMP client never completed its handshake.** QEMU's greeting is
+   `{"QMP": {...}}` — the key is the literal string `QMP`; the client checked a
+   `greeting` field that does not exist, so `qmp_capabilities` was never sent
+   and **every** QMP command timed out (10 s) from the first ship: `down`'s ACPI
+   powerdown always fell back to SIGTERM, and `bake`'s `quit` silently failed
+   (leaving a stray QEMU holding the host port). Fix: check `message.QMP`; the
+   timeout error names the socket path.
+3. **Failures now report specifics.** `up` captures the guest serial console to
+   `.drone-agent/vm/vm-console.log`, classifies how far the guest booted
+   (`diagnose.mjs`: no-output / pre-kernel / kernel / userspace / multi-user /
+   kernel-panic), verifies the slirp forward bound, and on failure prints a
+   diagnostics block (stage, port probe, pid, last console lines,
+   stage-specific next steps) and **leaves the VM running** for inspection.
+   `up` is idempotent (a second run exits 0 when the machine is healthy). `down`
+   escalates ACPI → SIGTERM → SIGKILL, reports each step, and warns that a
+   forced stop can dirty the overlay. `ssh` pre-checks the VM state and maps
+   exit 255 to its causes. The SSH wait is 120 s (`VM_SSH_TIMEOUT_MS`
+   overrides).
 
 ## Considered and Rejected
 

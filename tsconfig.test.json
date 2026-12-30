@@ -48,7 +48,7 @@
     "drone-gateway/vitest.config.ts",
     "mcp-swarm/vitest.config.ts",
     "scripts/vm/**/*.mjs",
-    "scripts/vm/config.test.ts",
+    "scripts/vm/*.test.ts",
     "scripts/vm/runner/**/*.test.ts"
   ]
 }
