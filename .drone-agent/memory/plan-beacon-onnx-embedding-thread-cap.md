@@ -48,16 +48,16 @@ CPU execution provider, so we do not set it.
 
 ## Decisions (locked)
 
-| # | Decision |
-| - | -------- |
-| D1 | Cap = **fraction only**. New key `embedding.onnx.threadFraction`, a number in `(0, 1]`. |
-| D2 | **Default `0.5`** when the key is absent. |
-| D3 | Set **`intraOpNumThreads` only**. Do not set `interOpNumThreads`. |
-| D4 | **Validate** `threadFraction` in the config loader. Reject a bad value at startup. |
-| D5 | Ship code + tests + docs + a **changeset** (`patch` for `drone-beacon` and `drone-swarm-common`). No ADR. |
-| D6 | The index fingerprint **must not** change. Thread count changes no vectors. Salting it would force a spurious full reindex. |
-| D7 | One shared pure function resolves the count: `resolveThreadCount(fraction, available = os.availableParallelism())` = `max(1, floor(available * fraction))`. |
-| D8 | `os.availableParallelism()` is used (cgroup- and affinity-aware), not `os.cpus().length`. |
+| #   | Decision                                                                                                                                                    |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D1  | Cap = **fraction only**. New key `embedding.onnx.threadFraction`, a number in `(0, 1]`.                                                                     |
+| D2  | **Default `0.5`** when the key is absent.                                                                                                                   |
+| D3  | Set **`intraOpNumThreads` only**. Do not set `interOpNumThreads`.                                                                                           |
+| D4  | **Validate** `threadFraction` in the config loader. Reject a bad value at startup.                                                                          |
+| D5  | Ship code + tests + docs + a **changeset** (`patch` for `drone-beacon` and `drone-swarm-common`). No ADR.                                                   |
+| D6  | The index fingerprint **must not** change. Thread count changes no vectors. Salting it would force a spurious full reindex.                                 |
+| D7  | One shared pure function resolves the count: `resolveThreadCount(fraction, available = os.availableParallelism())` = `max(1, floor(available * fraction))`. |
+| D8  | `os.availableParallelism()` is used (cgroup- and affinity-aware), not `os.cpus().length`.                                                                   |
 
 ## Out of scope
 
@@ -70,19 +70,19 @@ CPU execution provider, so we do not set it.
 The steps are in execution order. Steps must run in this order because the
 tests and the docs refer to the code the earlier steps add.
 
-| Step | Agent | Depends on |
-| ---- | ----- | ---------- |
-| 1 | code | — |
-| 2 | code | 1 |
-| 3 | code | 1 |
-| 4 | code | 1 |
-| 5 | code | 4 |
-| 6 | code | 4 |
-| 7 | code | — |
-| 8 | code | 2 |
-| 9 | code | 1, 4 |
-| 10 | code | 1, 4 |
-| 11 | code + review | all |
+| Step | Agent         | Depends on |
+| ---- | ------------- | ---------- |
+| 1    | code          | —          |
+| 2    | code          | 1          |
+| 3    | code          | 1          |
+| 4    | code          | 1          |
+| 5    | code          | 4          |
+| 6    | code          | 4          |
+| 7    | code          | —          |
+| 8    | code          | 2          |
+| 9    | code          | 1, 4       |
+| 10   | code          | 1, 4       |
+| 11   | code + review | all        |
 
 ## Step 1 — Add `threadFraction` to `EmbeddingConfig`
 
@@ -326,7 +326,9 @@ describe('createOnnxBackend session options', () => {
     const opts = call[2] as {
       session_options?: { intraOpNumThreads?: number };
     };
-    expect(opts.session_options?.intraOpNumThreads).toBe(resolveThreadCount(0.5));
+    expect(opts.session_options?.intraOpNumThreads).toBe(
+      resolveThreadCount(0.5)
+    );
   });
 
   it('defaults the fraction when config omits it', async () => {
@@ -338,7 +340,9 @@ describe('createOnnxBackend session options', () => {
     const opts = call[2] as {
       session_options?: { intraOpNumThreads?: number };
     };
-    expect(opts.session_options?.intraOpNumThreads).toBe(resolveThreadCount(0.5));
+    expect(opts.session_options?.intraOpNumThreads).toBe(
+      resolveThreadCount(0.5)
+    );
   });
 });
 ```
@@ -424,9 +428,9 @@ Add `threadFraction` to the config example and to the bullet list after it.
       "dtype": "q8",
       "device": "cpu",
       "threadFraction": 0.5,
-      "cacheDir": "/var/lib/drone-beacon/embedding-models"
-    }
-  }
+      "cacheDir": "/var/lib/drone-beacon/embedding-models",
+    },
+  },
 }
 ```
 
@@ -488,3 +492,42 @@ All items must pass. No exceptions.
   files.
 - Do not commit to `main`. If you are on a feature branch, commit the memory,
   skill, and insight files with the change.
+
+## Execution summary (2026-12-30, agent `code`)
+
+STATUS: COMPLETE. All 11 steps executed. All 7 validation criteria pass.
+Executed on branch `rc/beta-1`. No deviations from the plan. No dropped scope.
+
+### What shipped
+
+| File | Change |
+| ---- | ------ |
+| `drone-swarm-common/src/config-file.ts` | `EmbeddingConfig.onnx.threadFraction?: number`; new `validateOnnxBlock` range-checks `(0, 1]`; `validateEmbedding` calls it. |
+| `drone-beacon/src/embedding/backend-onnx.ts` | `DEFAULT_ONNX_THREAD_FRACTION = 0.5`; `resolveThreadCount(fraction, available = os.availableParallelism())`; `OnnxBackendOptions.threadFraction`; `pipeline(...)` now receives `session_options: { intraOpNumThreads }`. |
+| `drone-beacon/src/embedding/configure.ts` | `defaultEmbeddingConfig()` sets `onnx.threadFraction = 0.5`. |
+| `drone-beacon/test/embedding/backend-onnx.test.ts` | New. 4 `resolveThreadCount` cases + 2 `session_options` cases. |
+| `drone-beacon/test/embedding/fingerprint.test.ts` | New guard: a non-vector setting does not change the fingerprint. |
+| `drone-swarm-common/test/config-file.test.ts` | 3 new cases: accept valid, reject `0`/`1.5`, reject `'half'`. |
+| `docs/agents/embedding-providers.md` | Documents `onnx.threadFraction`. |
+| `.changeset/onnx-embedding-thread-cap.md` | Patch for `drone-beacon` + `drone-swarm-common`. |
+
+### Validation results
+
+1. LSP — clean.
+2. `pnpm run lint` — pass (prettier reformatted the memory/insight files; benign).
+3. `pnpm -r run build` — pass.
+4. `pnpm run test` — 5595 passed, 19 skipped, 0 failed.
+5. `tsc -p tsconfig.test.json` — pass.
+6. Tests bite — reverting the `session_options` line made 2 tests fail
+   (`expected undefined to be 7`); line restored, file byte-identical to backup.
+7. Fingerprint unchanged — the step-7 guard passes; `indexFingerprint` still
+   returns `modelId:dimensions:backend:dtype`.
+
+### Notes and corrections
+
+- The plan's step-6 test snippet typed the `vi.fn` mock with no parameters, so
+  `mock.calls[0][2]` was `undefined` under `tsc -p tsconfig.test.json`
+  (TS2352/TS2493). Fixed by typing the mock's three pipeline parameters. The
+  build and the LSP did NOT catch this — only the test-typecheck gate did. This
+  is exactly why criterion 5 is not redundant with criterion 3.
+- No code deviations. D1–D8 all honoured as written.

@@ -37,7 +37,16 @@ export interface EmbeddingConfig {
   backend: EmbeddingBackendId;
   model: string;
   ollama?: { host?: string };
-  onnx?: { dtype?: string; device?: string; cacheDir?: string };
+  onnx?: {
+    dtype?: string;
+    device?: string;
+    cacheDir?: string;
+    /**
+     * Fraction of the available CPU cores the ONNX backend may use for
+     * intra-op parallelism. A number in (0, 1]. Defaults to 0.5.
+     */
+    threadFraction?: number;
+  };
 }
 
 /**
@@ -270,6 +279,25 @@ function validateEmbeddingSubBlock(
   }
 }
 
+function validateOnnxBlock(value: unknown, errors: string[]): void {
+  validateEmbeddingSubBlock(value, 'onnx', errors);
+  if (!isPlainObject(value)) {
+    return;
+  }
+  const fraction = value.threadFraction;
+  if (fraction === undefined) {
+    return;
+  }
+  if (
+    typeof fraction !== 'number' ||
+    !Number.isFinite(fraction) ||
+    fraction <= 0 ||
+    fraction > 1
+  ) {
+    errors.push('"embedding.onnx.threadFraction" must be a number in (0, 1]');
+  }
+}
+
 function validateEmbedding(embedding: unknown, errors: string[]): void {
   if (!isPlainObject(embedding)) {
     errors.push('"embedding" must be an object');
@@ -302,7 +330,7 @@ function validateEmbedding(embedding: unknown, errors: string[]): void {
     }
   }
   validateEmbeddingSubBlock(embedding.ollama, 'ollama', errors);
-  validateEmbeddingSubBlock(embedding.onnx, 'onnx', errors);
+  validateOnnxBlock(embedding.onnx, errors);
 }
 
 const RANKING_NUMERIC_KEYS = ['topK', 'minScore', 'keywordBoost'] as const;

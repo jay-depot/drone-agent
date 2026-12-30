@@ -5,7 +5,10 @@ import type {
 import { getEmbeddingModel, listEmbeddingModelIds } from 'drone-core';
 
 import type { EmbeddingConfig } from 'drone-swarm-common';
-import { createOnnxBackend } from './backend-onnx.js';
+import {
+  createOnnxBackend,
+  DEFAULT_ONNX_THREAD_FRACTION,
+} from './backend-onnx.js';
 import { createOllamaBackend } from './backend-ollama.js';
 import { indexFingerprint, type EmbeddingIdentity } from './fingerprint.js';
 import { createEmbeddingProvider } from './provider.js';
@@ -23,7 +26,7 @@ export function defaultEmbeddingConfig(): EmbeddingConfig {
   const config: EmbeddingConfig = {
     backend: 'onnx',
     model: DEFAULT_MODEL_ID,
-    onnx: { dtype: 'q8' },
+    onnx: { dtype: 'q8', threadFraction: DEFAULT_ONNX_THREAD_FRACTION },
   };
   const host = process.env.OLLAMA_HOST;
   if (host) {

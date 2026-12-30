@@ -33,4 +33,15 @@ describe('indexFingerprint', () => {
     ]);
     expect(fingerprints.size).toBe(variants.length + 1);
   });
+
+  it('ignores non-vector settings such as the thread fraction', () => {
+    const base = {
+      modelId: 'nomic-embed-text-v1.5',
+      dimensions: 768,
+      backend: 'onnx',
+      dtype: 'q8',
+    };
+    const tuned = { ...base, threadFraction: 0.25 };
+    expect(indexFingerprint(tuned)).toBe(indexFingerprint(base));
+  });
 });

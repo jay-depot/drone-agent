@@ -28,6 +28,7 @@ images therefore use `node:22-slim`, not `node:22-alpine`.
     "onnx": {
       "dtype": "q8",
       "device": "cpu",
+      "threadFraction": 0.5,
       "cacheDir": "/var/lib/drone-beacon/embedding-models",
     },
   },
@@ -38,6 +39,10 @@ images therefore use `node:22-slim`, not `node:22-alpine`.
   the model spec's `backends` map.
 - `OLLAMA_HOST` is a **deprecated** override. It feeds only the default config
   when the config file has no `embedding` block.
+- `onnx.threadFraction` sets the fraction of available CPU cores the ONNX
+  backend may use for intra-op parallelism. The default is 0.5. A value must be
+  in `(0, 1]`. This value is not part of the index fingerprint, so changing it
+  does not force a reindex.
 - Absent `embedding` block = `{ backend: 'onnx', model: 'nomic-embed-text-v1.5', onnx: { dtype: 'q8' } }`.
 
 ## Failure is fatal

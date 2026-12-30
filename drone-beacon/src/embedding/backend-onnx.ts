@@ -1,12 +1,29 @@
 import type { DroneEmbeddingModelSpec } from 'drone-core';
 
+import os from 'node:os';
+
 import type { EmbeddingBackend } from './types.js';
 
 export type OnnxBackendOptions = {
   dtype?: string;
   device?: string;
   cacheDir?: string;
+  threadFraction?: number;
 };
+
+/** Default CPU-thread fraction for the ONNX backend when config omits it. */
+export const DEFAULT_ONNX_THREAD_FRACTION = 0.5;
+
+/**
+ * Resolve the ONNX intra-op thread count from a fraction of the available CPUs.
+ * The result is never less than one, so the backend always has a worker.
+ */
+export function resolveThreadCount(
+  fraction: number,
+  available: number = os.availableParallelism()
+): number {
+  return Math.max(1, Math.floor(available * fraction));
+}
 
 /**
  * The slice of the transformers.js feature-extraction pipeline this backend
@@ -93,6 +110,9 @@ export function createOnnxBackend(
   const dtype = options.dtype ?? 'q8';
   const device = options.device ?? 'cpu';
   const { cacheDir } = options;
+  const numThreads = resolveThreadCount(
+    options.threadFraction ?? DEFAULT_ONNX_THREAD_FRACTION
+  );
   let extractor: FeatureExtractor | undefined;
 
   return {
@@ -104,14 +124,15 @@ export function createOnnxBackend(
       if (cacheDir) {
         env.cacheDir = cacheDir;
       }
-      const options = {
+      const pipelineOptions = {
         dtype: dtype as 'q8',
         device: device as 'cpu',
+        session_options: { intraOpNumThreads: numThreads },
       };
       extractor = (await pipeline(
         'feature-extraction',
         modelId,
-        options
+        pipelineOptions
       )) as unknown as FeatureExtractor;
       capTokenizerToModelWindow(extractor);
     },

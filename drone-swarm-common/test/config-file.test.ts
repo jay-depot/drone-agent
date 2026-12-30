@@ -268,6 +268,51 @@ describe('validateConfigFile', () => {
     ).toEqual(['"embedding.enabled" must be a boolean']);
   });
 
+  it('accepts a valid embedding.onnx.threadFraction', () => {
+    expect(
+      validateConfigFile({
+        embedding: {
+          backend: 'onnx',
+          model: 'x',
+          onnx: { threadFraction: 0.5 },
+        },
+      })
+    ).toEqual([]);
+  });
+
+  it('rejects an out-of-range embedding.onnx.threadFraction', () => {
+    expect(
+      validateConfigFile({
+        embedding: {
+          backend: 'onnx',
+          model: 'x',
+          onnx: { threadFraction: 0 },
+        },
+      })
+    ).toEqual(['"embedding.onnx.threadFraction" must be a number in (0, 1]']);
+    expect(
+      validateConfigFile({
+        embedding: {
+          backend: 'onnx',
+          model: 'x',
+          onnx: { threadFraction: 1.5 },
+        },
+      })
+    ).toEqual(['"embedding.onnx.threadFraction" must be a number in (0, 1]']);
+  });
+
+  it('rejects a non-number embedding.onnx.threadFraction', () => {
+    expect(
+      validateConfigFile({
+        embedding: {
+          backend: 'onnx',
+          model: 'x',
+          onnx: { threadFraction: 'half' },
+        },
+      })
+    ).toEqual(['"embedding.onnx.threadFraction" must be a number in (0, 1]']);
+  });
+
   it('accepts a valid wikiIndex block', () => {
     expect(
       validateConfigFile({
