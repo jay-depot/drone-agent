@@ -9,7 +9,7 @@ tags:
   - out-of-box
   - bake
 created: 2026-12-29T20:57:02.852Z
-updated: 2026-12-29T20:57:02.852Z
+updated: 2026-12-30T16:04:39.778Z
 ---
 
 # Plan: A Resettable VM for Out-of-Box Setup Testing
@@ -98,7 +98,7 @@ This separation is the extension point. This plan builds one distro. A second di
 
 Steps 1–3 have no code dependencies. Later steps depend on the earlier ones as marked.
 
-### Step 1 — Add the VM directory to `.gitignore`  (agent: code)
+### Step 1 — Add the VM directory to `.gitignore` (agent: code)
 
 Add one line to `.gitignore`, in the existing list:
 
@@ -108,7 +108,7 @@ Add one line to `.gitignore`, in the existing list:
 
 Verification: `git check-ignore .drone-agent/vm/base.qcow2` prints the path.
 
-### Step 2 — Add the `pnpm run` scripts  (agent: code; depends on Step 1)
+### Step 2 — Add the `pnpm run` scripts (agent: code; depends on Step 1)
 
 Add these scripts to the `scripts` object in the root `package.json`:
 
@@ -123,7 +123,7 @@ Add these scripts to the `scripts` object in the root `package.json`:
 
 `vm:ssh` runs a command in a pseudo-terminal, so the scripts use the `node` form, not a bare form.
 
-### Step 3 — Document the commands  (agent: code; depends on Step 2)
+### Step 3 — Document the commands (agent: code; depends on Step 2)
 
 Add these rows to the "Development Commands" table in `AGENTS.md`:
 
@@ -136,7 +136,7 @@ Add these rows to the "Development Commands" table in `AGENTS.md`:
 | `pnpm vm:ssh`     | Open an SSH session into the VM                 |
 ```
 
-### Step 4 — Write `scripts/vm/path.mjs`  (agent: code)
+### Step 4 — Write `scripts/vm/path.mjs` (agent: code)
 
 Locate the qemu binaries. `qemu-system-x86_64` and `qemu-img` install to `/usr/bin` from `qemu-base`. Resolve in this order: `$PATH`, then `/usr/bin`, then throw.
 
@@ -145,7 +145,7 @@ import { accessSync, constants } from 'node:fs';
 import path from 'node:path';
 
 const CANDIDATE_DIRS = [process.env.PATH ?? '', '/usr/bin', '/usr/local/bin']
-  .flatMap((p) => p.split(path.delimiter))
+  .flatMap(p => p.split(path.delimiter))
   .filter(Boolean);
 
 export function resolveQemuBinary(name) {
@@ -166,7 +166,7 @@ export function resolveQemuBinary(name) {
 
 Note: `dirname(process.execPath)` resolves `node`, not `qemu`. Do not add it to this list.
 
-### Step 5 — Write `scripts/vm/config.mjs`  (agent: code)
+### Step 5 — Write `scripts/vm/config.mjs` (agent: code)
 
 Pure constants and one pure arg builder. No clone (no disk, no network, no ssh).
 
@@ -192,8 +192,8 @@ export const MEMORY_MB = 2048;
 // Change this list to rebuild the VM with different users. Each entry must be
 // a boot-level concern only (this file never applies them).
 export const USERS = [
-  { name: 'bare',   password: 'bare',   sudo: true  },
-  { name: 'source', password: 'source', sudo: true  },
+  { name: 'bare', password: 'bare', sudo: true },
+  { name: 'source', password: 'source', sudo: true },
 ];
 
 export function vmPath(name) {
@@ -204,23 +204,31 @@ export function sshArgs(binary, qemuImg, opts) {
   const qmp = `qmp:unix:${opts.sock},server=on,wait=off`;
   return [
     '-enable-kvm',
-    '-cpu', 'host',
-    '-m', String(opts.memoryMb),
-    '-smp', String(opts.cpus),
+    '-cpu',
+    'host',
+    '-m',
+    String(opts.memoryMb),
+    '-smp',
+    String(opts.cpus),
     '-nographic',
     '-nodefaults',
-    '-monitor', qmp,
-    '-serial', 'null',
-    '-nic', `user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:${opts.hostPort}-:${opts.guestPort}`,
-    '-drive', `file=${opts.disk},if=virtio,format=qcow2`,
-    '-pidfile', opts.pidfile,
+    '-monitor',
+    qmp,
+    '-serial',
+    'null',
+    '-nic',
+    `user,model=virtio-net-pci,hostfwd=tcp:127.0.0.1:${opts.hostPort}-:${opts.guestPort}`,
+    '-drive',
+    `file=${opts.disk},if=virtio,format=qcow2`,
+    '-pidfile',
+    opts.pidfile,
   ];
 }
 ```
 
 `sshArgs` takes the binary, `qemuImg`, and one options object. It returns the full SSHD argv. Put the `bake`-vs-`up` differences in the options object.
 
-### Step 6 — Write `scripts/vm/seed.mjs`  (agent: code)
+### Step 6 — Write `scripts/vm/seed.mjs` (agent: code)
 
 This file is Debian + cloud-init specific. It writes the cloud-init documents and serves them.
 
@@ -259,7 +267,7 @@ runcmd:
       line='export PATH="$HOME/.local/bin:$PATH"'
       grep -qxF "$line" "/home/$u/.profile" || echo "$line" >> "/home/$u/.profile"
     done
-final_message: "DRONE_VM_BAKE_READY"
+final_message: 'DRONE_VM_BAKE_READY'
 ```
 
 Notes for the executor:
@@ -276,7 +284,7 @@ instance-id: drone-vm-bake
 local-hostname: drone-vm
 ```
 
-### Step 7 — Write `scripts/vm/bake.mjs`  (agent: code; depends on Steps 4–6)
+### Step 7 — Write `scripts/vm/bake.mjs` (agent: code; depends on Steps 4–6)
 
 Build `base.qcow2`.
 
@@ -291,15 +299,21 @@ Build `base.qcow2`.
 7. Write `base.json`:
 
    ```json
-   { "image": "<URL>", "sha256": "<recorded>", "node": "v22.x.y", "bakedAt": "<ISO-8601>" }
+   {
+     "image": "<URL>",
+     "sha256": "<recorded>",
+     "node": "v22.x.y",
+     "bakedAt": "<ISO-8601>"
+   }
    ```
+
 8. Stop the seed HTTP server.
 
 `vm:bake` is repeatable. A second run rebuilds the base from the image.
 
 Verification: `pnpm vm:bake` exits 0 and `base.qcow2` and `base.json` exist.
 
-### Step 8 — Write `scripts/vm/up.mjs`  (agent: code; depends on Step 7)
+### Step 8 — Write `scripts/vm/up.mjs` (agent: code; depends on Step 7)
 
 1. Fail when `base.qcow2` does not exist, with the message: "Run `pnpm vm:bake` first."
 2. Fail when `run.pid` exists and the process is alive.
@@ -311,7 +325,7 @@ Verification: `pnpm vm:bake` exits 0 and `base.qcow2` and `base.json` exist.
 
 Verification: `pnpm vm:up` exits 0 and `ssh -p 2222 bare@127.0.0.1` reaches a shell.
 
-### Step 9 — Write `scripts/vm/down.mjs`  (agent: code; depends on Step 8)
+### Step 9 — Write `scripts/vm/down.mjs` (agent: code; depends on Step 8)
 
 1. Read `run.pid`. When absent, print "VM is not running." and exit 0.
 2. Stop the VM cleanly with `ssh -p 2222 <user>@127.0.0.1 'sudo poweroff'`, or with a QMP `system_powerdown` command on `run.sock`.
@@ -319,7 +333,7 @@ Verification: `pnpm vm:up` exits 0 and `ssh -p 2222 bare@127.0.0.1` reaches a sh
 
 `vm:down` keeps `overlay.qcow2`, so state is kept.
 
-### Step 10 — Write `scripts/vm/reset.mjs`  (agent: code; depends on Steps 8–9)
+### Step 10 — Write `scripts/vm/reset.mjs` (agent: code; depends on Steps 8–9)
 
 1. Call `down` when the VM is running.
 2. Run `qemu-img create -f qcow2 -F qcow2 -b base.qcow2 overlay.qcow2` (this overwrites the overlay).
@@ -330,7 +344,7 @@ The result is the initialized state plus the current source. This is the decisio
 
 Order matters: create the overlay before `up`. `up` from Step 8 creates the overlay only when it is absent. A `reset` that calls `up` first would boot the old overlay.
 
-### Step 11 — Write `scripts/vm/sync.mjs`  (agent: code; depends on Steps 5, 10)
+### Step 11 — Write `scripts/vm/sync.mjs` (agent: code; depends on Steps 5, 10)
 
 Copy the current source into `source@vm`. The mechanism is rsync over SSH.
 
@@ -353,7 +367,7 @@ Notes:
 - `--delete` removes files in the target that are absent in the source. This keeps the copy current.
 - Do not put the host key in `known_hosts` (`UserKnownHostsFile=/dev/null`, `StrictHostKeyChecking=no`). The VM is disposable, and its host key changes on every reset.
 
-### Step 12 — Write `scripts/vm/ssh.mjs`  (agent: code; depends on Step 11)
+### Step 12 — Write `scripts/vm/ssh.mjs` (agent: code; depends on Step 11)
 
 Open an interactive SSH session in the current terminal. Require the user name as an argument (`bare` or `source`).
 
@@ -364,17 +378,25 @@ if (!['bare', 'source'].includes(user)) {
   console.error('Usage: pnpm vm:ssh <bare|source>');
   process.exit(2);
 }
-const child = spawn('ssh', [
-  '-p', '2222',
-  '-i', `.drone-agent/vm/keys/${user}`,
-  '-o', 'StrictHostKeyChecking=no',
-  '-o', 'UserKnownHostsFile=/dev/null',
-  `${user}@127.0.0.1`,
-], { stdio: 'inherit' });
-child.on('exit', (code) => process.exit(code ?? 0));
+const child = spawn(
+  'ssh',
+  [
+    '-p',
+    '2222',
+    '-i',
+    `.drone-agent/vm/keys/${user}`,
+    '-o',
+    'StrictHostKeyChecking=no',
+    '-o',
+    'UserKnownHostsFile=/dev/null',
+    `${user}@127.0.0.1`,
+  ],
+  { stdio: 'inherit' }
+);
+child.on('exit', code => process.exit(code ?? 0));
 ```
 
-### Step 13 — Write `scripts/vm/vm.mjs`  (agent: code; depends on Steps 7–12)
+### Step 13 — Write `scripts/vm/vm.mjs` (agent: code; depends on Steps 7–12)
 
 The CLI entrypoint. Read `argv[2]` and dispatch:
 
@@ -391,7 +413,7 @@ await handler();
 
 Each module in Steps 7–12 exports one `async function` and does not self-execute at import.
 
-### Step 14 — Write the tests  (agent: code; depends on Steps 4–13)
+### Step 14 — Write the tests (agent: code; depends on Steps 4–13)
 
 Unit tests cover the pure logic and the file presence. The runner tests cover the live VM.
 
@@ -423,7 +445,7 @@ Test 5 is the load-bearing one. It proves `bare` cannot read the source.
 
 Runner tests are excluded from CI and from the default `pnpm test`. They need the base image and KVM. Run them with `RUN_VM_TESTS=1 pnpm test`.
 
-### Step 15 — Write the user documentation  (agent: code)
+### Step 15 — Write the user documentation (agent: code)
 
 Create `docs/agents/vm-testing.md`. It must state:
 
@@ -439,7 +461,7 @@ Create `docs/agents/vm-testing.md`. It must state:
 
 Add a short `scripts/vm/README.md` that points to this document.
 
-### Step 16 — Write the ADR  (agent: code; depends on Step 15)
+### Step 16 — Write the ADR (agent: code; depends on Step 15)
 
 Create `docs/adr/338-resettable-vm-for-out-of-box-testing.md`. Number 338 is the next free number (the highest present is 337). Use the project ADR format. Record decisions D1–D11. Put the alternatives and the reasons in a "Considered and Rejected" section:
 
@@ -451,7 +473,7 @@ Create `docs/adr/338-resettable-vm-for-out-of-box-testing.md`. Number 338 is the
 
 Add one row for ADR 338 to `docs/adr/index.md`.
 
-### Step 17 — Check the work against the Validation Criteria  (agent: review; depends on all steps)
+### Step 17 — Check the work against the Validation Criteria (agent: review; depends on all steps)
 
 Run every gate in the Validation Criteria section below. Record each result. Then review the tree against this plan. Report any difference.
 
@@ -507,3 +529,33 @@ All gates must pass. Record each result on the plan.
 - The seed is a bake-time concern. Do not try to re-run cloud-init on a frozen base image.
 - The reset order is: create the overlay, then `up`, then `sync`. Do not call `up` before the overlay is recreated.
 - `scripts/vm/` is not a workspace package, so it has no `package.json`, no `vitest.config.ts`, and no TypeScript project. The helpers are `.mjs` files. The tests are `.test.ts` files added to the root `vitest.config.ts` include list.
+
+## Execution Summary (2026-12-30, branch `rc/beta-1`)
+
+EXECUTED. All 17 steps are done. All 16 validation gates pass. The operator ran the one-time `sudo pacman -S qemu-base` (qemu 11.2.0) before the bake.
+
+Committed files: `.gitignore`, `package.json`, `AGENTS.md`, `docs/agents/vm-testing.md`, `docs/adr/338-resettable-vm-for-out-of-box-testing.md`, `docs/adr/index.md`, `vitest.config.ts`, `tsconfig.test.json`, and `scripts/vm/` (16 files).
+
+### Deviations from the plan (each a real fix found by running the gates)
+
+1. **QMP option.** The plan's `-monitor qmp:unix:<path>` is not valid QEMU. Changed to `-qmp unix:<path>,server=on,wait=off`.
+2. **No `-nodefaults`.** With `-nodefaults` the guest boot-looped before the kernel. Removed it; also used `-display none` (not `-nographic`) so the serial file works.
+3. **SSH port forward.** A stale QEMU from an earlier run holds host port 2222, so a new QEMU cannot bind the forward. `bake`/`up` now free the port first (`fuser -k 2222/tcp`).
+4. **`waitForSsh` bug.** It passed `sshCommand(...)` (which already starts with `'ssh'`) to `execFile('ssh', ...)` -> `ssh ssh ...`. Fixed to build from `sshOptions`.
+5. **`up` detached/unref.** `qemu.unref()` drained the event loop -> "unsettled top-level await" (exit 13). Dropped `detached`/`unref`; QEMU's own `-daemonize` detaches.
+6. **Bake completion signal.** Baking waits on the serial-log marker `DRONE_VM_BAKE_READY`, not on SSH.
+7. **Seed: per-user SSH keys.** The plan's seed had no `authorized_keys`, so `vm:ssh`/`vm:sync` could not log in. Bake generates one key per user (`keys.mjs`) and embeds the public keys.
+8. **Seed: write_files.** The sudoers file and each `~/.npmrc` are written by cloud-init `write_files` (deterministic). Shell loops under cloud-init were unreliable.
+9. **Seed: home ownership.** `write_files` runs before the users module, so a file written into a home pre-creates that home as `root`. runcmd now `chown -R`s each home AFTER `install -d` creates `~/.local/bin` (order matters — chown last).
+10. **sync excludes.** `*.tsbuildinfo` is added to the rsync excludes AND deleted on the VM. A stale (gitignored) build-info makes `tsc -b` skip compiling, so `pnpm build` produces no `dist/`. This is why `pnpm build` failed in the VM but passed on the host (whose tree had `dist/`).
+11. **`MEMORY_MB` 2048 -> 4096.** A from-source `pnpm install` (native `node-pty` build + `onnxruntime-node` CUDA extraction) is OOM-killed (exit 137) at 2048 MB. 4096 MB fits it.
+12. **From-source PATH.** `corepack enable` writes shims to root-owned `/usr/bin`. The working form (documented) is `corepack enable --install-directory "$HOME/.local/bin"`.
+
+### Validation results
+
+1. LSP clean. 2. `pnpm run lint` exit 0. 3. `pnpm -r run build` exit 0. 4. `pnpm typecheck` exit 0. 5. `pnpm test` 437 files / 5550 tests passed (`config.test.ts` runs; the runner family does not). 6. `qemu-img`/`qemu-system-x86_64` 11.2.0.
+7. `pnpm vm:bake` exit 0; `base.qcow2` + `base.json` (Node v22.24.0). 8. `pnpm vm:up` exit 0; `node -v` = v22.24.0 for `bare` and `source`. 9. No systemd user units for either user. 10. `bare` cannot read `/home/source`; `source` can after `vm:sync`. 11. `npm config get prefix` = `/home/<user>/.local`; `npm i -g cowsay` writes `~/.local/bin/` and `~/.local/lib/node_modules/`. 12. `vm:reset` wipes a marker file and a global install. 13. `vm:down` then `vm:up` keeps a marker file. 14. `npm i -g drone-agent@beta` + `drone-agent --help` work for `bare`. 15. from-source `pnpm install --frozen-lockfile` + `pnpm build` exit 0 for `source`. 16. `RUN_VM_TESTS=1 pnpm test` runner family 7/7 pass; the D6 test discriminates (`bare` reads `/home/source` when it is `0755`, cannot when `0700`).
+
+### Note for a future editor
+
+The four extra `.mjs` modules the plan did not list are present: `keys.mjs` (SSH keys), `qmp.mjs` (QMP client), `remote.mjs` (shared SSH helpers), and `state.mjs` already covered the run state. Keep `remote.mjs` free of self-invoking behaviour so `config.test.ts` and the runner test can import it.
