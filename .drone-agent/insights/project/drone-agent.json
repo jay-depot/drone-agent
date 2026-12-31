@@ -2116,5 +2116,9 @@
   {
     "timestamp": "2026-12-30T23:17:05.536Z",
     "insight": "Executed plan-beacon-onnx-embedding-thread-cap end to end (commit b7ba94f1, branch rc/beta-1). The ONNX embedding backend now takes `embedding.onnx.threadFraction` (validated (0,1], default 0.5) and passes `session_options.intraOpNumThreads = max(1, floor(os.availableParallelism()*f))` to `pipeline()`. Key facts worth keeping: (1) transformers.js forwards `session_options` straight to `InferenceSession.create`, so it is the correct reachable knob; (2) `interOpNumThreads` is a no-op on the CPU EP; (3) thread count is deliberately NOT in the index fingerprint (it changes no vectors), guarded by a test; (4) the `embedding.onnx` sub-block had no field-level validation before this change, so a new key needs its own `validateOnnxBlock` branch. All 7 validation criteria passed; the \"tests bite\" criterion was proven by reverting the session_options line (2 tests failed)."
+  },
+  {
+    "timestamp": "2026-12-31T22:35:43.856Z",
+    "insight": "TUI markdown silently drops GFM tables (found 2026-12-31). `Markdown.tsx::renderToken` has no `table` case, and `marked`'s `Tokens.Table` has no `text` field, so the `default` branch returns null and the table vanishes. The general defect is wider than tables: the `default` branch requires `token.text`, so ANY block token without a `text` field is dropped with no warning — and `renderInlineToken` has no `image` case either. The instrument that would have caught this cheaply: a table-driven test that walks `marked.lexer` output for a corpus of markdown and asserts every top-level token type has a renderer branch (or an explicit, justified drop). The existing `Markdown.test.tsx` covers only the constructs someone thought to test; it never enumerated the token types marked can emit. Fix planned as ADR 339."
   }
 ]
