@@ -7,9 +7,12 @@
 The operator made four decisions. Two were open design choices; two were
 already settled by an existing ADR and are recorded here as "no code work".
 
+**Naming:** these decisions are `DEC-A` … `DEC-D`, NOT `D1`…`D4`, to avoid
+colliding with the defect ids `D1`…`D18` used in the sibling records.
+
 ---
 
-## D1 (decision) — D8 MCP per-server `allowedTools`: ENFORCE at the list seam
+## DEC-A — D8 MCP per-server `allowedTools`: ENFORCE at the list seam
 
 **Chosen:** option (a). Filter a server's tools so an allowlisted-out tool never
 appears in `runtime__list_tools` and cannot be mounted. The knob then means what
@@ -41,7 +44,7 @@ its schema says.
 
 ---
 
-## D2 (decision) — D15 `drone-swarm --beacon` dialect: ALIGN to the beacon's real surface
+## DEC-B — D15 `drone-swarm --beacon` dialect: ALIGN to the beacon's real surface
 
 **Chosen:** option (a).
 - Point `session list` at the beacon's real route `GET /sessions` (not
@@ -82,7 +85,7 @@ The lifecycle verbs mutate coordinator state, so they are coordinator operations
 
 ---
 
-## D3 (decision) — D14 inbound media: NO CODE WORK (by design)
+## DEC-C — D14 inbound media: NO CODE WORK (by design)
 
 **Chosen:** no code work. Reclassify as by-design and close.
 
@@ -103,7 +106,7 @@ own ADR), not a defect fix.
 
 ---
 
-## D4 (decision) — D9 abnormal agent exit (residual a): NO CODE WORK (by design)
+## DEC-D — D9 abnormal agent exit (residual a): NO CODE WORK (by design)
 
 **Chosen:** no code work for the residual agent-side self-announce. Reclassify as
 by-design and close.
@@ -126,9 +129,9 @@ deliberately** — it would be a new decision, not a defect fix.
 ## Resulting fix scope
 
 **Open, with a locked approach (2):**
-- **D8** → enforce `allowedTools` at the `runtime__list_tools` seam (decision D1).
+- **D8** → enforce `allowedTools` at the `runtime__list_tools` seam (DEC-A).
 - **D15** → align `--beacon` to the beacon's read surface; refuse lifecycle
-  verbs clearly (decision D2).
+  verbs clearly (DEC-B).
 
 **Open, approach not yet grilled (7):** D1, D2, D3, D4, D5, D12, D16.
 
@@ -136,4 +139,15 @@ deliberately** — it would be a new decision, not a defect fix.
 D18 bookkeeping only.
 
 **Reclassified, no code work (6):** D7, D10, D11, D13, D17 (already fixed);
-D14, D9(a) (by design, decisions D3/D4).
+D14, D9(a) (by design, DEC-C/DEC-D).
+
+## Workstreams for the un-grilled work
+
+1. **Search/edit semantics (2):** D1, D2.
+2. **Coordinator extension protocol (2):** D3 + D4 — same file
+   (`drone-coordinator/src/beacon-ws.ts`); ship together.
+3. **Beacon/gateway injection (3):** D5, D6, D12.
+4. **Quick win (1):** D16.
+
+(The earlier plan called D16 a "tiny two-line text fix"; the grilling pass
+found it is not — see `D16-apply-diff-param.md` and the grilling notes.)
