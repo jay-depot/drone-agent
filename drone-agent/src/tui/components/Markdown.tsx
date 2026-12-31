@@ -5,7 +5,7 @@
  * components. Supports:
  * - Bold, italic, strikethrough, inline code, links
  * - Code blocks with syntax highlighting (lowlight)
- * - Headers, blockquotes, lists, horizontal rules
+ * - Headers, blockquotes, lists, horizontal rules, tables
  */
 
 import { Box, Text, useStdout } from 'ink';
@@ -13,6 +13,13 @@ import type { ReactNode } from 'react';
 import React from 'react';
 import { marked, type Token, type Tokens } from 'marked';
 import { lowlight, renderHighlightedTree } from '../shared/syntax-highlight.js';
+import {
+  cellPadding,
+  plainTextOfTokens,
+  renderSeparatorRow,
+  tableColumnWidths,
+  unknownTokenFallback,
+} from '../shared/markdown-tokens.js';
 
 interface MarkdownProps {
   /** Markdown content to render */
@@ -107,6 +114,14 @@ function renderToken(
         keyPrefix
       );
 
+    case 'table':
+      return renderTable(token as Tokens.Table, color, codeBackground, keyPrefix);
+
+    case 'def':
+      // A link reference definition. Link tokens already carry the href,
+      // so this token is metadata and must not print.
+      return null;
+
     case 'code':
       return renderCodeBlock(
         token as Tokens.Code,
@@ -122,12 +137,15 @@ function renderToken(
     case 'space':
       return null;
 
-    default:
-      // For any unmatched token, try to render as text
-      if ('text' in token && token.text) {
-        return <Text color={textColor}>{token.text}</Text>;
+    default: {
+      // An unknown block token. Show its source text, so that no content
+      // can vanish without a trace.
+      const fallback = unknownTokenFallback(token);
+      if (fallback !== null) {
+        return <Text color={textColor}>{fallback}</Text>;
       }
       return null;
+    }
   }
 }
 
@@ -320,6 +338,80 @@ function renderListItemContent(
   }
 
   return item?.text ?? '';
+}
+
+/** Normalised plain text of one table cell. Used for width and padding. */
+function cellText(cell: Tokens.TableCell): string {
+  return (plainTextOfTokens(cell.tokens) || cell.text || '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Render one table row as a flat list of Ink children. */
+function renderTableRow(
+  cells: Tokens.TableCell[],
+  widths: number[],
+  aligns: Array<'center' | 'left' | 'right' | null>,
+  color: string,
+  codeBackground: string,
+  keyPrefix: string
+): ReactNode[] {
+  const out: ReactNode[] = ['| '];
+  for (let i = 0; i < widths.length; i += 1) {
+    if (i > 0) out.push(' | ');
+    const cell = cells[i];
+    const visible = cell ? cellText(cell) : '';
+    const { left, right } = cellPadding(visible.length, widths[i], aligns[i] ?? null);
+    out.push(left);
+    const tokens = cell?.tokens ?? [];
+    if (tokens.length > 0) {
+      out.push(
+        ...tokens.flatMap((t, ti) =>
+          renderInlineToken(t, color, codeBackground, `${keyPrefix}-c${i}-${ti}`)
+        )
+      );
+    } else {
+      out.push(visible);
+    }
+    out.push(right);
+  }
+  out.push(' |');
+  return out;
+}
+
+/**
+ * Render a GFM pipe table.
+ *
+ * The column widths come from the plain text of every cell. A table that
+ * is wider than the terminal wraps; no cell text is cut.
+ */
+function renderTable(
+  token: Tokens.Table,
+  color: string,
+  codeBackground: string,
+  keyPrefix: string
+): ReactNode {
+  const headerCells = token.header ?? [];
+  const rows = token.rows ?? [];
+  const widths = tableColumnWidths(
+    headerCells.map(cellText),
+    rows.map(row => row.map(cellText))
+  );
+  const aligns = token.align ?? [];
+
+  return (
+    <Box flexDirection="column">
+      <Text color={color}>
+        {renderTableRow(headerCells, widths, aligns, color, codeBackground, `${keyPrefix}-h`)}
+      </Text>
+      <Text color={color}>{renderSeparatorRow(widths)}</Text>
+      {rows.map((row, index) => (
+        <Text key={`${keyPrefix}-r-${index}`} color={color}>
+          {renderTableRow(row, widths, aligns, color, codeBackground, `${keyPrefix}-r-${index}`)}
+        </Text>
+      ))}
+    </Box>
+  );
 }
 
 /**
