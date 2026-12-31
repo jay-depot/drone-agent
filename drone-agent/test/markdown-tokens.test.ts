@@ -12,7 +12,11 @@ describe('markdown-tokens', () => {
     it('joins nested text tokens', () => {
       const tokens = [
         { type: 'text', text: 'hello ' },
-        { type: 'strong', text: 'bold', tokens: [{ type: 'text', text: 'bold' }] },
+        {
+          type: 'strong',
+          text: 'bold',
+          tokens: [{ type: 'text', text: 'bold' }],
+        },
       ];
       expect(plainTextOfTokens(tokens)).toBe('hello bold');
     });
@@ -50,7 +54,9 @@ describe('markdown-tokens', () => {
 
   describe('unknownTokenFallback', () => {
     it('returns the raw text of an unknown token', () => {
-      expect(unknownTokenFallback({ type: 'mystery', raw: 'KEEP ME' })).toBe('KEEP ME');
+      expect(unknownTokenFallback({ type: 'mystery', raw: 'KEEP ME' })).toBe(
+        'KEEP ME'
+      );
     });
 
     it('returns null for an empty raw value', () => {

@@ -422,7 +422,11 @@ describe('Markdown', () => {
     });
 
     it('keeps bold and inline code inside a cell', async () => {
-      const md = ['| Key | Note |', '| --- | --- |', '| a | **bold** `code` |'].join('\n');
+      const md = [
+        '| Key | Note |',
+        '| --- | --- |',
+        '| a | **bold** `code` |',
+      ].join('\n');
 
       const inst = render(<Markdown>{md}</Markdown>);
       instance = inst;

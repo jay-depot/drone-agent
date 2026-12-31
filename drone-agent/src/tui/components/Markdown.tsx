@@ -115,7 +115,12 @@ function renderToken(
       );
 
     case 'table':
-      return renderTable(token as Tokens.Table, color, codeBackground, keyPrefix);
+      return renderTable(
+        token as Tokens.Table,
+        color,
+        codeBackground,
+        keyPrefix
+      );
 
     case 'def':
       // A link reference definition. Link tokens already carry the href,
@@ -361,13 +366,22 @@ function renderTableRow(
     if (i > 0) out.push(' | ');
     const cell = cells[i];
     const visible = cell ? cellText(cell) : '';
-    const { left, right } = cellPadding(visible.length, widths[i], aligns[i] ?? null);
+    const { left, right } = cellPadding(
+      visible.length,
+      widths[i],
+      aligns[i] ?? null
+    );
     out.push(left);
     const tokens = cell?.tokens ?? [];
     if (tokens.length > 0) {
       out.push(
         ...tokens.flatMap((t, ti) =>
-          renderInlineToken(t, color, codeBackground, `${keyPrefix}-c${i}-${ti}`)
+          renderInlineToken(
+            t,
+            color,
+            codeBackground,
+            `${keyPrefix}-c${i}-${ti}`
+          )
         )
       );
     } else {
@@ -402,12 +416,26 @@ function renderTable(
   return (
     <Box flexDirection="column">
       <Text color={color}>
-        {renderTableRow(headerCells, widths, aligns, color, codeBackground, `${keyPrefix}-h`)}
+        {renderTableRow(
+          headerCells,
+          widths,
+          aligns,
+          color,
+          codeBackground,
+          `${keyPrefix}-h`
+        )}
       </Text>
       <Text color={color}>{renderSeparatorRow(widths)}</Text>
       {rows.map((row, index) => (
         <Text key={`${keyPrefix}-r-${index}`} color={color}>
-          {renderTableRow(row, widths, aligns, color, codeBackground, `${keyPrefix}-r-${index}`)}
+          {renderTableRow(
+            row,
+            widths,
+            aligns,
+            color,
+            codeBackground,
+            `${keyPrefix}-r-${index}`
+          )}
         </Text>
       ))}
     </Box>

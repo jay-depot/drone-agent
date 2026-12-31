@@ -8,7 +8,7 @@ tags:
   - bug-fix
   - tables
 created: 2026-12-31T22:35:18.349Z
-updated: 2026-12-31T22:35:18.349Z
+updated: 2026-12-31T22:46:32.797Z
 ---
 
 # Plan — Render Markdown tables in the TUI chat log
@@ -44,11 +44,13 @@ The TUI drops markdown tables. The agent prints a table; the user sees nothing. 
 ## Files
 
 New:
+
 - `drone-agent/src/tui/shared/markdown-tokens.ts`
 - `drone-agent/test/markdown-tokens.test.ts`
 - `docs/adr/339-tui-markdown-tables-and-unknown-token-fallback.md`
 
 Changed:
+
 - `drone-agent/src/tui/components/Markdown.tsx`
 - `drone-agent/test/Markdown.test.tsx`
 - `docs/adr/index.md` (add one row, at the TOP of the table — rows are newest-first)
@@ -57,6 +59,7 @@ Changed:
 ## Steps
 
 ### Step 0 — Branch (coder)
+
 `git checkout -b fix/tui-markdown-tables`. Do not commit to main.
 
 ### Step 1 — Create `drone-agent/src/tui/shared/markdown-tokens.ts` (coder)
@@ -157,7 +160,11 @@ describe('markdown-tokens', () => {
     it('joins nested text tokens', () => {
       const tokens = [
         { type: 'text', text: 'hello ' },
-        { type: 'strong', text: 'bold', tokens: [{ type: 'text', text: 'bold' }] },
+        {
+          type: 'strong',
+          text: 'bold',
+          tokens: [{ type: 'text', text: 'bold' }],
+        },
       ];
       expect(plainTextOfTokens(tokens)).toBe('hello bold');
     });
@@ -195,7 +202,9 @@ describe('markdown-tokens', () => {
 
   describe('unknownTokenFallback', () => {
     it('returns the raw text of an unknown token', () => {
-      expect(unknownTokenFallback({ type: 'mystery', raw: 'KEEP ME' })).toBe('KEEP ME');
+      expect(unknownTokenFallback({ type: 'mystery', raw: 'KEEP ME' })).toBe(
+        'KEEP ME'
+      );
     });
 
     it('returns null for an empty raw value', () => {
@@ -243,6 +252,7 @@ import {
 3d. Replace the `default` branch of `renderToken`.
 
 Old:
+
 ```ts
     default:
       // For any unmatched token, try to render as text
@@ -251,7 +261,9 @@ Old:
       }
       return null;
 ```
+
 New:
+
 ```ts
     default: {
       // An unknown block token. Show its source text, so that no content
@@ -288,13 +300,22 @@ function renderTableRow(
     if (i > 0) out.push(' | ');
     const cell = cells[i];
     const visible = cell ? cellText(cell) : '';
-    const { left, right } = cellPadding(visible.length, widths[i], aligns[i] ?? null);
+    const { left, right } = cellPadding(
+      visible.length,
+      widths[i],
+      aligns[i] ?? null
+    );
     out.push(left);
     const tokens = cell?.tokens ?? [];
     if (tokens.length > 0) {
       out.push(
         ...tokens.flatMap((t, ti) =>
-          renderInlineToken(t, color, codeBackground, `${keyPrefix}-c${i}-${ti}`)
+          renderInlineToken(
+            t,
+            color,
+            codeBackground,
+            `${keyPrefix}-c${i}-${ti}`
+          )
         )
       );
     } else {
@@ -329,12 +350,26 @@ function renderTable(
   return (
     <Box flexDirection="column">
       <Text color={color}>
-        {renderTableRow(headerCells, widths, aligns, color, codeBackground, `${keyPrefix}-h`)}
+        {renderTableRow(
+          headerCells,
+          widths,
+          aligns,
+          color,
+          codeBackground,
+          `${keyPrefix}-h`
+        )}
       </Text>
       <Text color={color}>{renderSeparatorRow(widths)}</Text>
       {rows.map((row, index) => (
         <Text key={`${keyPrefix}-r-${index}`} color={color}>
-          {renderTableRow(row, widths, aligns, color, codeBackground, `${keyPrefix}-r-${index}`)}
+          {renderTableRow(
+            row,
+            widths,
+            aligns,
+            color,
+            codeBackground,
+            `${keyPrefix}-r-${index}`
+          )}
         </Text>
       ))}
     </Box>
@@ -370,7 +405,11 @@ describe('tables (GFM pipe tables)', () => {
   });
 
   it('keeps bold and inline code inside a cell', async () => {
-    const md = ['| Key | Note |', '| --- | --- |', '| a | **bold** `code` |'].join('\n');
+    const md = [
+      '| Key | Note |',
+      '| --- | --- |',
+      '| a | **bold** `code` |',
+    ].join('\n');
 
     const inst = render(<Markdown>{md}</Markdown>);
     instance = inst;
@@ -398,7 +437,7 @@ describe('tables (GFM pipe tables)', () => {
 2. `pnpm --filter drone-agent test Markdown` -> the three table tests MUST fail.
 3. Restore the branch.
 4. Re-run -> they pass.
-If they pass without the branch, the test is wrong. Fix the test first.
+   If they pass without the branch, the test is wrong. Fix the test first.
 
 ### Step 6 — ADR (coder). Depends on Step 3.
 
@@ -460,17 +499,19 @@ Add one row at the TOP of the table in `docs/adr/index.md`:
 1. Create `/home/unleet/Obsidian/drone-agent-project/decisions/339-tui-markdown-tables-and-unknown-token-fallback.md` as a pointer stub to the ADR.
 2. Add the page to that vault's `index.md`.
 3. Add one line to that vault's `log.md`.
-If the vault is absent, skip and say so in the final report.
+   If the vault is absent, skip and say so in the final report.
 
 ### Step 8 — Gates (tester). Depends on Steps 1–7.
 
 Run from the repo root, in order:
+
 ```sh
 pnpm run typecheck
 pnpm -r run build
 pnpm run lint
 pnpm run test
 ```
+
 Also: every changed file must show zero LSP errors.
 
 WARNING: `pnpm run lint` runs Prettier repo-wide and can reformat untouched files. Re-read every file before editing it again after a lint run. Do not fight the formatter.
@@ -504,3 +545,39 @@ Report each criterion as pass or fail with evidence. Do not report done until al
 ## Follow-up after the fix
 
 Log an insight: the AI prints tables, and the TUI never showed them. This is a "the tool cannot do what the prompt assumes" gap. Name the instrument that would have caught it sooner.
+
+## Execution summary (2026-12-31, branch `fix/tui-markdown-tables`)
+
+STATUS: DONE. All 9 steps executed; all 10 validation criteria pass.
+
+### What shipped
+
+- New `drone-agent/src/tui/shared/markdown-tokens.ts` (pure helpers: `plainTextOfTokens`, `tableColumnWidths`, `renderSeparatorRow`, `cellPadding`, `unknownTokenFallback`).
+- `drone-agent/src/tui/components/Markdown.tsx`: added a `table` case (renders GFM pipe tables with natural widths, per-column alignment, cells through `renderInlineToken`), a `def` case (drops the link-reference-definition token on purpose), and replaced the `default` branch so an unknown block token prints its `raw` text instead of vanishing.
+- New `drone-agent/test/markdown-tokens.test.ts` (10 unit tests) and a `tables (GFM pipe tables)` block in `drone-agent/test/Markdown.test.tsx` (3 tests).
+- New `docs/adr/339-tui-markdown-tables-and-unknown-token-fallback.md` + a row at the top of `docs/adr/index.md`.
+- Vault sync: pointer stub `decisions/339-...md`, `decisions/index.md` (row + count 338→339), `index.md` (count + latest link), `log.md` (one entry).
+
+### Step 5 — the plan's test did NOT measure the defect (corrected)
+
+The plan's Step 4 component assertions (substring checks for `Name`, `alpha`, `| ---`, `bold`, `code`, and a `/\| +7 \|/` regex) **passed with `case 'table':` commented out**. Cause: the new `default`-branch raw fallback emits the table's source text, which contains every asserted substring, so the tests could not tell renderer from fallback. This is exactly the failure mode the plan's own Step 5 was written to catch — and it caught it.
+
+Correction: the three assertions were tightened to **renderer-only output** that a raw passthrough cannot produce — the width-derived dash rule (`| ----- | ----- |`, and `not` the source's `| --- | --- |`), inline SGR (`ESC[1mbold`, `ESC[100mcode`), and right-alignment padding (`|   7 |` plus `not` the source's `---:` marker). With the tightened tests: 3 fail with `case 'table':` removed, 3 pass with it restored. Proven.
+
+### Validation evidence
+
+1. LSP clean — all four changed source/test files report zero diagnostics.
+2. `pnpm run typecheck` exits 0 (includes `tsc -p tsconfig.test.json`).
+3. `pnpm -r run build` exits 0.
+4. `pnpm run lint` exits 0.
+5. `pnpm run test` exits 0 — 5608 passed / 19 skipped / 0 failed (441 files passed, 5 skipped).
+6. Regression test measures the defect — proven by revert (3 fail without the `table` case, 3 pass with it).
+7. Manual render (throwaway harness, since removed) showed header, width-derived dash rule, all rows, bold + inline code SGR, right-aligned column, no cell text missing.
+8. No regression in the pre-existing `Markdown.test.tsx` tests (23 tests in the file pass).
+9. `docs/adr/339-...md` exists; `docs/adr/index.md` carries its row at the top.
+10. Work committed on branch `fix/tui-markdown-tables`; `.drone-agent` contents committed too.
+
+### Notes for a future reader
+
+- The out-of-scope list is unchanged and still accurate: inline images, tables inside a blockquote or a list item, cell truncation, the `html` token.
+- `pnpm run lint` ran prettier repo-wide and reformatted the embedded code samples inside this plan file plus a trailing newline on `.drone-agent/insights/project/drone-agent.json`; both were committed with the memory update.
