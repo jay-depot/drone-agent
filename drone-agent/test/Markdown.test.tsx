@@ -393,4 +393,66 @@ describe('Markdown', () => {
       expect(frame.match(new RegExp(bgPair.source, 'g'))).toHaveLength(1);
     });
   });
+
+  describe('tables (GFM pipe tables)', () => {
+    const ESC = String.fromCharCode(27);
+
+    it('renders the header, the rows and the dash rule', async () => {
+      const md = [
+        '| Name | Value |',
+        '| --- | --- |',
+        '| alpha | 1 |',
+        '| beta | 2 |',
+      ].join('\n');
+
+      const inst = render(<Markdown>{md}</Markdown>);
+      instance = inst;
+      const frame = await waitUntilFrame(inst, f => f.includes('alpha'));
+
+      expect(frame).toContain('Name');
+      expect(frame).toContain('Value');
+      expect(frame).toContain('alpha');
+      expect(frame).toContain('beta');
+      // The dash rule is built from the column widths (5 each), not
+      // copied from the source's three-dash rule. A raw passthrough
+      // keeps the source's `| --- | --- |`, so these assertions
+      // discriminate the renderer from the fallback.
+      expect(frame).toContain('| ----- | ----- |');
+      expect(frame).not.toContain('| --- | --- |');
+    });
+
+    it('keeps bold and inline code inside a cell', async () => {
+      const md = [
+        '| Key | Note |',
+        '| --- | --- |',
+        '| a | **bold** `code` |',
+      ].join('\n');
+
+      const inst = render(<Markdown>{md}</Markdown>);
+      instance = inst;
+      const frame = await waitUntilFrame(inst, f => f.includes('bold'));
+
+      // Inline styling is applied inside the cell. A raw passthrough
+      // prints the source markers (asterisks, backticks) as plain text,
+      // so the SGR forms discriminate the renderer from the fallback.
+      expect(frame).toContain(ESC + '[1mbold' + ESC + '[22m');
+      expect(frame).toContain(ESC + '[100mcode' + ESC + '[49m');
+    });
+
+    it('right-aligns a column that asks for it', async () => {
+      const md = ['| Item | Qty |', '| --- | ---: |', '| a | 7 |'].join('\n');
+
+      const inst = render(<Markdown>{md}</Markdown>);
+      instance = inst;
+      const frame = await waitUntilFrame(inst, f => f.includes('Qty'));
+
+      // Widths are 4 and 3, so the dash rule is `| ---- | --- |` (the
+      // source rule carried a `---:` marker). The `7` gains left
+      // padding from the right alignment. A raw passthrough keeps both
+      // the source rule and the single-space cell.
+      expect(frame).toContain('| ---- | --- |');
+      expect(frame).not.toContain('---:');
+      expect(frame).toContain('|   7 |');
+    });
+  });
 });
