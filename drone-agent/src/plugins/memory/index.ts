@@ -16,8 +16,11 @@ import {
 } from './store.js';
 import { withKeyLock } from '../../shared/keyed-lock.js';
 import type { DroneMemoryCapability, MemoryEntry } from './types.js';
-import { applyEditToBody } from '../../shared/patch-applier/edit-body.js';
-import type { DiffSummary } from '../../shared/diff-renderer.js';
+import {
+  applyEditToBody,
+  formatEditToolResult,
+  type EditBodyOutcome,
+} from '../../shared/patch-applier/edit-body.js';
 
 /**
  * Signals that a `capability.edit` patch callback decided not to commit
@@ -258,9 +261,7 @@ export const memoryPlugin: DronePlugin = {
             );
           }
 
-          let diffOutput: string | undefined;
-          let summary: DiffSummary | undefined;
-          let partialFailureMessage: string | undefined;
+          let outcome: EditBodyOutcome | undefined;
 
           let entry: MemoryEntry | null;
           try {
@@ -268,19 +269,17 @@ export const memoryPlugin: DronePlugin = {
               if (!diff) {
                 return { value: existing.value, tags };
               }
-              const outcome = applyEditToBody(existing.value, diff, {
+              const edit = applyEditToBody(existing.value, diff, {
                 label: `memory:${key}`,
                 toolName: 'memory.manage edit',
                 targetNoun: 'entry body',
                 recoveryTip: MEMORY_EDIT_RECOVERY_TIP,
               });
-              if (outcome.status === 'none-applied') {
-                throw new MemoryEditAbort(outcome.error);
+              if (edit.status === 'none-applied') {
+                throw new MemoryEditAbort(edit.error);
               }
-              diffOutput = outcome.diff;
-              summary = outcome.summary;
-              partialFailureMessage = outcome.partialFailureMessage;
-              return { value: outcome.value, tags };
+              outcome = edit;
+              return { value: edit.value, tags };
             });
           } catch (err) {
             if (err instanceof MemoryEditAbort) {
@@ -300,12 +299,8 @@ export const memoryPlugin: DronePlugin = {
               2
             );
           }
-          if (partialFailureMessage) {
-            return JSON.stringify(
-              { success: false, key, error: partialFailureMessage },
-              null,
-              2
-            );
+          if (outcome?.status === 'applied' && outcome.partialFailureMessage) {
+            return formatEditToolResult(outcome, { key });
           }
           return JSON.stringify(
             {
@@ -314,8 +309,9 @@ export const memoryPlugin: DronePlugin = {
               tags: entry.tags,
               createdAt: entry.createdAt,
               updatedAt: entry.updatedAt,
-              ...(summary ? { summary } : {}),
-              ...(diffOutput !== undefined ? { diff: diffOutput } : {}),
+              ...(outcome?.status === 'applied'
+                ? { summary: outcome.summary, diff: outcome.diff }
+                : {}),
             },
             null,
             2

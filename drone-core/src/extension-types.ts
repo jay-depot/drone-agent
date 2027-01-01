@@ -37,6 +37,19 @@ export type DroneExtensionCapability = {
 };
 
 /**
+ * Decide whether a capability is callable by a caller tier. A `ui`
+ * capability is not agent-callable; every other capability is callable by
+ * both tiers. This is the one rule shared by the coordinator's inject filter
+ * and its invoke guard.
+ */
+export function isCapabilityCallableBy(
+  capability: { exposed?: 'mcp' | 'ui' },
+  caller: 'agent' | 'ui'
+): boolean {
+  return caller !== 'agent' || capability.exposed !== 'ui';
+}
+
+/**
  * A front-end bundle declared in the manifest. The bundle's files travel
  * separately over HTTP (`PUT /api/extensions/bundles/:name`).
  */

@@ -188,7 +188,7 @@ describe('swarm wiki_edit', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('PUTs the partial result and surfaces failures on partial success', async () => {
+  it('PUTs the partial result and reports partial:true with diff + summary', async () => {
     const page: MockPage = { content: 'good\nold\n' };
     fetchMock
       .mockResolvedValueOnce(readResponse(page))
@@ -207,7 +207,13 @@ describe('swarm wiki_edit', () => {
       ].join('\n'),
     });
 
-    expect(parsed.success).toBe(false);
+    expect(parsed.success).toBe(true);
+    expect(parsed.partial).toBe(true);
+    expect(parsed.appliedHunks).toBe(1);
+    expect(parsed.failedHunks).toBe(1);
+    expect(parsed.diff).toBeDefined();
+    expect(parsed.summary).toBeDefined();
+    expect(parsed.page).toEqual({ id: 'p' });
     expect(parsed.error).toMatch(/failed to apply/);
     // The partial result must still have been written.
     expect(fetchMock).toHaveBeenCalledTimes(2);

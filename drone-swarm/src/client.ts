@@ -23,10 +23,14 @@ export interface WikiSearchResult {
   snippet?: string;
 }
 
+const BEACON_READ_THROUGH_MESSAGE =
+  'The beacon is a read-through. Use --coordinator for session log, get, process, processed, archive, and restore.';
+
 /**
  * REST client for one swarm server. The route dialect differs by target: the
  * coordinator serves everything under /api/... while the beacon serves wiki
- * routes flat (/wiki/...) and only proxies session reads via /sync/sessions.
+ * routes flat (/wiki/...) and proxies session reads (/sessions and
+ * /sessions/:id/transcript). The session lifecycle verbs are coordinator-only.
  */
 export class SwarmClient {
   constructor(
@@ -40,6 +44,16 @@ export class SwarmClient {
   private url(path: string): string {
     const prefix = this.target === 'coordinator' ? '/api' : '';
     return `${this.baseUrl}${prefix}${path}`;
+  }
+
+  /**
+   * Reject a coordinator-only session verb on the beacon target before any
+   * HTTP call, so the caller gets a clear message instead of a 404.
+   */
+  private requireCoordinatorTarget(): void {
+    if (this.target === 'beacon') {
+      throw new ApiError(400, BEACON_READ_THROUGH_MESSAGE);
+    }
   }
 
   async request<T>(
@@ -76,10 +90,7 @@ export class SwarmClient {
     count: number;
   }> {
     const params = new URLSearchParams(query).toString();
-    const path =
-      this.target === 'coordinator'
-        ? `/sessions${params ? `?${params}` : ''}`
-        : `/sync/sessions${params ? `?${params}` : ''}`;
+    const path = `/sessions${params ? `?${params}` : ''}`;
     const { status, data } = await this.request<{
       sessions?: unknown[];
       count?: number;
@@ -98,10 +109,8 @@ export class SwarmClient {
     status: number;
     log: unknown;
   }> {
-    const path =
-      this.target === 'coordinator'
-        ? `/sessions/${encodeURIComponent(sessionId)}/log`
-        : `/sync/sessions/${encodeURIComponent(sessionId)}/log`;
+    this.requireCoordinatorTarget();
+    const path = `/sessions/${encodeURIComponent(sessionId)}/log`;
     const { status, data } = await this.request<unknown>('GET', path);
     if (status !== 200) {
       throw new ApiError(status, `Failed to get session log: ${status}`);
@@ -113,10 +122,8 @@ export class SwarmClient {
     status: number;
     session: unknown;
   }> {
-    const path =
-      this.target === 'coordinator'
-        ? `/sessions/${encodeURIComponent(sessionId)}`
-        : `/sync/sessions/${encodeURIComponent(sessionId)}`;
+    this.requireCoordinatorTarget();
+    const path = `/sessions/${encodeURIComponent(sessionId)}`;
     const { status, data } = await this.request<{ session?: unknown }>(
       'GET',
       path
@@ -144,6 +151,7 @@ export class SwarmClient {
   async processSession(
     sessionId: string
   ): Promise<{ status: number; result: unknown }> {
+    this.requireCoordinatorTarget();
     const { status, data } = await this.request<unknown>(
       'POST',
       `/sessions/${encodeURIComponent(sessionId)}/process`
@@ -158,6 +166,7 @@ export class SwarmClient {
     sessionId: string,
     body: { summary?: string; notes?: string } = {}
   ): Promise<{ status: number; result: unknown }> {
+    this.requireCoordinatorTarget();
     const { status, data } = await this.request<unknown>(
       'POST',
       `/sessions/${encodeURIComponent(sessionId)}/processed`,
@@ -172,6 +181,7 @@ export class SwarmClient {
   async archiveSession(
     sessionId: string
   ): Promise<{ status: number; result: unknown }> {
+    this.requireCoordinatorTarget();
     const { status, data } = await this.request<unknown>(
       'POST',
       `/sessions/${encodeURIComponent(sessionId)}/archive`
@@ -185,6 +195,7 @@ export class SwarmClient {
   async restoreSession(
     sessionId: string
   ): Promise<{ status: number; result: unknown }> {
+    this.requireCoordinatorTarget();
     const { status, data } = await this.request<unknown>(
       'POST',
       `/sessions/${encodeURIComponent(sessionId)}/restore`

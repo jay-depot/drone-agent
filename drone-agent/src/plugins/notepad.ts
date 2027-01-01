@@ -4,7 +4,10 @@ import {
 } from 'drone-core';
 import { registerPortableContextContributor } from '../shared/portable-context-contributor.js';
 import { NotepadBlock } from '../tui/components/NotepadBlock.js';
-import { applyEditToBody } from '../shared/patch-applier/edit-body.js';
+import {
+  applyEditToBody,
+  formatEditToolResult,
+} from '../shared/patch-applier/edit-body.js';
 
 /** Recovery hint appended to notepad edit patch failures. */
 const NOTEPAD_EDIT_RECOVERY_TIP =
@@ -140,10 +143,7 @@ export const notepadPlugin: DronePlugin = {
           }
           state.currentNotepad = outcome.value;
           if (outcome.partialFailureMessage) {
-            return JSON.stringify({
-              success: false,
-              error: outcome.partialFailureMessage,
-            });
+            return formatEditToolResult(outcome);
           }
           return JSON.stringify({
             success: true,

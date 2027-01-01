@@ -214,4 +214,40 @@ describe('notepad manage tool', () => {
     const rendered = await currentFragment!.render();
     expect(rendered).toContain('keep me');
   });
+
+  it('edit reports partial:true with diff + summary when one hunk fails', async () => {
+    const { manageTool, currentFragment } = await setup();
+    await manageTool.execute({
+      action: 'set',
+      content: 'alpha\nbeta\ngamma',
+    });
+
+    const parsed = JSON.parse(
+      toToolResultContent(
+        await manageTool.execute({
+          action: 'edit',
+          diff: [
+            '@@ -1,1 +1,1 @@',
+            '-alpha',
+            '+ALPHA',
+            '@@ -99,1 +99,1 @@',
+            '-nonexistent_line',
+            '+other',
+          ].join('\n'),
+        })
+      )
+    );
+    expect(parsed.success).toBe(true);
+    expect(parsed.partial).toBe(true);
+    expect(parsed.appliedHunks).toBe(1);
+    expect(parsed.failedHunks).toBe(1);
+    expect(parsed.diff).toBeDefined();
+    expect(parsed.summary).toBeDefined();
+    expect(parsed.error).toContain('failed to apply');
+
+    // The write landed: the successful hunk is in the notepad.
+    const rendered = await currentFragment!.render();
+    expect(rendered).toContain('ALPHA');
+    expect(rendered).toContain('beta');
+  });
 });

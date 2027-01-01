@@ -39,6 +39,10 @@ export type EditBodyOutcome =
       diff: string;
       /** Diff summary (hunks/additions/deletions/maxFuzz). */
       summary: DiffSummary;
+      /** Count of hunks that applied to the body. */
+      appliedHunks: number;
+      /** Count of hunks that failed to apply. */
+      failedHunks: number;
       /** Present when some hunks failed but at least one applied. */
       partialFailureMessage?: string;
     }
@@ -107,6 +111,8 @@ export function applyEditToBody(
     value: result.patchedLines.join('\n'),
     diff: rendered.plain,
     summary: rendered.summary,
+    appliedHunks: result.appliedHunks.length,
+    failedHunks: result.errors.length,
     partialFailureMessage: result.success
       ? undefined
       : `${toolName}: ${result.errors.length} of ${hunks.length} hunk(s) failed to apply. ` +
@@ -114,4 +120,38 @@ export function applyEditToBody(
         `${result.errors.map(formatPatchError).join('\n\n')}\n\n` +
         recoveryTip,
   };
+}
+
+/**
+ * Render an {@link EditBodyOutcome} as the tool result JSON. A partial write
+ * reports `partial: true` and keeps the `diff` + `summary`; a zero-hunk result
+ * reports `partial: false` with the error. `extra` adds caller fields (e.g.
+ * `key` or `path`) and is spread last so a caller can override base fields.
+ */
+export function formatEditToolResult(
+  outcome: EditBodyOutcome,
+  extra: Record<string, unknown> = {}
+): string {
+  if (outcome.status === 'none-applied') {
+    return JSON.stringify(
+      { success: false, partial: false, ...extra, error: outcome.error },
+      null,
+      2
+    );
+  }
+  const partial = outcome.partialFailureMessage !== undefined;
+  return JSON.stringify(
+    {
+      success: true,
+      partial,
+      appliedHunks: outcome.appliedHunks,
+      failedHunks: outcome.failedHunks,
+      diff: outcome.diff,
+      summary: outcome.summary,
+      ...(partial ? { error: outcome.partialFailureMessage } : {}),
+      ...extra,
+    },
+    null,
+    2
+  );
 }

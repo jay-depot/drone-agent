@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { FastifyReply } from 'fastify';
 import { validateJsonSchema } from 'drone-swarm-common';
-import { EXTENSION_PROTOCOL_VERSION } from 'drone-core';
+import { EXTENSION_PROTOCOL_VERSION, isCapabilityCallableBy } from 'drone-core';
 import type { DroneExtensionCapability } from 'drone-core';
 import { sendBeaconCommand, isBeaconConnected } from '../beacon-ws.js';
 import {
@@ -56,7 +56,7 @@ async function invoke(
     });
   }
 
-  if (caller === 'agent' && cap.exposed === 'ui') {
+  if (!isCapabilityCallableBy(cap, caller)) {
     return reply.code(403).send({
       error: 'Capability is not agent-callable',
       code: 'CAPABILITY_NOT_AGENT_CALLABLE',

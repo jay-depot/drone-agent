@@ -729,6 +729,52 @@ describe('mcp plugin integration (stdio child)', () => {
     const header = await headerFragments(engine);
     expect(header).toContain('- demo (1 tool)');
   });
+
+  it('enforces a per-server allowedTools list: an excluded tool is absent from list_tools and cannot be mounted', async () => {
+    const server = startFakeMcpServer({ toolNames: ['a', 'b'] });
+    const engine = await bootWithServers({
+      demo: { ...server.serverConfig, allowedTools: ['a'] },
+    });
+
+    const listed = JSON.parse(
+      toToolResultContent(
+        await engine.executeTool('runtime__list_tools', { plugin: 'mcp' })
+      )
+    );
+    const names = (listed.tools as Array<{ name: string }>).map(t => t.name);
+    expect(names).toContain('mcp__demo__a');
+    expect(names).not.toContain('mcp__demo__b');
+
+    const mount = JSON.parse(
+      toToolResultContent(
+        await engine.executeTool('runtime__mount_tool', {
+          tool: 'mcp__demo__b',
+        })
+      )
+    );
+    expect(mount.success).toBe(false);
+
+    const demo = await statusOf(engine, 'demo');
+    expect(demo.discoveredToolCount).toBe(2);
+    expect(demo.filteredToolCount).toBe(1);
+  });
+
+  it('lists every tool when no allowedTools list is set', async () => {
+    const server = startFakeMcpServer({ toolNames: ['a', 'b'] });
+    const engine = await bootWithServers({ demo: server.serverConfig });
+
+    const listed = JSON.parse(
+      toToolResultContent(
+        await engine.executeTool('runtime__list_tools', { plugin: 'mcp' })
+      )
+    );
+    const names = (listed.tools as Array<{ name: string }>).map(t => t.name);
+    expect(names).toContain('mcp__demo__a');
+    expect(names).toContain('mcp__demo__b');
+
+    const demo = await statusOf(engine, 'demo');
+    expect(demo.filteredToolCount).toBe(0);
+  });
 });
 
 describe('mcp oauth integration (streamable_http)', () => {

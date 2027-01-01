@@ -1,4 +1,5 @@
 import { type WebSocket } from '@fastify/websocket';
+import { randomUUID } from 'node:crypto';
 import { logger } from './logger.js';
 
 /**
@@ -35,12 +36,14 @@ export function unsubscribeFromSession(
 }
 
 export function publishEvent(event: {
+  id?: string;
   sessionId: string;
   eventType: string;
   payload?: unknown;
 }): void {
   const message = JSON.stringify({
     type: 'event',
+    id: event.id ?? randomUUID(),
     sessionId: event.sessionId,
     eventType: event.eventType,
     payload: event.payload,
@@ -79,6 +82,7 @@ export function getSubscriberCount(): number {
  * Makes it easy to call from any route handler without try/catch boilerplate.
  */
 export function publishMutationEvent(event: {
+  id?: string;
   sessionId: string;
   eventType: string;
   payload?: unknown;

@@ -183,7 +183,6 @@ export const mcpPlugin: DronePlugin = {
       Map<string, { definition: DroneToolDefinition; mounted: boolean }>
     >();
     const serverUsedNames = new Map<string, Set<string>>();
-    const serverAllowlists = new Map<string, Set<string> | undefined>();
     const serverDescriptions = new Map<string, string>();
     const registeredResourceServers = new Set<string>();
     const registeredAuthServers = new Set<string>();
@@ -652,6 +651,9 @@ export const mcpPlugin: DronePlugin = {
       const tools = await connection.listTools();
       const allowlist = serverConfig.allowedTools;
       const allowedToolSet = allowlist ? new Set(allowlist) : undefined;
+      const allowedTools = allowedToolSet
+        ? tools.filter((t: McpToolMeta) => allowedToolSet.has(t.name))
+        : tools;
 
       const description = await getOrCreateServerDescription(
         serverId,
@@ -673,14 +675,14 @@ export const mcpPlugin: DronePlugin = {
         { definition: DroneToolDefinition; mounted: boolean }
       >();
 
-      const newNames = new Set(tools.map(t => t.name));
+      const newNames = new Set(allowedTools.map(t => t.name));
       for (const [oldName, entry] of oldMap) {
         if (!newNames.has(oldName)) {
           registration.unregisterTool(`mcp__${entry.definition.name}`);
           usedNames.delete(entry.definition.name);
         }
       }
-      for (const tool of tools) {
+      for (const tool of allowedTools) {
         const existing = oldMap.get(tool.name);
         if (existing) {
           newMap.set(tool.name, existing);
@@ -703,14 +705,9 @@ export const mcpPlugin: DronePlugin = {
       }
       serverToolMaps.set(serverId, newMap);
       serverUsedNames.set(serverId, usedNames);
-      serverAllowlists.set(serverId, allowedToolSet);
-
-      const allowlistedCount = allowedToolSet
-        ? tools.filter((t: McpToolMeta) => allowedToolSet.has(t.name)).length
-        : tools.length;
 
       connection.state.discoveredToolCount = tools.length;
-      connection.state.filteredToolCount = tools.length - allowlistedCount;
+      connection.state.filteredToolCount = tools.length - allowedTools.length;
       connection.state.mountedToolCount = Array.from(newMap.values()).filter(
         e => e.mounted
       ).length;
@@ -787,7 +784,10 @@ export const mcpPlugin: DronePlugin = {
     registration.registerTool({
       name: 'server_status',
       description:
-        'List MCP server connection state and mounted tool counts for this session.',
+        'List MCP server connection state and tool counts for this session. ' +
+        'Per server: discoveredToolCount is every tool the server exposes, ' +
+        'filteredToolCount is the number hidden by the server allowedTools ' +
+        'list, and mountedToolCount is the number currently mounted.',
       inputSchema: {
         type: 'object',
         additionalProperties: false,

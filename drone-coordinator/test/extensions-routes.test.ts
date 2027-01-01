@@ -214,6 +214,29 @@ describe('POST /api/extensions/:nodeId/tools/:tool', () => {
     });
     expect(res.statusCode).toBe(400);
   });
+
+  it('403s for a ui-tier capability from an agent caller', async () => {
+    setManifest('node-1', {
+      protocolVersion: 1,
+      capabilities: [
+        {
+          name: 'panel.refresh',
+          description: 'Refresh the UI panel',
+          paramSchema: { type: 'object' },
+          exposed: 'ui',
+        },
+      ],
+      bundles: [],
+    });
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/extensions/node-1/tools/panel.refresh',
+      payload: { params: {} },
+    });
+    expect(res.statusCode).toBe(403);
+    expect(JSON.parse(res.body).code).toBe('CAPABILITY_NOT_AGENT_CALLABLE');
+    expect(sendBeaconCommand).not.toHaveBeenCalled();
+  });
 });
 
 describe('bundle upload / serving / delete', () => {

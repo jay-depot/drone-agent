@@ -5,6 +5,11 @@ import {
   loadCoordinatorTrust,
   saveCoordinatorTrust,
   isLocalAddress,
+  loadOrCreateIdentity,
+  resolveBeaconId,
+  loadOrCreateTlsIdentity,
+  type SwarmNodeIdentity,
+  type TlsIdentity,
 } from 'drone-swarm-common';
 import { logger } from './logger.js';
 
@@ -15,6 +20,14 @@ const DEFAULT_COORDINATOR_CONFIG_DIR = path.join(
 
 let coordinatorCertPem: string | undefined;
 let beaconApproved = false;
+let trustContext: CoordinatorTrustContext | undefined;
+
+interface CoordinatorTrustContext {
+  configDir: string;
+  coordinatorUrl: string;
+  coordinatorHost?: string;
+  coordinatorCertDir?: string;
+}
 
 /**
  * Resolve the coordinator's pinned certificate PEM.
@@ -33,17 +46,13 @@ let beaconApproved = false;
  * that is a hostname (not an IP) does not match, so its certificate is not
  * read from disk.
  */
-export async function initCoordinatorTrust(opts: {
-  configDir: string;
-  coordinatorUrl: string;
-  coordinatorHost?: string;
-  coordinatorCertDir?: string;
-}): Promise<void> {
+async function resolveCoordinatorCertPem(
+  opts: CoordinatorTrustContext
+): Promise<string | undefined> {
   const stored = await loadCoordinatorTrust(opts.configDir);
   if (stored?.tlsCertPem) {
-    coordinatorCertPem = stored.tlsCertPem;
     logger.info('Pinned coordinator certificate loaded from trust file');
-    return;
+    return stored.tlsCertPem;
   }
 
   if (opts.coordinatorHost && isLocalAddress(opts.coordinatorHost)) {
@@ -51,15 +60,67 @@ export async function initCoordinatorTrust(opts: {
     const certPath = path.join(certDir, 'coordinator-cert.pem');
     if (fs.existsSync(certPath)) {
       const pem = fs.readFileSync(certPath, 'utf-8');
-      coordinatorCertPem = pem;
       await saveCoordinatorTrust(opts.configDir, {
         coordinatorUrl: opts.coordinatorUrl,
         tlsCertPem: pem,
       });
       logger.info(`Pinned local coordinator certificate from ${certPath}`);
-      return;
+      return pem;
     }
   }
+
+  return undefined;
+}
+
+/**
+ * The state a reload re-reads from disk. A running beacon may have its
+ * identity, TLS identity and pinned coordinator certificate rewritten under it
+ * by a one-shot `--pre-approval-token-path` redemption; a reload captures the
+ * new values so the next connect uses them.
+ */
+export interface CoordinatorTrustSnapshot {
+  identity: SwarmNodeIdentity;
+  tlsIdentity: TlsIdentity;
+  coordinatorCertPem: string | undefined;
+}
+
+/**
+ * Initialise the coordinator trust state at startup and record the context a
+ * later {@link reloadCoordinatorTrust} re-reads from disk.
+ */
+export async function initCoordinatorTrust(
+  opts: CoordinatorTrustContext
+): Promise<void> {
+  trustContext = opts;
+  coordinatorCertPem = await resolveCoordinatorCertPem(opts);
+}
+
+/**
+ * Re-read the beacon identity, the TLS identity and the pinned coordinator
+ * certificate from disk, and update the in-memory pin.
+ *
+ * All three are reloaded together because a one-shot redemption rewrites all
+ * three: reloading the pin alone leaves a regenerated identity (or TLS key)
+ * stale, and the next registration is then rejected with a public-key
+ * mismatch. Returns undefined when {@link initCoordinatorTrust} has not run.
+ */
+export async function reloadCoordinatorTrust(): Promise<
+  CoordinatorTrustSnapshot | undefined
+> {
+  if (!trustContext) {
+    logger.warn('Coordinator trust reload skipped: not initialised');
+    return undefined;
+  }
+  const ctx = trustContext;
+  const beaconId = await resolveBeaconId(undefined, ctx.configDir);
+  const identity = await loadOrCreateIdentity(beaconId, ctx.configDir);
+  const tlsIdentity = await loadOrCreateTlsIdentity(ctx.configDir);
+  const pin = await resolveCoordinatorCertPem(ctx);
+  coordinatorCertPem = pin;
+  logger.info(
+    `Coordinator trust reloaded (identity ${identity.publicKeyHex.slice(0, 16)}..., TLS ${tlsIdentity.fingerprint}, pin ${pin ? 'present' : 'absent'})`
+  );
+  return { identity, tlsIdentity, coordinatorCertPem: pin };
 }
 
 /**
@@ -136,4 +197,5 @@ export function isSwarmReady(): boolean {
 export function resetCoordinatorTrust(): void {
   coordinatorCertPem = undefined;
   beaconApproved = false;
+  trustContext = undefined;
 }

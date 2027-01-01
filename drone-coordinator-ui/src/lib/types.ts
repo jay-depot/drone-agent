@@ -256,6 +256,7 @@ export interface WsInitialMessage {
 
 export interface WsEventMessage {
   type: 'event';
+  id: string;
   sessionId: string;
   eventType: string;
   payload?: unknown;

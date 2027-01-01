@@ -33,6 +33,28 @@ const SESSION_LIFECYCLE_EVENT_TYPES = new Set([
   'session.restored',
 ]);
 
+export function appendWsEvent(
+  prev: SwarmEvent[],
+  eventMsg: WsEventMessage
+): SwarmEvent[] {
+  if (prev.some(e => e.id === eventMsg.id)) return prev;
+  return [
+    ...prev,
+    {
+      id: eventMsg.id,
+      sessionId: eventMsg.sessionId,
+      correlationId: null,
+      type: eventMsg.eventType,
+      payload:
+        typeof eventMsg.payload === 'string'
+          ? eventMsg.payload
+          : JSON.stringify(eventMsg.payload),
+      metadata: null,
+      createdAt: Date.now(),
+    },
+  ];
+}
+
 export default function SessionDetailPage() {
   const { sessionId } = useParams<{ sessionId: string }>();
   const navigate = useNavigate();
@@ -43,7 +65,6 @@ export default function SessionDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const eventsEndRef = useRef<HTMLDivElement>(null);
   const [session, setSession] = useState<SwarmSession | null>(null);
-  const localEventIdRef = useRef(0);
   const hasSessionRef = useRef(false);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
@@ -172,21 +193,7 @@ export default function SessionDetailPage() {
         ) {
           setLiveChatItems(prev => [...prev, feedItem]);
         } else {
-          setEvents(prev => [
-            ...prev,
-            {
-              id: `ws-${(localEventIdRef.current += 1)}`,
-              sessionId: eventMsg.sessionId,
-              correlationId: null,
-              type: eventMsg.eventType,
-              payload:
-                typeof eventMsg.payload === 'string'
-                  ? eventMsg.payload
-                  : JSON.stringify(eventMsg.payload),
-              metadata: null,
-              createdAt: Date.now(),
-            },
-          ]);
+          setEvents(prev => appendWsEvent(prev, eventMsg));
         }
       }
     });

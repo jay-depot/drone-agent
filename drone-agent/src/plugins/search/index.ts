@@ -70,7 +70,11 @@ export const searchPlugin: DronePlugin = {
             type: 'number',
             description: 'Max matches. Default 50.',
           },
-          glob: { type: 'string', description: 'Glob filter (e.g. "*.ts").' },
+          glob: {
+            type: 'string',
+            description:
+              'Glob filter, relative to path (for example "*.ts" or "src/**/*.ts").',
+          },
           minScore: {
             type: 'number',
             description:
@@ -362,6 +366,7 @@ async function handleRegexSearch(
     typeof input.path === 'string' && input.path.trim().length > 0
       ? input.path.trim()
       : process.cwd();
+  const searchCwd = path.resolve(searchPath);
   const maxResults =
     typeof input.maxResults === 'number' && Number.isFinite(input.maxResults)
       ? Math.max(1, Math.floor(input.maxResults))
@@ -385,8 +390,8 @@ async function handleRegexSearch(
       ];
       if (fixed) args.push('--fixed-strings');
       if (glob) args.push('--glob', glob);
-      args.push(input.pattern.trim(), searchPath);
-      const result = await execFileAsync('rg', args);
+      args.push('--', input.pattern.trim(), '.');
+      const result = await execFileAsync('rg', args, { cwd: searchCwd });
       stdout = result.stdout;
     } else {
       const args: string[] = [
@@ -395,8 +400,8 @@ async function handleRegexSearch(
         `--max-count=${maxResults}`,
       ];
       if (glob) args.push(`--include=${glob}`);
-      args.push(input.pattern.trim(), searchPath);
-      const result = await execFileAsync('grep', args);
+      args.push('--', input.pattern.trim(), '.');
+      const result = await execFileAsync('grep', args, { cwd: searchCwd });
       stdout = result.stdout;
     }
   } catch (err) {
@@ -441,12 +446,12 @@ async function handleRegexSearch(
       const match = line.match(/^(.+?):(\d+):(.*)$/);
       if (match) {
         return {
-          file: match[1],
+          file: path.resolve(searchCwd, match[1]),
           line: parseInt(match[2], 10),
           content: match[3],
         };
       }
-      return { file: searchPath, line: 0, content: line };
+      return { file: searchCwd, line: 0, content: line };
     });
 
   return JSON.stringify(

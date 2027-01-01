@@ -175,6 +175,43 @@ describe('search plugin — text (regex)', () => {
     );
     expect(result.note).toMatch(/beacon connection/i);
   });
+
+  it('anchors a directory-bearing glob to path, not the process cwd', async () => {
+    const { registration, tools } = captureRegistration();
+    await searchPlugin.register(registration);
+    const text = tools.get('text')?.execute;
+    expect(text).toBeDefined();
+
+    const fs = await import('node:fs/promises');
+    const searchRoot = path.join(tmpdir(), `drone-search-glob-${Date.now()}`);
+    await fs.mkdir(path.join(searchRoot, 'sub', 'dir'), { recursive: true });
+    await fs.writeFile(
+      path.join(searchRoot, 'sub', 'dir', 'x.ts'),
+      'const needle_glob_xyz = 1;\n',
+      'utf-8'
+    );
+
+    try {
+      const result = JSON.parse(
+        await text!({
+          pattern: 'needle_glob_xyz',
+          path: searchRoot,
+          glob: 'sub/dir/**/*.ts',
+        })
+      ) as {
+        resultCount: number;
+        results: { file: string; line: number }[];
+      };
+      expect(result.resultCount).toBe(1);
+      expect(result.results[0]?.line).toBe(1);
+      // Reported paths resolve against the search root, not the process cwd.
+      expect(result.results[0]?.file).toBe(
+        path.join(searchRoot, 'sub', 'dir', 'x.ts')
+      );
+    } finally {
+      await fs.rm(searchRoot, { recursive: true, force: true });
+    }
+  });
 });
 
 // ── Semantic search exclude passthrough ─────────────────────────────

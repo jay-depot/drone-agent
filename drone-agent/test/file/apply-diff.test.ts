@@ -299,7 +299,7 @@ describe('file__apply_diff — round-trip integration', () => {
     }
   });
 
-  it('partial success: writes file with applied hunks, reports failures', async () => {
+  it('partial success: returns a partial result, keeps diff + summary, writes applied hunks', async () => {
     const { registration, tools } = captureRegistration();
     await filePlugin.register(registration);
 
@@ -325,17 +325,26 @@ describe('file__apply_diff — round-trip integration', () => {
         '+    return 2',
       ].join('\n');
 
-      let threw: Error | undefined;
-      try {
-        JSON.parse(await applyDiff!({ path: target, patch }));
-      } catch (e) {
-        threw = e as Error;
-      }
-
-      // The tool throws on failure (since not all hunks succeeded), but the
-      // file should have been written with the successful hunk applied.
-      expect(threw).toBeDefined();
-      expect(threw!.message).toContain('failed to apply');
+      // A partial apply is a success result (not a throw): the write landed,
+      // so the result must report the diff, the summary, and the counts.
+      const result = JSON.parse(await applyDiff!({ path: target, patch })) as {
+        success: boolean;
+        partial: boolean;
+        appliedHunks: number;
+        failedHunks: number;
+        diff?: string;
+        summary?: unknown;
+        error?: string;
+        path?: string;
+      };
+      expect(result.success).toBe(true);
+      expect(result.partial).toBe(true);
+      expect(result.appliedHunks).toBe(1);
+      expect(result.failedHunks).toBe(1);
+      expect(result.diff).toBeDefined();
+      expect(result.summary).toBeDefined();
+      expect(result.error).toContain('failed to apply');
+      expect(result.path).toBe(target);
 
       const content = await readFile(target, 'utf-8');
       expect(content).toContain('return 1');
@@ -345,7 +354,7 @@ describe('file__apply_diff — round-trip integration', () => {
     }
   });
 
-  it('rejects empty patch with a clear error', async () => {
+  it('rejects empty patch with a clear error naming the `patch` parameter', async () => {
     const { registration, tools } = captureRegistration();
     await filePlugin.register(registration);
 
@@ -358,7 +367,49 @@ describe('file__apply_diff — round-trip integration', () => {
         path: '/tmp/some-file.txt',
         patch: '',
       })
-    ).rejects.toThrow(/patch string/);
+    ).rejects.toThrow(/parameter named `patch`/);
+  });
+
+  it('names the `patch` parameter when an alias key is passed', async () => {
+    const { registration, tools } = captureRegistration();
+    await filePlugin.register(registration);
+
+    const applyDiff = tools.get('apply_diff');
+    expect(applyDiff).toBeDefined();
+
+    // The caller passed `diff`; the error must name that key and the correct
+    // parameter, so the model corrects the key and not the diff format.
+    const thrown = await applyDiff!({
+      path: '/tmp/some-file.txt',
+      diff: '-a\n+b',
+    }).then(
+      () => undefined,
+      (e: Error) => e
+    );
+    expect(thrown).toBeDefined();
+    expect(thrown!.message).toContain('the parameter named `patch`');
+    expect(thrown!.message).toContain('You passed `diff`');
+  });
+
+  it('names the `patch` parameter when an empty-string patch is passed', async () => {
+    const { registration, tools } = captureRegistration();
+    await filePlugin.register(registration);
+
+    const applyDiff = tools.get('apply_diff');
+    expect(applyDiff).toBeDefined();
+
+    const thrown = await applyDiff!({
+      path: '/tmp/some-file.txt',
+      patch: '',
+    }).then(
+      () => undefined,
+      (e: Error) => e
+    );
+    expect(thrown).toBeDefined();
+    expect(thrown!.message).toContain(
+      'requires a non-empty string in the parameter named `patch`'
+    );
+    expect(thrown!.message).not.toContain('You passed');
   });
 
   it('rejects patch with no @@ headers with a clear error', async () => {
