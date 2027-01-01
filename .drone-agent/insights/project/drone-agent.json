@@ -2132,5 +2132,9 @@
   {
     "timestamp": "2026-12-31T22:35:43.856Z",
     "insight": "TUI markdown silently drops GFM tables (found 2026-12-31). `Markdown.tsx::renderToken` has no `table` case, and `marked`'s `Tokens.Table` has no `text` field, so the `default` branch returns null and the table vanishes. The general defect is wider than tables: the `default` branch requires `token.text`, so ANY block token without a `text` field is dropped with no warning — and `renderInlineToken` has no `image` case either. The instrument that would have caught this cheaply: a table-driven test that walks `marked.lexer` output for a corpus of markdown and asserts every top-level token type has a renderer branch (or an explicit, justified drop). The existing `Markdown.test.tsx` covers only the constructs someone thought to test; it never enumerated the token types marked can emit. Fix planned as ADR 339."
+  },
+  {
+    "timestamp": "2026-12-31T23:50:46.777Z",
+    "insight": "Defect-verification payoff, 2026-12-31 (18 defects, commit 973128c0). Verifying before fixing changed the work plan materially: 4 of 18 were already fixed (each with a landed ADR the wiki page still called \"open\" — D7/ADR 323, D11/ADR 315, D13/ADR 304, D17/ADR 308) and 2 more were by-design (D14/ADR 326, D9/ADR 282), so 6 of 18 needed no code work at all — a third of the list. Two claims had the wrong mechanism (D6 \"token redeemable twice\" inverted the coordinator's one-shot burn; D10's self-signed cert was not the coordinator-facing cert). Process lesson: a fix landing does not close the wiki page or the memory entry that reported the defect; add a \"close the tracking entry\" step to fix plans, or the next triage re-pays the cost. A read-only verification pass over stored defect claims is cheap (one commit, no source changes) and reliably finds a large already-fixed yield."
   }
 ]
