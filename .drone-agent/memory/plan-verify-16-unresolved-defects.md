@@ -54,6 +54,7 @@ NOTES:         <drift, surprises, open questions>
 ```
 
 Verdict vocabulary:
+
 - CONFIRMED-OPEN — present as described.
 - CHANGED-SHAPE — present, but the mechanism moved; give the new anchor.
 - PARTIAL — some sub-claims hold; list each with its result.
@@ -80,6 +81,7 @@ mkdir -p .drone-agent/verification
 ## The 18 verification steps
 
 ### D1 — partial edit apply reported as hard failure
+
 - Claim: a partially-applied edit returns success:false but the write landed and the diff/summary are dropped.
 - Source: vault bugs.md BUG-001.
 - Anchor: `drone-agent/src/shared/patch-applier/edit-body.ts`, symbol `partialFailureMessage` (lines 43, 57, 110).
@@ -87,6 +89,7 @@ mkdir -p .drone-agent/verification
 - Verdict rule: CONFIRMED-OPEN if partial still returns success:false AND still omits the diff.
 
 ### D2 — search__text glob false negative
+
 - Claim: glob is passed to `rg --glob`, anchored to CWD not `path`; rg exits 1; tool reports a confident resultCount: 0. Also no `--` before the pattern.
 - Source: vault bugs.md BUG-002.
 - Anchor: `drone-agent/src/plugins/search/index.ts`, symbol `handleRegexSearch` (:354).
@@ -95,6 +98,7 @@ mkdir -p .drone-agent/verification
 - Verdict rule: CONFIRMED-OPEN if the first returns nothing and the second matches.
 
 ### D3 — extension protocolVersion exact-equality, silent drop
+
 - Claim: compared by exact equality in two places; the WS manifest gate drops the manifest and sends nothing back; the node stays connected as a plain beacon.
 - Source: vault bugs.md BUG-003.
 - Anchor: `drone-coordinator/src/beacon-ws.ts` :147; `drone-coordinator/src/routes/beacons.ts` :111; constant in `drone-core/src/extension-types.ts`; client `drone-swarm-common/src/extension-server.ts`.
@@ -102,6 +106,7 @@ mkdir -p .drone-agent/verification
 - Verdict rule: CONFIRMED-OPEN if exact AND silent.
 
 ### D4 — ui tier enforced at invoke, not at inject
+
 - Claim: `resolveToolSelections` never checks `exposed`, so a ui-tier capability is injected as an agent tool and only 403s on use.
 - Source: vault bugs.md BUG-004.
 - Anchor: `drone-coordinator/src/beacon-ws.ts` symbol `resolveToolSelections`; `drone-coordinator/src/routes/extensions.ts` :59 (invoke check); `drone-agent/src/plugins/extensions/tools.ts`.
@@ -109,6 +114,7 @@ mkdir -p .drone-agent/verification
 - Verdict rule: CONFIRMED-OPEN if the inject path has no tier check.
 
 ### D5 — injectionAck chain never fires in production
+
 - Claim: registerSession gates on injectTools returning {applied:true}; it never gets it; every schedule_* returns HTTP 200 and writes nothing.
 - Source: wiki `extension-injection-ack-never-fires-in-production`.
 - Anchor: `drone-gateway/src/schedule/service.ts` :92 (`tools injection unconfirmed`); the ack waiter + timeouts; `drone-gateway/src/store/db.ts` :198 (`scheduled_wakeups`).
@@ -116,6 +122,7 @@ mkdir -p .drone-agent/verification
 - Verdict rule: CONFIRMED-OPEN if the gate still fails once and the live table is empty; else CANNOT-VERIFY with the two commands named.
 
 ### D6 — beacon --pre-approval-token-path never burns the token
+
 - Claim: redeem is outside try/catch, main() runs bare, no unhandledRejection handler; any throw kills the beacon before app.listen.
 - Source: memory `diagnosis-beacon-pat-never-burned`; wiki `beacon-pre-approval-token-redemption-defects` (re-checked 2026-12-29).
 - Anchor: `drone-beacon/src/index.ts`, symbols `redeemPreApprovalToken`, `parseArgs`, `main`.
@@ -123,6 +130,7 @@ mkdir -p .drone-agent/verification
 - Verdict rule: PARTIAL if some sub-claims hold; CONFIRMED-OPEN if all four.
 
 ### D7 — gateway idle timer kills live turns
+
 - Claim: the idle timer arms at turn end and never clears at turn start; a long turn is killed; the dying child deletes the new session; restored context is one turn stale.
 - Source: wiki `drone-gateway-mid-turn-idle-kill` (diagnosed, not implemented, 2026-12-14).
 - Anchor: `drone-gateway/src/surfaces/lifecycle.ts`.
@@ -130,6 +138,7 @@ mkdir -p .drone-agent/verification
 - Verdict rule: CONFIRMED-OPEN if armed at turn end and never cleared at turn start; CHANGED-SHAPE if refactored; FIXED if a clear-at-turn-start exists. Record the dead grep either way.
 
 ### D8 — MCP per-server allowedTools unenforced
+
 - Claim: mcp.servers.<id>.allowedTools is computed into serverAllowlists and never read.
 - Source: memory `followup-mcp-server-allowlist-unenforced`.
 - Anchor: `drone-agent/src/plugins/mcp/index.ts`, symbol `serverAllowlists` (:186, :706).
@@ -137,6 +146,7 @@ mkdir -p .drone-agent/verification
 - Verdict rule: CONFIRMED-OPEN if write sites and no read site.
 
 ### D9 — abnormal agent exit unreported and unreaped
+
 - Claim: deregistration runs only from the graceful onShutdown hook; the affected launch mode installs no signal handler; agent_sessions rows are write-once with no reaper; dead agents look connected forever.
 - Source: wiki `abnormal-agent-exit-is-unreported-and-unreaped` (bug report 2026-11-26).
 - Anchor: drone-beacon agent-session table + socket map; `drone-agent/src/interactive.ts` (signal handlers); drone-coordinator processing reaper.
@@ -144,6 +154,7 @@ mkdir -p .drone-agent/verification
 - Verdict rule: PARTIAL by construction (steps 1–11 landed 2026-11-26). Report each of the three parts as present or absent.
 
 ### D10 — beacon presents a self-signed CN=localhost cert
+
 - Claim: a beacon presents a self-signed CN=localhost cert, so every coordinator call 401s.
 - Source: wiki `beacon-presents-self-signed-localhost-cert` (2026-12-21).
 - Anchor: drone-beacon cert generation + identity persistence. Related ADRs 314, 316, 317, 332.
@@ -151,6 +162,7 @@ mkdir -p .drone-agent/verification
 - Verdict rule: CONFIRMED-OPEN if still self-signed CN=localhost; FIXED if CA-issued.
 
 ### D11 — CLI flag loses to the config file
+
 - Claim: beacon keys resolve as `userSwarmConfig.beaconHost ?? config.beaconHost`, so the config file beats `--beacon-host`; contradicts cli.ts and ADR 302.
 - Source: wiki `cli-flag-loses-to-config-file-in-drone-agent` (2026-12-09).
 - Anchor: `drone-agent/src/index.tsx` :141, :148; `drone-agent/src/cli.ts` :13, :174, :239. **ADR 315 is `cli-over-config-beacon-precedence` — CONFIRMED TO EXIST. READ IT.**
@@ -158,6 +170,7 @@ mkdir -p .drone-agent/verification
 - Verdict rule: CONFIRMED-OPEN if config still wins; FIXED if the flag wins and ADR 315 is implemented. The ADR-315-title-vs-wiki conflict is the key reading.
 
 ### D12 — coordinator WS push carries no event id
+
 - Claim: publishEvent/publishMutationEvent send no event id; the UI synthesizes local ids; a REST fetch can clobber a live WS event.
 - Source: memory `followup-coordinator-ws-event-ids`.
 - Anchor: `drone-coordinator/src/ws-pubsub.ts`; UI type `WsEventMessage`; consumers session-detail.tsx, topology.tsx, beacon-detail.tsx.
@@ -165,6 +178,7 @@ mkdir -p .drone-agent/verification
 - Verdict rule: CONFIRMED-OPEN if no id and the merge is still overwrite-by-source.
 
 ### D13 — memory recall cache key mismatch
+
 - Claim: recall() reads cache.get(rawKey) but writes use the sanitized key, so the cache misses for separator-bearing keys.
 - Source: memory `followup-memory-edit-action`, "Open item" section.
 - Anchor: `drone-agent/src/plugins/memory/index.ts`, symbols `recall`, `store`, and the sanitize helper.
@@ -172,6 +186,7 @@ mkdir -p .drone-agent/verification
 - Verdict rule: CONFIRMED-OPEN if the keys differ. Note it is a performance defect only (the disk fallback hides it).
 
 ### D14 — inbound media silently dropped
+
 - Claim: an m.image event is reduced to content.body and the bytes are dropped; the pipeline is text: string only.
 - Source: wiki `drone-gateway-inbound-media-is-silently-dropped` (2026-12-14).
 - Anchor: `drone-gateway/src/adapters/matrix.ts` (content.body reduction); `AdapterMessage`; the coordinator payload. **ADR 326 is `gateway-inbound-image-attachments` — READ IT.**
@@ -179,6 +194,7 @@ mkdir -p .drone-agent/verification
 - Verdict rule: CONFIRMED-OPEN if the drop is present; PARTIAL if ADR 326 landed part of the path; FIXED if images now reach a turn.
 
 ### D15 — drone-swarm CLI --beacon dialect stale
+
 - Claim: every session subcommand except `transcript` 404s against a beacon; `--coordinator` works.
 - Source: wiki `drone-swarm-cli-beacon-dialect-stale-vs-coordinator` (2026-10-26).
 - Anchor: the drone-swarm session subcommands; the beacon proxy routes.
@@ -186,6 +202,7 @@ mkdir -p .drone-agent/verification
 - Verdict rule: CONFIRMED-OPEN if the called routes are not proxied. Note the entrypoint trap: the entrypoint is `bin/drone-swarm`, not `dist/index.js`.
 
 ### D16 — file__apply_diff needs the patch under `patch`
+
 - Claim: the diff must go under `patch`, not `diff`; two headerless hunks parse as one; 23 measured recurrences.
 - Source: wiki `drone-agent-file-apply-diff-parameter-name-and-hunk-headers`.
 - Anchor: the file__apply_diff tool definition in `drone-agent/src/plugins/file.ts`.
@@ -193,6 +210,7 @@ mkdir -p .drone-agent/verification
 - Verdict rule: CONFIRMED-OPEN if the schema requires `patch` and the description does not state it plainly. Record the recurrence count.
 
 ### D17 — console list commands have no server-side default --limit (ADDED 2026-12-31)
+
 - Claim: the console list commands have no server-side default `--limit`; `truncationTail` never fires for the unpaged case.
 - Source: wiki `lobster-assimilation-bug-reports-batch-2026-12-09` (BUG-006, GAPS id G1 residual); report file `BUG-006-console-list-no-default-limit.md`. Ledger status as of 2026-12-09: OPEN.
 - Anchor: `drone-gateway/src/console/commands.ts` (symbol `paginate`, :45; `DEFAULT_LIST_LIMIT` imported at :3 and used at :46); `drone-gateway/src/console/format.ts` (symbol `truncationTail`, :17; `overrunTail`, :7); the coordinator list routes.
@@ -205,6 +223,7 @@ mkdir -p .drone-agent/verification
 - Note: this defect did NOT appear in the original 16. It was found by reading the lobster-assimilation ledger, which is a defect register with fix status. The plan's own risk #4 predicted this class of omission.
 
 ### D18 — persona frontmatter parsed twice, both silently (BUG-008) (ADDED 2026-12-31)
+
 - Claim: two duplicate regexes parsed persona frontmatter; an unclosed fence silently produced an `undefined` tool allowlist (a security-adjacent silent failure — `allowedTools: undefined` means an unenforced allowlist).
 - Sub-claim (fold-in): the hyphenated-key defect — a `\w+` key regex cannot match `self-improvement:`, so the key and its tool lines were silently dropped, and `reflect` lost two `defaultHidden` tools (`principle`, `mark_examined`).
 - Source: wiki `drone-agent-persona-frontmatter-single-parser-bug-008` (BUG-008); wiki `drone-agent-persona-loader-hyphenated-key-defect` (the fold-in; its suggested `[\w-]+` fix is OBSOLETE — do not apply it); ledger page `lobster-assimilation-bug-reports-batch-2026-12-09`. Ledger status: mostly shipped, with a live residual.
@@ -223,6 +242,7 @@ mkdir -p .drone-agent/verification
 Default order: D1..D18 in list order ("each of these in turn").
 
 Parallel groups (different packages; no read conflict; each subagent writes only its own record files):
+
 - A: D1, D2, D8, D11, D13, D16 — drone-agent
 - B: D3, D4, D12, D18 — drone-coordinator (+ drone-common)
 - C: D5, D7, D14, D17 — drone-gateway

@@ -197,7 +197,7 @@ init!`). What looks like "SSH did not come up" is a dead guest. Fix: `bake`
    declaratively (a deliberate second use of the pattern defect 11 recommends),
    and the bake gate (`verify.mjs`) now probes for the profile file and for
    `~/.local/bin` on a login shell's PATH (`sudo -u <user> -H bash -lc
-   'printenv PATH'`), evaluated in Node. The live runner suite gained a login
+'printenv PATH'`), evaluated in Node. The live runner suite gained a login
    PATH test per user.
 
 ## Considered and Rejected

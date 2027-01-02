@@ -17,6 +17,7 @@ Status: idea (not planned). No speech/audio code exists in the tree today (grep 
 ## The key fact: the agent is already headless-capable
 
 `drone-agent` has four hosts, all consuming `DroneConversationEvent` (`drone-core/src/session-types.ts:291`) and injecting turns via `sendUserMessage`/`submitUserMessage`:
+
 - Ink TUI (`src/tui/`)
 - readline interactive loop (`runInteractiveLoop`)
 - NDJSON stdin/stdout listen mode (`runJsonListenMode`, `drone-agent/src/interactive.ts:317`) — `--output-json` WITHOUT `--once`; reads `{type:'chat', message, systemReminder?, images?}` from stdin, streams `OutputEvent` NDJSON (`drone-agent/src/output-handlers.ts:9`) on stdout, `turnComplete` ends a turn.
@@ -34,6 +35,7 @@ So a voice tool is a fifth host, not a new agent capability. The audio device, S
 The glue seam is NDJSON listen mode: `drone-agent --output-json` WITHOUT `--once` = `runJsonListenMode` (`drone-agent/src/interactive.ts:317`). Long-lived child: reads `{type:'chat',message,...}` on stdin, streams `OutputEvent` NDJSON on stdout, `turnComplete` ends a turn. STT/TTS/wake-word are host-side glue.
 
 Coffee-tier options, cheapest first:
+
 - **Recipe A (one-shot)**: `echo '{"type":"kickoff","task":...}' | drone-agent --once --output-json`, then speak the last `assistantMessage`. No memory between utterances. `drone-gateway-inject run-agent` (`drone-gateway/src/inject/spawn-once.ts:42`) is this pattern already written.
 - **Recipe B (persistent, the sweet spot)**: ~60-line script mirroring `LocalSpawnBackend` (`drone-gateway/src/local-spawn-backend.ts:33`) — spawn `drone-agent --output-json --persona X`, keep stdin open, write chat events, read NDJSON. Persona memory persists. Cross-boot continuity via `exportContext`/`importContext` control commands on the same stdin. **Never touches agent source.**
 - **Recipe C (gateway)**: run `drone-gateway` with a `discard`/`swarm-console` surface; voice script uses `drone-gateway-inject inject-message` (`src/inject/commands.ts:122`) or `POST /inject` (`src/control-api/server.ts`). More parts, zero protocol code.

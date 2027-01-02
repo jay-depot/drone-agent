@@ -44,11 +44,13 @@ The TUI drops markdown tables. The agent prints a table; the user sees nothing. 
 ## Files
 
 New:
+
 - `drone-agent/src/tui/shared/markdown-tokens.ts`
 - `drone-agent/test/markdown-tokens.test.ts`
 - `docs/adr/339-tui-markdown-tables-and-unknown-token-fallback.md`
 
 Changed:
+
 - `drone-agent/src/tui/components/Markdown.tsx`
 - `drone-agent/test/Markdown.test.tsx`
 - `docs/adr/index.md` (add one row, at the TOP of the table — rows are newest-first)
@@ -57,6 +59,7 @@ Changed:
 ## Steps
 
 ### Step 0 — Branch (coder)
+
 `git checkout -b fix/tui-markdown-tables`. Do not commit to main.
 
 ### Step 1 — Create `drone-agent/src/tui/shared/markdown-tokens.ts` (coder)
@@ -157,7 +160,11 @@ describe('markdown-tokens', () => {
     it('joins nested text tokens', () => {
       const tokens = [
         { type: 'text', text: 'hello ' },
-        { type: 'strong', text: 'bold', tokens: [{ type: 'text', text: 'bold' }] },
+        {
+          type: 'strong',
+          text: 'bold',
+          tokens: [{ type: 'text', text: 'bold' }],
+        },
       ];
       expect(plainTextOfTokens(tokens)).toBe('hello bold');
     });
@@ -195,7 +202,9 @@ describe('markdown-tokens', () => {
 
   describe('unknownTokenFallback', () => {
     it('returns the raw text of an unknown token', () => {
-      expect(unknownTokenFallback({ type: 'mystery', raw: 'KEEP ME' })).toBe('KEEP ME');
+      expect(unknownTokenFallback({ type: 'mystery', raw: 'KEEP ME' })).toBe(
+        'KEEP ME'
+      );
     });
 
     it('returns null for an empty raw value', () => {
@@ -243,6 +252,7 @@ import {
 3d. Replace the `default` branch of `renderToken`.
 
 Old:
+
 ```ts
     default:
       // For any unmatched token, try to render as text
@@ -251,7 +261,9 @@ Old:
       }
       return null;
 ```
+
 New:
+
 ```ts
     default: {
       // An unknown block token. Show its source text, so that no content
@@ -288,13 +300,22 @@ function renderTableRow(
     if (i > 0) out.push(' | ');
     const cell = cells[i];
     const visible = cell ? cellText(cell) : '';
-    const { left, right } = cellPadding(visible.length, widths[i], aligns[i] ?? null);
+    const { left, right } = cellPadding(
+      visible.length,
+      widths[i],
+      aligns[i] ?? null
+    );
     out.push(left);
     const tokens = cell?.tokens ?? [];
     if (tokens.length > 0) {
       out.push(
         ...tokens.flatMap((t, ti) =>
-          renderInlineToken(t, color, codeBackground, `${keyPrefix}-c${i}-${ti}`)
+          renderInlineToken(
+            t,
+            color,
+            codeBackground,
+            `${keyPrefix}-c${i}-${ti}`
+          )
         )
       );
     } else {
@@ -329,12 +350,26 @@ function renderTable(
   return (
     <Box flexDirection="column">
       <Text color={color}>
-        {renderTableRow(headerCells, widths, aligns, color, codeBackground, `${keyPrefix}-h`)}
+        {renderTableRow(
+          headerCells,
+          widths,
+          aligns,
+          color,
+          codeBackground,
+          `${keyPrefix}-h`
+        )}
       </Text>
       <Text color={color}>{renderSeparatorRow(widths)}</Text>
       {rows.map((row, index) => (
         <Text key={`${keyPrefix}-r-${index}`} color={color}>
-          {renderTableRow(row, widths, aligns, color, codeBackground, `${keyPrefix}-r-${index}`)}
+          {renderTableRow(
+            row,
+            widths,
+            aligns,
+            color,
+            codeBackground,
+            `${keyPrefix}-r-${index}`
+          )}
         </Text>
       ))}
     </Box>
@@ -370,7 +405,11 @@ describe('tables (GFM pipe tables)', () => {
   });
 
   it('keeps bold and inline code inside a cell', async () => {
-    const md = ['| Key | Note |', '| --- | --- |', '| a | **bold** `code` |'].join('\n');
+    const md = [
+      '| Key | Note |',
+      '| --- | --- |',
+      '| a | **bold** `code` |',
+    ].join('\n');
 
     const inst = render(<Markdown>{md}</Markdown>);
     instance = inst;
@@ -398,7 +437,7 @@ describe('tables (GFM pipe tables)', () => {
 2. `pnpm --filter drone-agent test Markdown` -> the three table tests MUST fail.
 3. Restore the branch.
 4. Re-run -> they pass.
-If they pass without the branch, the test is wrong. Fix the test first.
+   If they pass without the branch, the test is wrong. Fix the test first.
 
 ### Step 6 — ADR (coder). Depends on Step 3.
 
@@ -460,17 +499,19 @@ Add one row at the TOP of the table in `docs/adr/index.md`:
 1. Create `/home/unleet/Obsidian/drone-agent-project/decisions/339-tui-markdown-tables-and-unknown-token-fallback.md` as a pointer stub to the ADR.
 2. Add the page to that vault's `index.md`.
 3. Add one line to that vault's `log.md`.
-If the vault is absent, skip and say so in the final report.
+   If the vault is absent, skip and say so in the final report.
 
 ### Step 8 — Gates (tester). Depends on Steps 1–7.
 
 Run from the repo root, in order:
+
 ```sh
 pnpm run typecheck
 pnpm -r run build
 pnpm run lint
 pnpm run test
 ```
+
 Also: every changed file must show zero LSP errors.
 
 WARNING: `pnpm run lint` runs Prettier repo-wide and can reformat untouched files. Re-read every file before editing it again after a lint run. Do not fight the formatter.

@@ -6,18 +6,18 @@ Decision record. Evidence, anchors and "facts the fix needs" live in the sibling
 `D01-*.md` … `D18-*.md` records. Decisions are `DEC-A` … `DEC-J`, NOT `D1`…`D4`, to avoid
 colliding with the defect ids.
 
-| Decision | Defect | Chosen |
-|---|---|---|
-| DEC-A | D8 — MCP per-server `allowedTools` | Enforce at the `runtime__list_tools` seam |
-| DEC-B | D15 — `drone-swarm --beacon` dialect | Align to the beacon's read surface; refuse lifecycle verbs |
-| DEC-C | D14 — inbound media | **No code work** (by design) |
-| DEC-D | D9 — abnormal agent exit (residual a) | **No code work** (by design) |
-| DEC-E | D16 — `file__apply_diff` parameter | Discriminating error + name the parameter; no alias |
-| DEC-F | D1 — partial-apply reporting | Unify all four patch tools |
-| DEC-G | D2 — `search__text` glob | Re-anchor to `path` + `--` terminator |
-| DEC-H | D3 — extension version gate | Error frame + terminal close code (both) |
-| DEC-I | D4 — `ui` tier | One shared predicate at inject and invoke |
-| DEC-J | D5 — injectionAck | Bounded retry + surface pending/exhausted |
+| Decision | Defect                                | Chosen                                                     |
+| -------- | ------------------------------------- | ---------------------------------------------------------- |
+| DEC-A    | D8 — MCP per-server `allowedTools`    | Enforce at the `runtime__list_tools` seam                  |
+| DEC-B    | D15 — `drone-swarm --beacon` dialect  | Align to the beacon's read surface; refuse lifecycle verbs |
+| DEC-C    | D14 — inbound media                   | **No code work** (by design)                               |
+| DEC-D    | D9 — abnormal agent exit (residual a) | **No code work** (by design)                               |
+| DEC-E    | D16 — `file__apply_diff` parameter    | Discriminating error + name the parameter; no alias        |
+| DEC-F    | D1 — partial-apply reporting          | Unify all four patch tools                                 |
+| DEC-G    | D2 — `search__text` glob              | Re-anchor to `path` + `--` terminator                      |
+| DEC-H    | D3 — extension version gate           | Error frame + terminal close code (both)                   |
+| DEC-I    | D4 — `ui` tier                        | One shared predicate at inject and invoke                  |
+| DEC-J    | D5 — injectionAck                     | Bounded retry + surface pending/exhausted                  |
 
 ---
 
@@ -57,8 +57,8 @@ When `patch` is missing but a plausible alias key is present (`diff`, `changes`,
 explicitly. State the parameter name plainly in the description and the `patch` property description.
 **Rejected:** accept `diff` as an alias (contradicts the schema's own `additionalProperties: false`);
 refuse-and-teach without the discriminating message.
-**Why:** one error sentence names the *string* when the fault may be the *key*, so the model retries a
-patch *format* — the mechanism behind 23 recurrences. The headerless-collapse sub-claim is largely
+**Why:** one error sentence names the _string_ when the fault may be the _key_, so the model retries a
+patch _format_ — the mechanism behind 23 recurrences. The headerless-collapse sub-claim is largely
 superseded by ADR 265/266; note it, do not fix it here.
 
 ## DEC-F — D1: unify all four patch tools
@@ -68,7 +68,7 @@ One shared partial-result builder for `file__apply_diff`, `memory__manage edit`,
 **Rejected:** the three edit tools only (leaves `file__apply_diff` as the next recurrence); all four but
 keep `file__apply_diff` throwing.
 **Why:** the rule is implemented four times, three differently. The correct shape already exists
-(`EditBodyOutcome`), so the work is to *return* it everywhere. `file__apply_diff` currently throws after
+(`EditBodyOutcome`), so the work is to _return_ it everywhere. `file__apply_diff` currently throws after
 a successful partial write. Matches the project principle: extract the rule into one shared function.
 
 ## DEC-G — D2: re-anchor the glob to `path` (+ `--` terminator)
@@ -110,7 +110,7 @@ silently.
 **Rejected:** retry only (leaves the silence — half the defect); event-driven on a "agent ready" signal
 (the true root-cause fix, but it depends on a ready-signal not confirmed to exist on this path, and
 would block the fix).
-**Why:** the defect is two-fold — no retry *and* silence. `registerSession` runs once (from `engine.ts:166`
+**Why:** the defect is two-fold — no retry _and_ silence. `registerSession` runs once (from `engine.ts:166`
 on `sessionStarted`); `applied:false` warns and returns; the `.catch` swallows; the readiness wait is 5 s
 and then the session is never schedulable. (b) removes both halves with no new dependency, and leaves
 the door open for the event-driven form later.
@@ -126,7 +126,7 @@ success. The flag must then be **removed from the unit** after first use.
 **Operator addition, which is part of this decision — the running beacon must reload.** A beacon
 service may already be running (systemd) while the one-shot redeem runs. That running process holds
 the **old** keys in memory and must pick up the newly-written ones **before it tries to connect
-again**. The mechanism for that reload is the *open sub-question* below.
+again**. The mechanism for that reload is the _open sub-question_ below.
 
 **Rejected:** (b) service pattern, guarded-idempotent-fail-fast — the operator prefers the
 gateway/mcp-swarm one-shot shape; (c) service pattern, fail-soft — recreates exactly the
@@ -140,6 +140,7 @@ zero `unhandledRejection`/`uncaughtException` handlers in `drone-beacon/src` —
 process before `app.listen` (`:676`).
 
 **Facts the fix needs:**
+
 - Sub-claim (b) is CHANGED-SHAPE, not what the record said: the coordinator **does** burn the token
   atomically (409 `TOKEN_ALREADY_BURNED`). The beacon simply never exits, so it re-reads the token
   file every start — a **crash-loop** risk if the flag stays in the unit, not a double-spend.
@@ -162,6 +163,7 @@ process before `app.listen` (`:676`).
 ## DEC-L — D6 reload surface: RELOAD ON (RE)CONNECT + SIGHUP (both)
 
 **Chosen:** (c).
+
 - **(a) Reload on coordinator (re)connect** — at the top of the beacon's `connect()`
   (`drone-beacon/src/coordinator-ws.ts`), re-read the identity, TLS material, and
   `coordinator-trust.json`, and re-arm the captured pins. No new IPC, and it fires exactly in the
@@ -171,10 +173,11 @@ process before `app.listen` (`:676`).
   immediately (`systemctl reload drone-beacon` / `kill -HUP`) without waiting out a backoff.
 
 **Out of scope (deliberate):** the HTTP control endpoint (`POST /coordinator/reload`) with the
-"wait while I redeem" gate. It is a *politeness* fix — the race is harmless because the beacon simply
+"wait while I redeem" gate. It is a _politeness_ fix — the race is harmless because the beacon simply
 fails and retries — so it is not worth the new surface in this change.
 
 **Prerequisite — unify the duplicated trust state.** Reload must update **one** pin, not two:
+
 - Trust state is module-level in **two** modules — `coordinator-trust.ts:16` and
   `coordinator-ws.ts:44`.
 - The pin is additionally **captured** into the coordinator client (`index.ts:493`) and the outbox
@@ -187,6 +190,7 @@ enough: if the identity was regenerated, a stale-key beacon re-registers and get
 mismatch** (see `beacon-pre-approval-token-redemption-defects`, the existing-record table).
 
 **Facts the fix needs:**
+
 - No reload surface exists today: no SIGHUP handler, no admin/control/reload route
   (`GET /coordinator/trust` is read-only). The reconnect loop re-announces the fingerprint on `open`
   but never re-reads the trust file.
@@ -198,6 +202,7 @@ mismatch** (see `beacon-pre-approval-token-redemption-defects`, the existing-rec
 ## DEC-M — D12 coordinator WS event id: ASSIGN AN ID + MERGE BY ID
 
 **Chosen:** (a) Both halves.
+
 - Give `publishEvent` (`drone-coordinator/src/ws-pubsub.ts:37`) an id: the DB row id for a
   **persisted** event (`swarm_events.id TEXT PRIMARY KEY`), a generated uuid for a **transient**
   notification (e.g. `extension.bundle`, `routes/extensions.ts:232`, which has no DB row).
@@ -212,6 +217,7 @@ mismatch** (see `beacon-pre-approval-token-redemption-defects`, the existing-rec
 id cannot dedupe.
 
 **Facts the fix needs:**
+
 - Today the WS payload is `{ type, sessionId, eventType, payload }` with no id
   (`ws-pubsub.ts:42-47`); the UI synthesizes `ws-${localEventIdRef.current += 1}`
   (`session-detail.tsx:178`); and the REST fetch is an unconditional `setEvents(data)`
@@ -228,12 +234,13 @@ id cannot dedupe.
 ---
 
 ## Progress tracker
-| Workstream | Defects | Status |
-|---|---|---|
-| 1 — quick win | D16 | DEC-E ✓ |
-| 2 — search/edit semantics | D1, D2 | DEC-F, DEC-G ✓ |
-| 3 — coordinator extension protocol | D3, D4 | DEC-H, DEC-I ✓ |
-| 4 — beacon/gateway injection | D5, D6, D12 | DEC-J, DEC-K, DEC-L, DEC-M ✓ |
+
+| Workstream                         | Defects     | Status                       |
+| ---------------------------------- | ----------- | ---------------------------- |
+| 1 — quick win                      | D16         | DEC-E ✓                      |
+| 2 — search/edit semantics          | D1, D2      | DEC-F, DEC-G ✓               |
+| 3 — coordinator extension protocol | D3, D4      | DEC-H, DEC-I ✓               |
+| 4 — beacon/gateway injection       | D5, D6, D12 | DEC-J, DEC-K, DEC-L, DEC-M ✓ |
 
 **Grilling COMPLETE.** All 12 decisions locked.
 
