@@ -30,8 +30,9 @@ The operator starts the machine and resets the machine with one command each.
 
    The bake waits for cloud-init to finish, verifies the initialized state over
    SSH (the completion marker, the home ownership, the npm user-scope files,
-   and Node 22), flushes the guest, and powers it down cleanly before it seals
-   the image. A bake that fails any of those steps exits non-zero and names the
+   each user's `~/.profile`, `~/.local/bin` on each user's login PATH, and
+   Node 22), flushes the guest, and powers it down cleanly before it seals the
+   image. A bake that fails any of those steps exits non-zero and names the
    missing piece, instead of sealing a half-provisioned base.
 
 ## The daily loop

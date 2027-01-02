@@ -13,6 +13,29 @@ const META_DATA = [
   '',
 ].join('\n');
 
+// Write_files runs before the users module, so the .npmrc files below
+// pre-create each home directory. Cloud-init's users module then never copies
+// /etc/skel into it, which leaves the user without a ~/.profile — and a login
+// shell therefore never prepends ~/.local/bin to PATH. Write the profile
+// explicitly instead of relying on the skeleton. The ~/.local/bin block
+// mirrors Debian's /etc/skel/.profile, so an npm global install (which writes
+// to the ~/.local prefix, D7) is found on PATH.
+const HOME_PROFILE = [
+  '# Stands in for /etc/skel/.profile, which is not copied because write_files',
+  '# pre-created this home directory.',
+  '',
+  "# set PATH so it includes the user's private bin if it exists",
+  'if [ -d "$HOME/bin" ] ; then',
+  '    PATH="$HOME/bin:$PATH"',
+  'fi',
+  '',
+  "# set PATH so it includes the user's private bin if it exists",
+  'if [ -d "$HOME/.local/bin" ] ; then',
+  '    PATH="$HOME/.local/bin:$PATH"',
+  'fi',
+  '',
+].join('\n');
+
 export async function passwordHash(password) {
   const { stdout } = await execFileAsync('openssl', ['passwd', '-6', password]);
   return stdout.trim();
@@ -48,6 +71,14 @@ export async function renderUserData(publicKeys) {
     writeFiles.push("    permissions: '0644'");
     writeFiles.push('    content: |');
     writeFiles.push(`      prefix=/home/${user.name}/.local`);
+  }
+  for (const user of USERS) {
+    writeFiles.push(`  - path: /home/${user.name}/.profile`);
+    writeFiles.push("    permissions: '0644'");
+    writeFiles.push('    content: |');
+    for (const line of HOME_PROFILE.split('\n')) {
+      writeFiles.push(line === '' ? '' : `      ${line}`);
+    }
   }
 
   const names = USERS.map(user => user.name);

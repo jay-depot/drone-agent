@@ -125,6 +125,30 @@ describe('scripts/vm runner (live VM)', () => {
   );
 
   it(
+    'puts ~/.local/bin on the login PATH for bare',
+    async () => {
+      const path = await ssh(
+        'bare',
+        "sudo -u bare -H bash -lc 'printenv PATH'"
+      );
+      expect(path.split(':')).toContain('/home/bare/.local/bin');
+    },
+    TEST_TIMEOUT
+  );
+
+  it(
+    'puts ~/.local/bin on the login PATH for source',
+    async () => {
+      const path = await ssh(
+        'source',
+        "sudo -u source -H bash -lc 'printenv PATH'"
+      );
+      expect(path.split(':')).toContain('/home/source/.local/bin');
+    },
+    TEST_TIMEOUT
+  );
+
+  it(
     'is idempotent when the VM is already up',
     async () => {
       // The beforeAll reset leaves the VM up; a second up must succeed.

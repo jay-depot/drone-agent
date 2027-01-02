@@ -186,6 +186,20 @@ init!`). What looks like "SSH did not come up" is a dead guest. Fix: `bake`
    (`sync`), and powers it down through the clean ACPI path — and `sync`
    pre-flights the same gate so a bad base is named before rsync runs.
 
+5. **Neither user had `~/.local/bin` on PATH.** `write_files` creates
+   `/home/<user>/.npmrc` before the `users` module runs, so cloud-init
+   pre-creates each home directory and the `users` module never copies
+   `/etc/skel` into it. The omitted skeleton includes `~/.profile`, which on
+   Debian is the file that prepends `~/.local/bin` to a login shell's PATH — so
+   an `npm i -g` write landed in `~/.local/bin` (D7) but the shell could not
+   find the binary. `bare` and `source` were both affected; the same mechanism
+   as defect 9, one file over. Fix: the seed writes `/home/<user>/.profile`
+   declaratively (a deliberate second use of the pattern defect 11 recommends),
+   and the bake gate (`verify.mjs`) now probes for the profile file and for
+   `~/.local/bin` on a login shell's PATH (`sudo -u <user> -H bash -lc
+   'printenv PATH'`), evaluated in Node. The live runner suite gained a login
+   PATH test per user.
+
 ## Considered and Rejected
 
 - **Container (docker/podman/distrobox).** Rejected. No init and no per-user

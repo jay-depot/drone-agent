@@ -12,6 +12,10 @@ export function provisioningProbeCommand() {
     `printf 'mode-source=%s\\n' "$(stat -c %a /home/source 2>/dev/null)"`,
     `printf 'npmrc-bare=%s\\n' "$(test -f /home/bare/.npmrc && echo 1 || echo 0)"`,
     `printf 'npmrc-source=%s\\n' "$(test -f /home/source/.npmrc && echo 1 || echo 0)"`,
+    `printf 'profile-bare=%s\\n' "$(test -f /home/bare/.profile && echo 1 || echo 0)"`,
+    `printf 'profile-source=%s\\n' "$(test -f /home/source/.profile && echo 1 || echo 0)"`,
+    `printf 'loginpath-bare=%s\\n' "$(sudo -u bare -H bash -lc 'printenv PATH' 2>/dev/null)"`,
+    `printf 'loginpath-source=%s\\n' "$(sudo -u source -H bash -lc 'printenv PATH' 2>/dev/null)"`,
     `printf 'node=%s\\n' "$(node -v 2>/dev/null)"`,
   ].join('; ');
 }
@@ -65,6 +69,30 @@ export function evaluateProvisioning(facts) {
       label: '/home/source/.npmrc exists',
       ok: facts['npmrc-source'] === '1',
       detail: facts['npmrc-source'] === '1' ? 'present' : 'missing',
+    },
+    {
+      label: '/home/bare/.profile exists',
+      ok: facts['profile-bare'] === '1',
+      detail: facts['profile-bare'] === '1' ? 'present' : 'missing',
+    },
+    {
+      label: '/home/source/.profile exists',
+      ok: facts['profile-source'] === '1',
+      detail: facts['profile-source'] === '1' ? 'present' : 'missing',
+    },
+    {
+      label: 'a login shell has /home/bare/.local/bin on PATH',
+      ok: (facts['loginpath-bare'] ?? '')
+        .split(':')
+        .includes('/home/bare/.local/bin'),
+      detail: `login PATH is ${facts['loginpath-bare'] || 'unknown'}`,
+    },
+    {
+      label: 'a login shell has /home/source/.local/bin on PATH',
+      ok: (facts['loginpath-source'] ?? '')
+        .split(':')
+        .includes('/home/source/.local/bin'),
+      detail: `login PATH is ${facts['loginpath-source'] || 'unknown'}`,
     },
     {
       label: 'Node.js 22 is installed',

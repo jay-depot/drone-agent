@@ -14,16 +14,23 @@ const GOOD_REPORT = [
   'mode-source=700',
   'npmrc-bare=1',
   'npmrc-source=1',
+  'profile-bare=1',
+  'profile-source=1',
+  'loginpath-bare=/usr/local/bin:/usr/bin:/bin:/home/bare/.local/bin',
+  'loginpath-source=/usr/local/bin:/usr/bin:/bin:/home/source/.local/bin',
   'node=v22.24.0',
   '',
 ].join('\n');
 
 describe('provisioningProbeCommand', () => {
-  it('probes the marker, both homes, both npmrc files, and node', () => {
+  it('probes the marker, both homes, both npmrc files, the profiles, the login PATH, and node', () => {
     const command = provisioningProbeCommand();
     expect(command).toContain('/var/lib/drone-vm-baked');
     expect(command).toContain('/home/bare');
     expect(command).toContain('/home/source');
+    expect(command).toContain('.profile');
+    expect(command).toContain('loginpath-bare');
+    expect(command).toContain('bash -lc');
     expect(command).toContain('node -v');
   });
 });
@@ -96,6 +103,45 @@ describe('evaluateProvisioning', () => {
     );
     expect(evaluation.ok).toBe(false);
     expect(evaluation.checks.filter(check => !check.ok)).toHaveLength(1);
+  });
+
+  it('rejects a missing profile', () => {
+    const evaluation = evaluateProvisioning(
+      parseProvisioningReport(
+        GOOD_REPORT.replace('profile-bare=1', 'profile-bare=0')
+      )
+    );
+    expect(evaluation.ok).toBe(false);
+    expect(evaluation.checks.find(check => !check.ok)?.label).toContain(
+      '/home/bare/.profile'
+    );
+  });
+
+  it('rejects a login PATH without ~/.local/bin', () => {
+    const evaluation = evaluateProvisioning(
+      parseProvisioningReport(
+        GOOD_REPORT.replace(
+          'loginpath-source=/usr/local/bin:/usr/bin:/bin:/home/source/.local/bin',
+          'loginpath-source=/usr/local/bin:/usr/bin:/bin'
+        )
+      )
+    );
+    expect(evaluation.ok).toBe(false);
+    expect(evaluation.checks.find(check => !check.ok)?.label).toMatch(
+      /login shell has \/home\/source\/\.local\/bin on PATH/
+    );
+  });
+
+  it('accepts ~/.local/bin at any position on the login PATH', () => {
+    const evaluation = evaluateProvisioning(
+      parseProvisioningReport(
+        GOOD_REPORT.replace(
+          'loginpath-bare=/usr/local/bin:/usr/bin:/bin:/home/bare/.local/bin',
+          'loginpath-bare=/home/bare/.local/bin:/usr/local/bin:/usr/bin:/bin'
+        )
+      )
+    );
+    expect(evaluation.ok).toBe(true);
   });
 
   it('rejects a non-Node-22 line', () => {
