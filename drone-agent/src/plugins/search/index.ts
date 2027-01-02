@@ -7,6 +7,7 @@ import type {
   DroneSlashCommandContext,
 } from 'drone-core';
 import { execFileAsync } from '../../shared/exec-async.js';
+import fg from 'fast-glob';
 import path from 'node:path';
 
 // ── Ripgrep detection (cached) ──────────────────────────────────────
@@ -22,6 +23,25 @@ async function detectRipgrep(): Promise<boolean> {
     hasRipgrep = false;
   }
   return hasRipgrep;
+}
+
+/**
+ * Resolve an rg-style glob to explicit file paths for the `grep` fallback.
+ *
+ * GNU grep's `--include` matches the basename only, so it cannot express a
+ * glob that carries a directory component — the fallback would report a false
+ * zero for it. Resolving the glob here keeps the two backends equal: a pattern
+ * with no slash matches at any depth (the ripgrep rule), and a pattern with a
+ * slash is matched against the search root. Paths are relative to the root and
+ * sorted, so the result is stable.
+ */
+export async function resolveGlobTargets(
+  glob: string,
+  cwd: string
+): Promise<string[]> {
+  const pattern = glob.includes('/') ? glob : `**/${glob}`;
+  const matches = await fg(pattern, { cwd, onlyFiles: true, dot: false });
+  return matches.sort();
 }
 
 // ── Plugin ───────────────────────────────────────────────────────────
@@ -395,14 +415,25 @@ async function handleRegexSearch(
       stdout = result.stdout;
     } else {
       const args: string[] = [
-        '-rn',
+        '-rHn',
         ...(fixed ? ['-F'] : ['-E']),
         `--max-count=${maxResults}`,
       ];
-      if (glob) args.push(`--include=${glob}`);
-      args.push('--', input.pattern.trim(), '.');
-      const result = await execFileAsync('grep', args, { cwd: searchCwd });
-      stdout = result.stdout;
+      if (glob && glob.includes('/')) {
+        const targets = await resolveGlobTargets(glob, searchCwd);
+        if (targets.length === 0) {
+          stdout = '';
+        } else {
+          args.push('--', input.pattern.trim(), ...targets);
+          const result = await execFileAsync('grep', args, { cwd: searchCwd });
+          stdout = result.stdout;
+        }
+      } else {
+        if (glob) args.push(`--include=${glob}`);
+        args.push('--', input.pattern.trim(), '.');
+        const result = await execFileAsync('grep', args, { cwd: searchCwd });
+        stdout = result.stdout;
+      }
     }
   } catch (err) {
     const exitCode = (err as { code?: number | string })?.code ?? null;
