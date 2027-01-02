@@ -688,6 +688,7 @@ export const llmPlugin: DronePlugin = {
         }
       },
       getModel: () => currentModel,
+      getActiveModelFullId: () => `${activeProviderId}/${currentModel}`,
       setModel: (model: string) => {
         manualSelection = true;
         // Full-form selections (<provider>/<model>) switch providers when

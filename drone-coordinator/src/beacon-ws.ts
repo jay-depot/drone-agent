@@ -21,6 +21,7 @@ import {
 } from './extension-registry.js';
 import {
   EXTENSION_PROTOCOL_VERSION,
+  isCapabilityCallableBy,
   type DroneInjectFrame,
   type DroneInjectRemoveFrame,
   type DroneManifestFrame,
@@ -145,9 +146,26 @@ function resolveHostBeacon(target: string): string | undefined {
 function handleManifestFrame(beaconId: string, msg: IncomingMessage): void {
   const manifest = msg as unknown as DroneManifestFrame;
   if (manifest.protocolVersion !== EXTENSION_PROTOCOL_VERSION) {
-    logger.warn(
-      `Rejecting manifest from ${beaconId}: protocolVersion ${manifest.protocolVersion} != ${EXTENSION_PROTOCOL_VERSION}`
-    );
+    const reason = `Unsupported extension protocol version: node ${manifest.protocolVersion}, coordinator ${EXTENSION_PROTOCOL_VERSION}`;
+    logger.warn(`Rejecting manifest from ${beaconId}: ${reason}`);
+    const conn = connections.get(beaconId);
+    if (conn) {
+      conn.ws.send(
+        JSON.stringify({
+          type: 'error',
+          code: 'PROTOCOL_VERSION_MISMATCH',
+          message: reason,
+        }),
+        (err?: Error) => {
+          if (err) {
+            logger.warn(
+              `Failed to send protocol-version error to node ${beaconId}: ${err}`
+            );
+          }
+        }
+      );
+      conn.ws.close(4003, reason);
+    }
     return;
   }
   const normalized = {
@@ -182,8 +200,19 @@ function forwardCommand(
   );
 }
 
-/** Forward an `inject` frame to the target session's host beacon. */
-function handleInjectFrame(beaconId: string, msg: IncomingMessage): void {
+/**
+ * Relay an `inject` frame to the target session's host beacon and, for a
+ * `tools` injection, report the beacon's verdict back to the originating node.
+ *
+ * The verdict is what makes a node's `injectTools()` honest: `applied: true`
+ * means the target agent registered the capabilities in its session, not that
+ * a socket write succeeded. Fragments and reminders carry no readiness signal,
+ * so they are fire-and-forget as before.
+ */
+async function handleInjectFrame(
+  beaconId: string,
+  msg: IncomingMessage
+): Promise<void> {
   const frame = msg as unknown as DroneInjectFrame;
   const hostBeaconId = resolveHostBeacon(frame.target);
   if (!hostBeaconId) {
@@ -197,18 +226,55 @@ function handleInjectFrame(beaconId: string, msg: IncomingMessage): void {
     hostBeaconId,
     tools: frame.tools,
   });
-  forwardCommand(hostBeaconId, 'inject', {
+
+  const payload = {
     extensionId: beaconId,
     ...frame,
     tools: resolveToolSelections(beaconId, frame.tools),
-  });
+  };
+
+  if (frame.kind !== 'tools') {
+    forwardCommand(hostBeaconId, 'inject', payload);
+    return;
+  }
+
+  let applied = false;
+  try {
+    const res = await sendBeaconCommand(hostBeaconId, 'inject', payload);
+    applied = Boolean(
+      res.ok &&
+      typeof res.body === 'object' &&
+      res.body !== null &&
+      (res.body as { applied?: unknown }).applied === true
+    );
+  } catch (err) {
+    // Best-effort transport: a beacon that never answers leaves the node to
+    // time out on its own and treat the injection as unconfirmed.
+    logger.warn(`inject: beacon ${hostBeaconId} did not confirm: ${err}`);
+  }
+
+  const conn = connections.get(beaconId);
+  if (conn) {
+    conn.ws.send(
+      JSON.stringify({ type: 'injectResult', id: frame.id, applied }),
+      (err?: Error) => {
+        if (err) {
+          logger.warn(
+            `inject: failed to report verdict to node ${beaconId}: ${err}`
+          );
+        }
+      }
+    );
+  }
 }
 
 /**
  * Enrich a tools injection's selections with the resolved capability metadata
  * from the extension's manifest, so the agent-side tool definition carries
  * the real description + param schema (single source of truth = the
- * manifest). Unresolvable capabilities pass through name-only.
+ * manifest). A `ui`-tier capability is dropped: the caller is an agent, so the
+ * tier rule is enforced at inject, not only at invoke. Unresolvable
+ * capabilities pass through name-only.
  */
 function resolveToolSelections(
   extensionId: string,
@@ -218,15 +284,23 @@ function resolveToolSelections(
   | undefined {
   if (!tools) return undefined;
   const manifest = getManifest(extensionId);
-  return tools.map(t => {
+  return tools.flatMap(t => {
     const cap = manifest?.capabilities.find(c => c.name === t.capability);
-    return cap
-      ? {
-          capability: t.capability,
-          description: cap.description,
-          paramSchema: cap.paramSchema,
-        }
-      : { capability: t.capability };
+    if (cap && !isCapabilityCallableBy(cap, 'agent')) {
+      logger.warn(
+        `Dropping capability ${t.capability} from extension ${extensionId}: ui-tier is not agent-callable`
+      );
+      return [];
+    }
+    return [
+      cap
+        ? {
+            capability: t.capability,
+            description: cap.description,
+            paramSchema: cap.paramSchema,
+          }
+        : { capability: t.capability },
+    ];
   });
 }
 
@@ -269,7 +343,9 @@ function dispatchIncoming(beaconId: string, raw: string): void {
       handleManifestFrame(beaconId, msg);
       return;
     case 'inject':
-      void handleInjectFrame(beaconId, msg);
+      void handleInjectFrame(beaconId, msg).catch(err =>
+        logger.warn(`inject: frame handling failed: ${err}`)
+      );
       return;
     case 'inject-remove':
       void handleInjectRemoveFrame(beaconId, msg);

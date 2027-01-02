@@ -1,13 +1,21 @@
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { mkdtemp, rm, writeFile, readFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import crypto from 'node:crypto';
 import { setupDb, teardownDb } from '../setup.js';
 import { buildTestApp } from '../app-helper.js';
-import { setCoordinatorFingerprint } from '../../src/routes/health.js';
+import { setCoordinatorTls } from '../../src/coordinator-tls.js';
 import { setSigningIdentity } from '../../src/signing-identity.js';
+import { setSwarmCa } from '../../src/ca.js';
 import {
   buildRedemptionSignaturePayload,
   buildTokenSignaturePayload,
   generateBurnKey,
   generateIdentity,
+  loadOrCreateCaIdentity,
   loadOrCreateIdentity,
   signBeaconPayload,
   verifyPreApprovalToken,
@@ -23,9 +31,34 @@ import type { FastifyInstance } from 'fastify';
 let app: FastifyInstance;
 let coordinatorIdentity: ReturnType<typeof generateIdentity>;
 
+const execFileAsync = promisify(execFile);
+const dirs: string[] = [];
+
+async function generateCsrPem(privateKeyPem: string, nodeId: string) {
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'drone-redeem-csr-'));
+  dirs.push(tmpDir);
+  const keyPath = path.join(tmpDir, 'key.pem');
+  const csrPath = path.join(tmpDir, 'csr.pem');
+  await writeFile(keyPath, privateKeyPem, { mode: 0o600 });
+  await execFileAsync('openssl', [
+    'req',
+    '-new',
+    '-key',
+    keyPath,
+    '-subj',
+    `/CN=${nodeId}`,
+    '-out',
+    csrPath,
+  ]);
+  return readFile(csrPath, 'utf-8');
+}
+
 beforeEach(async () => {
   await setupDb();
-  setCoordinatorFingerprint('coordinator-fingerprint');
+  setCoordinatorTls({
+    fingerprint: 'coordinator-fingerprint',
+    certPem: 'coordinator-cert-pem',
+  });
   coordinatorIdentity = generateIdentity('coordinator');
   setSigningIdentity(coordinatorIdentity);
   app = await buildTestApp();
@@ -34,6 +67,9 @@ beforeEach(async () => {
 afterEach(async () => {
   await app.close();
   await teardownDb();
+  await Promise.all(
+    dirs.splice(0).map(dir => rm(dir, { recursive: true, force: true }))
+  );
 });
 
 async function mintToken(label?: string) {
@@ -50,7 +86,7 @@ function baseFor(durableId: string) {
   const base = {
     durableId,
     pubKey: coordinatorIdentity.publicKey,
-    tlsFingerprint: 'coordinator-fingerprint',
+    tlsCertPem: 'coordinator-cert-pem',
     burnKey: burn.privateKeyPem,
   };
   return { burn, base };
@@ -117,6 +153,93 @@ describe('POST /api/beacons/trust/redeem', () => {
     const trust = getBeaconTrust('node-1');
     expect(trust?.status).toBe('approved');
     expect(trust?.fingerprintConfirmedAt).not.toBeNull();
+  });
+
+  it('issues a CA client cert when the redemption carries a matching CSR', async () => {
+    const caDir = await mkdtemp(path.join(os.tmpdir(), 'drone-redeem-ca-'));
+    dirs.push(caDir);
+    const ca = await loadOrCreateCaIdentity(caDir);
+    setSwarmCa(ca);
+
+    const identity = generateIdentity('csr-node');
+    registerBeaconTrust({
+      id: 'csr-node',
+      name: 'CSR Node',
+      host: '10.0.0.5',
+      publicKey: identity.publicKey,
+    });
+    const csrPem = await generateCsrPem(identity.privateKeyPem, 'csr-node');
+    const { burn, token } = await seedToken('tok-csr');
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/beacons/trust/redeem',
+      payload: { ...redeemPayload(token, identity.publicKey, burn), csrPem },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.status).toBe('approved');
+    expect(body.beaconId).toBe('csr-node');
+    expect(body.certPem).toContain('BEGIN CERTIFICATE');
+    const leaf = new crypto.X509Certificate(body.certPem);
+    const caCert = new crypto.X509Certificate(ca.certs[0]!);
+    expect(leaf.verify(caCert.publicKey)).toBe(true);
+    expect(leaf.ca).toBe(false);
+    expect(body.notAfter).toBeGreaterThan(Date.now());
+  });
+
+  it('rejects a CSR wrapping a different key without burning the token', async () => {
+    const caDir = await mkdtemp(path.join(os.tmpdir(), 'drone-redeem-ca2-'));
+    dirs.push(caDir);
+    setSwarmCa(await loadOrCreateCaIdentity(caDir));
+
+    const identity = generateIdentity('victim');
+    registerBeaconTrust({
+      id: 'victim',
+      name: 'Victim',
+      host: '10.0.0.5',
+      publicKey: identity.publicKey,
+    });
+    const rogue = generateIdentity('rogue');
+    const csrPem = await generateCsrPem(rogue.privateKeyPem, 'rogue');
+    const { burn, token } = await seedToken('tok-mismatch');
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/beacons/trust/redeem',
+      payload: { ...redeemPayload(token, identity.publicKey, burn), csrPem },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(JSON.parse(res.body).code).toBe('CSR_KEY_MISMATCH');
+    // The token was NOT burned: a retry with a correct CSR still redeems.
+    const retry = await app.inject({
+      method: 'POST',
+      url: '/api/beacons/trust/redeem',
+      payload: redeemPayload(token, identity.publicKey, burn),
+    });
+    expect(retry.statusCode).toBe(200);
+  });
+
+  it('rejects a malformed CSR without burning the token', async () => {
+    const caDir = await mkdtemp(path.join(os.tmpdir(), 'drone-redeem-ca3-'));
+    dirs.push(caDir);
+    setSwarmCa(await loadOrCreateCaIdentity(caDir));
+
+    registerBeaconTrust({
+      id: 'mal-node',
+      name: 'Mal',
+      host: '10.0.0.5',
+      publicKey: 'client-pub-mal',
+    });
+    const { burn, token } = await seedToken('tok-mal');
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/beacons/trust/redeem',
+      payload: {
+        ...redeemPayload(token, 'client-pub-mal', burn),
+        csrPem: 'not a csr',
+      },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(JSON.parse(res.body).code).toBe('INVALID_CSR');
   });
 
   it('returns TOKEN_NOT_FOUND for an unknown token', async () => {
@@ -230,7 +353,7 @@ describe('mint routes', () => {
     const body = JSON.parse(res.body);
     expect(body.token.durableId).toBeTruthy();
     expect(body.token.pubKey).toBe(coordinatorIdentity.publicKey);
-    expect(body.token.tlsFingerprint).toBe('coordinator-fingerprint');
+    expect(body.token.tlsCertPem).toBe('coordinator-cert-pem');
     expect(body.token.burnKey).toContain('BEGIN PRIVATE KEY');
     expect(verifyPreApprovalToken(body.token as PreApprovalToken)).toBe(true);
     expect(body.entry.label).toBe('gateway on the pi');

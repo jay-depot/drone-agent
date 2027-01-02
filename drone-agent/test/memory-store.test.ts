@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
@@ -131,6 +131,27 @@ describe('readMemoryEntry / writeMemoryEntry', () => {
 
       const read = await readMemoryEntry(memoryDir, 'dup');
       expect(read!.value).toBe('v2');
+    });
+  });
+
+  it('parses a tag list and ignores a whitespace-only bullet', async () => {
+    await withTempMemory(async memoryDir => {
+      const raw = [
+        '---',
+        'key: tagged',
+        'tags:',
+        '  - alpha',
+        '  -  ',
+        'created: 2026-06-22T04:00:00.000Z',
+        'updated: 2026-06-22T04:00:00.000Z',
+        '---',
+        'body',
+        '',
+      ].join('\n');
+      await mkdir(memoryDir, { recursive: true });
+      await writeFile(path.join(memoryDir, 'tagged.md'), raw, 'utf-8');
+      const read = await readMemoryEntry(memoryDir, 'tagged');
+      expect(read!.tags).toEqual(['alpha']);
     });
   });
 

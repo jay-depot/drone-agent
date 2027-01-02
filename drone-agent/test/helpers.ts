@@ -252,6 +252,7 @@ export function createFakeEngine(
     unregisterTool: () => {},
     getCapability: <T>() => undefined as T | undefined,
     listPlugins: () => [],
+    resolvePluginEnableClosure: () => [],
     getRegisteredPluginCount: () => 0,
     getRegisteredToolCount: () => 0,
     getHelpSnippets: () => [],
@@ -349,6 +350,7 @@ export function createMockEngine(
       customGetCapability ??
       (<T>(id: string) => (id === 'llm' ? ({} as unknown as T) : undefined)),
     listPlugins: () => [],
+    resolvePluginEnableClosure: () => [],
     getRegisteredPluginCount: () => 0,
     getRegisteredToolCount: () => toolList.length,
     getMountedToolCount: () => 0,

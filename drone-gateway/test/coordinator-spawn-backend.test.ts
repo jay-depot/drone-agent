@@ -1,4 +1,6 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
+import type { SpawnBackend } from '../src/spawn-backend.js';
+import { logger } from '../src/logger.js';
 
 const mockSpawnAgent = vi.fn();
 const mockSendSessionMessage = vi.fn();
@@ -132,14 +134,14 @@ describe('CoordinatorSpawnBackend', () => {
 
       await backend.spawnSession('conv-1', 'coder', {
         targetBeaconId: 'beacon-1',
-        extensionHint: 'drone-gateway:conv-1',
+        extensionHint: 'drone-gateway:matrix-1:conv-1',
       });
 
       expect(mockSpawnAgent).toHaveBeenCalledWith({
         targetBeaconId: 'beacon-1',
         personaId: 'coder',
         spawnId: expect.any(String),
-        config: { extensionHint: 'drone-gateway:conv-1' },
+        config: { extensionHint: 'drone-gateway:matrix-1:conv-1' },
       });
     });
 
@@ -153,7 +155,7 @@ describe('CoordinatorSpawnBackend', () => {
       await backend.spawnSession('conv-1', 'coder', {
         targetBeaconId: 'beacon-1',
         workingDir: '/srv/bots',
-        extensionHint: 'drone-gateway:conv-1',
+        extensionHint: 'drone-gateway:matrix-1:conv-1',
       });
 
       expect(mockSpawnAgent).toHaveBeenCalledWith({
@@ -162,7 +164,7 @@ describe('CoordinatorSpawnBackend', () => {
         spawnId: expect.any(String),
         config: {
           workingDir: '/srv/bots',
-          extensionHint: 'drone-gateway:conv-1',
+          extensionHint: 'drone-gateway:matrix-1:conv-1',
         },
       });
     });
@@ -234,6 +236,45 @@ describe('CoordinatorSpawnBackend', () => {
       );
       expect(response).toBeNull();
     });
+
+    it('warns once and drops images without forwarding them', async () => {
+      const warnSpy = vi.spyOn(logger, 'warn').mockImplementation(() => {});
+      mockSpawnAgent.mockResolvedValue({
+        spawnId: 'spawn-abc',
+        agentId: 'agent-xyz',
+        status: 'running',
+      });
+      mockSendSessionMessage.mockResolvedValue({
+        success: true,
+        delivered: true,
+      });
+      const session = await backend.spawnSession('conv-1', 'coder', {
+        targetBeaconId: 'beacon-1',
+      });
+      const images = [{ mimeType: 'image/png', data: 'AAAA' }];
+
+      await backend.sendMessage(session, 'one', { images });
+      await backend.sendMessage(session, 'two', { images });
+
+      const imageWarns = warnSpy.mock.calls.filter(call =>
+        String(call[0]).includes('not supported in coordinator spawn mode')
+      );
+      expect(imageWarns).toHaveLength(1);
+      // The message text is still delivered; only the images are dropped.
+      expect(mockSendSessionMessage).toHaveBeenNthCalledWith(
+        1,
+        'agent-xyz',
+        'one',
+        false
+      );
+      expect(mockSendSessionMessage).toHaveBeenNthCalledWith(
+        2,
+        'agent-xyz',
+        'two',
+        false
+      );
+      warnSpy.mockRestore();
+    });
   });
 
   describe('terminateSession', () => {
@@ -253,6 +294,23 @@ describe('CoordinatorSpawnBackend', () => {
       // The terminate endpoint is keyed on the beacon's spawnId, not the
       // agentId (which is what processId holds for message relay).
       expect(mockTerminateSpawn).toHaveBeenCalledWith('beacon-2', 'spawn-abc');
+    });
+
+    it('onActivity returns a no-op unsubscribe', () => {
+      const cb = vi.fn();
+      const unsubscribe = (backend as SpawnBackend).onActivity(
+        {
+          conversationId: 'conv-1',
+          personaId: 'coder',
+          processId: 'agent-xyz',
+          startedAt: 0,
+        },
+        cb
+      );
+
+      expect(typeof unsubscribe).toBe('function');
+      expect(() => unsubscribe()).not.toThrow();
+      expect(cb).not.toHaveBeenCalled();
     });
 
     it('warns and skips the network call when the session has no beacon', async () => {

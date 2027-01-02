@@ -105,6 +105,21 @@ describe('swarm.help', () => {
     expect(out).toContain('swarm.agent.terminate <agentId>');
     expect(api.listBeacons).not.toHaveBeenCalled();
   });
+
+  it('names the default page size for every list command', async () => {
+    const out = await run('swarm.help', mockApi());
+    for (const name of [
+      'swarm.session.list',
+      'swarm.persona.list',
+      'swarm.skill.list',
+      'swarm.beacon.list',
+    ]) {
+      const line = out.split('\n').find(l => l.startsWith(name));
+      expect(line).toContain('[--limit <n>]');
+      expect(line).toContain('[--offset <n>]');
+      expect(line).toContain('(default limit 50)');
+    }
+  });
 });
 
 describe('swarm.broadcast', () => {
@@ -150,6 +165,22 @@ describe('swarm.persona commands', () => {
 
   it('list renders (none) for empty', async () => {
     expect(await run('swarm.persona.list', mockApi())).toBe('(none)');
+  });
+
+  it('list pages on the client with --limit and reports the tail', async () => {
+    const personas = Array.from({ length: 60 }, (_, i) => ({
+      id: `p${i + 1}`,
+      name: `Persona ${i + 1}`,
+    }));
+    const api = mockApi({ listPersonas: vi.fn(async () => personas) });
+    const out = await run('swarm.persona.list', api, [], { limit: '10' });
+    const lines = out.split('\n');
+    expect(lines).toHaveLength(11);
+    expect(lines[0]).toContain('p1 — Persona 1');
+    expect(lines[9]).toContain('p10 — Persona 10');
+    expect(lines[10]).toBe(
+      '… 50 more (showing 1 to 10 of 60; use --limit/--offset)'
+    );
   });
 
   it('create defaults systemPrompt to the description', async () => {
@@ -274,6 +305,29 @@ describe('swarm.session commands', () => {
       status: 'ended',
       limit: 10,
       offset: 5,
+      includeArchived: false,
+    });
+  });
+
+  it('list defaults to a page of 50 with no flags', async () => {
+    const api = mockApi();
+    await run('swarm.session.list', api);
+    expect(api.listSessions).toHaveBeenCalledWith({
+      status: undefined,
+      limit: 50,
+      offset: 0,
+      includeArchived: false,
+    });
+  });
+
+  it('list requests archived sessions with --include-archived', async () => {
+    const api = mockApi();
+    await run('swarm.session.list', api, [], { 'include-archived': true });
+    expect(api.listSessions).toHaveBeenCalledWith({
+      status: undefined,
+      limit: 50,
+      offset: 0,
+      includeArchived: true,
     });
   });
 
@@ -281,21 +335,24 @@ describe('swarm.session commands', () => {
     const api = mockApi({
       listSessions: vi.fn(async () => ({
         sessions: [{ id: 's1', status: 'running', personaId: 'coder' }],
-        count: 3,
+        count: 2384,
       })),
     });
     const out = await run('swarm.session.list', api);
     expect(out).toContain('s1 — running (coder)');
-    expect(out).toContain('… 2 more (use --limit/--offset)');
+    expect(out).toContain(
+      '… 2383 more (showing 1 to 1 of 2384; use --limit/--offset)'
+    );
   });
 
-  it('list ignores non-numeric limit', async () => {
+  it('list ignores a non-numeric limit and uses the default page', async () => {
     const api = mockApi();
     await run('swarm.session.list', api, [], { limit: 'abc' });
     expect(api.listSessions).toHaveBeenCalledWith({
       status: undefined,
-      limit: undefined,
-      offset: undefined,
+      limit: 50,
+      offset: 0,
+      includeArchived: false,
     });
   });
 

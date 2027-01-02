@@ -11,6 +11,7 @@ import { Box, Text } from 'ink';
 import { useState } from 'react';
 import type { DroneElicitationQuestion } from 'drone-core';
 import { ColorTag, type DroneColorScheme } from '../theme.js';
+import { ChoicePicker } from './ChoicePicker.js';
 import { MultilineTextInput } from './MultilineTextInput.js';
 
 export function ElicitationPrompt({
@@ -47,21 +48,15 @@ export function ElicitationPrompt({
         />
       ) : (
         <Box flexDirection="column">
-          {(question.choices ?? []).map((choice, idx) => {
-            const marker = idx === pickerIndex ? '▶' : ' ';
-            const def =
-              question.defaultValue === choice.value ? ' (default)' : '';
-            return (
-              <Text key={choice.value}>
-                <ColorTag
-                  color={scheme.userInput}
-                >{`  ${marker} ${idx + 1}. ${choice.label}${def}`}</ColorTag>
-              </Text>
-            );
-          })}
-          <Text dimColor>
-            ↑/↓ to move, Enter to confirm, 1-9 to jump, Esc to cancel
-          </Text>
+          <ChoicePicker
+            items={(question.choices ?? []).map(c => ({
+              value: c.value,
+              label: c.label,
+            }))}
+            selectedIndex={pickerIndex}
+            scheme={scheme}
+            defaultValue={question.defaultValue}
+          />
         </Box>
       )}
     </Box>

@@ -386,3 +386,67 @@ describe('terminateAgent SIGKILL escalation', () => {
     setTimeoutSpy.mockRestore();
   });
 });
+
+describe('spawner beacon scheme flags', () => {
+  let db: SpawnDb;
+
+  beforeEach(() => {
+    spawnMock.mockReset();
+    db = {
+      createSpawn: vi.fn(() => ({ id: 'spawn-1', status: 'spawning' })),
+      updateSpawnStatus: vi.fn(),
+      getSpawn: vi.fn(() => undefined),
+      unregisterAgent: vi.fn(),
+    };
+  });
+
+  afterEach(async () => {
+    const { cleanupAllSpawns } = await import('../src/spawner.js');
+    cleanupAllSpawns();
+  });
+
+  it('passes --beacon-https and --beacon-cert-path when the beacon serves HTTPS', async () => {
+    const { initSpawner, spawnAgent } = await import('../src/spawner.js');
+    initSpawner(
+      {
+        agentPath: 'drone-agent',
+        timeoutMs: 60_000,
+        maxConcurrentSpawns: 2,
+        beaconHost: '127.0.0.1',
+        beaconPort: 4000,
+        useHttps: true,
+        beaconCertPath: '/home/u/.drone-beacon/beacon-cert.pem',
+      },
+      db
+    );
+    spawnMock.mockReturnValue(createMockChildProcess());
+
+    await spawnAgent('spawn-1', 'agent-1', null, null, {});
+
+    const [, args] = spawnMock.mock.calls[0] as [string, string[]];
+    expect(args).toContain('--beacon-https');
+    expect(args).toContain('--beacon-cert-path');
+    expect(args).toContain('/home/u/.drone-beacon/beacon-cert.pem');
+  });
+
+  it('omits the scheme flags when the beacon serves plain HTTP', async () => {
+    const { initSpawner, spawnAgent } = await import('../src/spawner.js');
+    initSpawner(
+      {
+        agentPath: 'drone-agent',
+        timeoutMs: 60_000,
+        maxConcurrentSpawns: 2,
+        beaconHost: '127.0.0.1',
+        beaconPort: 4000,
+      },
+      db
+    );
+    spawnMock.mockReturnValue(createMockChildProcess());
+
+    await spawnAgent('spawn-1', 'agent-1', null, null, {});
+
+    const [, args] = spawnMock.mock.calls[0] as [string, string[]];
+    expect(args).not.toContain('--beacon-https');
+    expect(args).not.toContain('--beacon-cert-path');
+  });
+});

@@ -15,6 +15,8 @@ related:
 
 # 121. Restore bidirectional verification-code UX (MITM protection)
 
+> **SUPERSEDED by [316-tls-pinning-via-ca](316-tls-pinning-via-ca.md)**: The verification-code UX (display-only / compare-only, `/trust-coordinator`) is retired along with the phrase flow. This decision is retained for historical context.
+
 **Summary**: The verification-code UX from [120-bidirectional-verification-ux](120-bidirectional-verification-ux.md) was shipped inverted — the agent surfaced the beacon's **own** code and pre-filled `/trust-coordinator <code>`, so the beacon compared the code against **itself** and always matched, silently defeating the MITM protection. Additionally, the coordinator only persisted `verification_code` on a beacon's first registration, so existing beacons never showed a code in the web UI. This fix restores the display-only / compare-only split and makes the code persist on re-registration.
 
 ## Context

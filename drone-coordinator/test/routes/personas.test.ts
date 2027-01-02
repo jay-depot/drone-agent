@@ -35,6 +35,36 @@ describe('Persona Routes', () => {
     expect(body.scope).toBe('coordinator');
   });
 
+  it('POST /personas rejects an unclosed frontmatter fence with 400', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/personas',
+      payload: {
+        id: 'broken',
+        name: 'Broken',
+        description: 'broken',
+        systemPrompt: '---\nname: broken\ntools:\n  - file__*\nBody, no close',
+      },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(JSON.parse(res.body).error).toMatch(/never closes/);
+  });
+
+  it('POST /personas accepts a duplicate-key warning', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/personas',
+      payload: {
+        id: 'dupe',
+        name: 'Dupe',
+        description: 'dupe',
+        systemPrompt:
+          '---\nname: dupe\ntoolCallLimit: 30\ntoolCallLimit: 10\n---\nBody',
+      },
+    });
+    expect(res.statusCode).toBe(201);
+  });
+
   it('GET /personas lists personas', async () => {
     await app.inject({
       method: 'POST',
@@ -98,6 +128,23 @@ describe('Persona Routes', () => {
       payload: { name: 'x' },
     });
     expect(res.statusCode).toBe(404);
+  });
+
+  it('PUT /personas/:id rejects an unclosed frontmatter fence with 400', async () => {
+    await app.inject({
+      method: 'POST',
+      url: '/api/personas',
+      payload: validPersona,
+    });
+    const res = await app.inject({
+      method: 'PUT',
+      url: '/api/personas/test-persona',
+      payload: {
+        systemPrompt: '---\nname: test-persona\ndescription: Updated\nBody',
+      },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(JSON.parse(res.body).error).toMatch(/never closes/);
   });
 
   it('DELETE /personas/:id deletes a persona', async () => {

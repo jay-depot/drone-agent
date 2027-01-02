@@ -14,28 +14,29 @@ import { loadCoordinatorTrust } from '../src/coordinator-trust.js';
 const captured: {
   urls: string[];
   bodies: unknown[];
-  fingerprint: string | undefined;
+  certPem: string | undefined;
   failOn: string | null;
-} = { urls: [], bodies: [], fingerprint: undefined, failOn: null };
+  redeemResponse?: Record<string, unknown>;
+} = { urls: [], bodies: [], certPem: undefined, failOn: null };
 
 vi.mock('../src/coordinator-fetch.js', () => ({
   createCoordinatorFetch: (
     _baseUrl: string,
-    expectedCoordinatorFingerprint?: string
+    expectedCoordinatorCertPem?: string
   ) => {
-    captured.fingerprint = expectedCoordinatorFingerprint;
+    captured.certPem = expectedCoordinatorCertPem;
     return async (url: string, init?: RequestInit) => {
       captured.urls.push(url);
       if (init?.body) captured.bodies.push(JSON.parse(init.body as string));
       if (captured.failOn && url.includes(captured.failOn)) {
         return new Response('boom', { status: 503 });
       }
-      return new Response(JSON.stringify({ status: 'approved' }), {
-        status: 200,
-      });
+      return new Response(
+        JSON.stringify(captured.redeemResponse ?? { status: 'approved' }),
+        { status: 200 }
+      );
     };
   },
-  buildCheckServerIdentity: () => () => undefined,
 }));
 
 vi.mock('../src/logger.js', () => ({
@@ -53,15 +54,17 @@ describe('redeemPreApprovalToken', () => {
   beforeEach(async () => {
     captured.urls = [];
     captured.bodies = [];
-    captured.fingerprint = undefined;
+    captured.certPem = undefined;
     captured.failOn = null;
+    captured.redeemResponse = undefined;
     dataDir = await mkdtemp(path.join(os.tmpdir(), 'drone-redeem-'));
     const coordinator = generateBurnKey();
     const burn = generateBurnKey();
     const base = {
       durableId: 'durable-1',
       pubKey: coordinator.publicKey,
-      tlsFingerprint: 'coordfingerprint',
+      tlsCertPem:
+        '-----BEGIN CERTIFICATE-----\ncoordpem\n-----END CERTIFICATE-----',
       burnKey: burn.privateKeyPem,
     };
     token = {
@@ -88,7 +91,7 @@ describe('redeemPreApprovalToken', () => {
       name: 'Node One',
       tokenPath,
     });
-    expect(captured.fingerprint).toBe('coordfingerprint');
+    expect(captured.certPem).toBe(token.tlsCertPem);
     expect(captured.urls).toHaveLength(2);
     expect(captured.urls[0]).toContain('/api/beacons');
     expect(captured.urls[1]).toContain('/api/beacons/trust/redeem');
@@ -105,7 +108,7 @@ describe('redeemPreApprovalToken', () => {
     const trust = await loadCoordinatorTrust(dataDir);
     expect(trust).toEqual({
       coordinatorUrl: 'https://10.0.0.5:3456',
-      tlsFingerprint: 'coordfingerprint',
+      tlsCertPem: token.tlsCertPem,
     });
   });
 
@@ -113,7 +116,7 @@ describe('redeemPreApprovalToken', () => {
     const { writeFile } = await import('node:fs/promises');
     await writeFile(
       tokenPath,
-      JSON.stringify({ ...token, tlsFingerprint: 'tampered' })
+      JSON.stringify({ ...token, tlsCertPem: 'tampered' })
     );
     await expect(
       redeemPreApprovalToken({

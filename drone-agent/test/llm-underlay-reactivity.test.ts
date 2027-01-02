@@ -116,6 +116,8 @@ async function makeHarness(opts: {
     getCliFlags: () => ({}),
     requestElicitation: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
   };
 
   await llmPlugin.register(registration);

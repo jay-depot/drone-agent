@@ -1,18 +1,21 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import {
   announceFingerprint,
   resetFingerprintAnnounce,
 } from '../src/fingerprint-announce.js';
 import {
-  setPendingCoordinatorFingerprint,
-  confirmCoordinatorFingerprint,
+  initCoordinatorTrust,
   setBeaconApproved,
   resetCoordinatorTrust,
 } from '../src/coordinator-trust.js';
 import { setCoordinatorClient } from '../src/routes/context.js';
 import type { CoordinatorClient } from '../src/coordinator-client.js';
 
-const FP = 'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899';
+const PEM =
+  '-----BEGIN CERTIFICATE-----\ncoordinator\n-----END CERTIFICATE-----';
 
 function makeFakeClient(
   confirmFingerprint: () => Promise<void>
@@ -24,25 +27,38 @@ function makeFakeClient(
   } as unknown as CoordinatorClient;
 }
 
-/** Put the beacon in the "locally confirmed, coordinator not yet approving" state. */
-function makeTrusted(): void {
-  setPendingCoordinatorFingerprint(FP);
-  confirmCoordinatorFingerprint(FP);
+let configDir: string;
+
+/** Put the beacon in the "coordinator pinned, not yet approving" state. */
+async function makeTrusted(): Promise<void> {
+  await writeFile(
+    path.join(configDir, 'coordinator-trust.json'),
+    JSON.stringify({
+      coordinatorUrl: 'http://coordinator:3456',
+      tlsCertPem: PEM,
+    })
+  );
+  await initCoordinatorTrust({
+    configDir,
+    coordinatorUrl: 'http://coordinator:3456',
+  });
 }
 
-beforeEach(() => {
+beforeEach(async () => {
   resetCoordinatorTrust();
   resetFingerprintAnnounce();
+  configDir = await mkdtemp(path.join(os.tmpdir(), 'fp-announce-'));
 });
 
-afterEach(() => {
+afterEach(async () => {
   setCoordinatorClient(undefined);
   resetCoordinatorTrust();
   resetFingerprintAnnounce();
+  await rm(configDir, { recursive: true, force: true });
 });
 
 describe('announceFingerprint', () => {
-  it('does nothing when the coordinator fingerprint is not trusted', () => {
+  it('does nothing when the coordinator certificate is not pinned', () => {
     const confirmFingerprint = vi.fn().mockResolvedValue(undefined);
     setCoordinatorClient(makeFakeClient(confirmFingerprint));
 
@@ -51,10 +67,10 @@ describe('announceFingerprint', () => {
     expect(confirmFingerprint).not.toHaveBeenCalled();
   });
 
-  it('does nothing once the beacon is approved', () => {
+  it('does nothing once the beacon is approved', async () => {
     const confirmFingerprint = vi.fn().mockResolvedValue(undefined);
     setCoordinatorClient(makeFakeClient(confirmFingerprint));
-    makeTrusted();
+    await makeTrusted();
     setBeaconApproved(true);
 
     announceFingerprint();
@@ -62,20 +78,20 @@ describe('announceFingerprint', () => {
     expect(confirmFingerprint).not.toHaveBeenCalled();
   });
 
-  it('announces when the fingerprint is trusted and the beacon is not approved', () => {
+  it('announces when the certificate is pinned and the beacon is not approved', async () => {
     const confirmFingerprint = vi.fn().mockResolvedValue(undefined);
     setCoordinatorClient(makeFakeClient(confirmFingerprint));
-    makeTrusted();
+    await makeTrusted();
 
     announceFingerprint();
 
     expect(confirmFingerprint).toHaveBeenCalledTimes(1);
   });
 
-  it('throttles a second non-forced announce within the interval', () => {
+  it('throttles a second non-forced announce within the interval', async () => {
     const confirmFingerprint = vi.fn().mockResolvedValue(undefined);
     setCoordinatorClient(makeFakeClient(confirmFingerprint));
-    makeTrusted();
+    await makeTrusted();
 
     announceFingerprint();
     announceFingerprint();
@@ -83,10 +99,10 @@ describe('announceFingerprint', () => {
     expect(confirmFingerprint).toHaveBeenCalledTimes(1);
   });
 
-  it('honors force by bypassing the throttle', () => {
+  it('honors force by bypassing the throttle', async () => {
     const confirmFingerprint = vi.fn().mockResolvedValue(undefined);
     setCoordinatorClient(makeFakeClient(confirmFingerprint));
-    makeTrusted();
+    await makeTrusted();
 
     announceFingerprint();
     announceFingerprint({ force: true });
@@ -94,19 +110,19 @@ describe('announceFingerprint', () => {
     expect(confirmFingerprint).toHaveBeenCalledTimes(2);
   });
 
-  it('swallows a rejected announce without throwing', () => {
+  it('swallows a rejected announce without throwing', async () => {
     const confirmFingerprint = vi
       .fn()
       .mockRejectedValue(new Error('coordinator down'));
     setCoordinatorClient(makeFakeClient(confirmFingerprint));
-    makeTrusted();
+    await makeTrusted();
 
     expect(() => announceFingerprint()).not.toThrow();
     expect(confirmFingerprint).toHaveBeenCalledTimes(1);
   });
 
-  it('is a no-op when no coordinator client is configured', () => {
-    makeTrusted();
+  it('is a no-op when no coordinator client is configured', async () => {
+    await makeTrusted();
     setCoordinatorClient(undefined);
 
     expect(() => announceFingerprint()).not.toThrow();

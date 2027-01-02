@@ -9,6 +9,7 @@ import {
 } from 'drone-core';
 import { SkillsRecallBlock } from '../../tui/components/SkillsRecallBlock.js';
 import { appendSyntheticToolExchange } from '../../shared/synthetic-tool-exchange.js';
+import { resolveToolResultBudget } from '../../runtime/cap-tool-result.js';
 import { SkillsListBlock } from '../../tui/components/SkillsListBlock.js';
 import { SkillsCreateBlock } from '../../tui/components/SkillsCreateBlock.js';
 import type {
@@ -406,6 +407,7 @@ export const skillsPlugin: DronePlugin = {
     registration.registerSlashCommand({
       command: '/skills',
       description: 'Manage skills: list, create, recall, reload.',
+      subcommands: ['list', 'recall', 'reload', 'create'],
       // Read-only subcommands (list, recall, reload) run immediately while
       // the LLM works; `create` launches an interactive wizard that mutates
       // session state, so it queues unless --now is passed.
@@ -449,6 +451,11 @@ export const skillsPlugin: DronePlugin = {
               toolCallId: `skills-recall-${randomUUID()}`,
               arguments: { id },
               content: raw,
+              maxTokens: resolveToolResultBudget(
+                ctx.engine.getConfig?.()?.session ?? {
+                  contextWindowTokens: 32768,
+                }
+              ),
             });
           }
 

@@ -12,7 +12,6 @@ export interface BeaconView {
   connected: boolean;
   trustStatus: BeaconTrustStatus | null;
   publicKey: string | null;
-  verificationCode: string | null;
   fingerprintConfirmed: boolean;
 }
 
@@ -24,7 +23,6 @@ export function buildBeaconView(
     connected: isBeaconConnected(beaconId),
     trustStatus: trust?.status ?? null,
     publicKey: trust?.publicKey ?? null,
-    verificationCode: trust?.verificationCode ?? null,
     fingerprintConfirmed: trust ? trust.fingerprintConfirmedAt !== null : false,
   };
 }

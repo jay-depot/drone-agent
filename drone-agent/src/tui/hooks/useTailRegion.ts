@@ -7,6 +7,7 @@
  * - `addItem(item)`: add a new tail item, returns its id
  * - `updateItem(id, component, toEntry)`: update an existing item's live component
  * - `commitItem(id)`: remove from tail and return an Omit<ChatEntry, 'id'> for the caller
+ * - `removeItem(id)`: drop an item from the tail without committing it
  * - `commitAll()`: commit all items and return entries
  * - `clear()`: remove all items without committing (for error recovery)
  * - `getItem(id)`: peek at an item's current state
@@ -34,6 +35,7 @@ export function useTailRegion(): {
     toEntry: () => Omit<ChatEntry, 'id'>
   ) => void;
   commitItem: (id: string) => Omit<ChatEntry, 'id'>;
+  removeItem: (id: string) => void;
   commitAll: () => Omit<ChatEntry, 'id'>[];
   clear: () => void;
   getItem: (id: string) => TailItem | undefined;
@@ -101,9 +103,23 @@ export function useTailRegion(): {
     setItems([]);
   }, []);
 
+  const removeItem = useCallback((id: string): void => {
+    itemsRef.current.delete(id);
+    setItems(prev => prev.filter(item => item.id !== id));
+  }, []);
+
   const getItem = useCallback((id: string): TailItem | undefined => {
     return itemsRef.current.get(id);
   }, []);
 
-  return { items, addItem, updateItem, commitItem, commitAll, clear, getItem };
+  return {
+    items,
+    addItem,
+    updateItem,
+    commitItem,
+    removeItem,
+    commitAll,
+    clear,
+    getItem,
+  };
 }

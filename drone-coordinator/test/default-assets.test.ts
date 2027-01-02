@@ -17,6 +17,7 @@ import {
   warnIfLibrarianPersonaIsLegacy,
   type SeedLogger,
 } from '../src/default-assets.js';
+import { parsePersonaFrontmatter } from 'drone-common';
 
 function collectingLogger(): SeedLogger & {
   infos: string[];
@@ -281,5 +282,57 @@ describe('repairSeededLibrarianAssets (scope-rule generation bump)', () => {
     expect(skill?.body).toBe('My own wiki structure instructions.');
     // No persona touched either (none existed).
     expect(log.infos.filter(i => i.includes('Repaired'))).toHaveLength(0);
+  });
+});
+
+describe('seeded personas have valid frontmatter', () => {
+  beforeEach(async () => {
+    await setupDb();
+  });
+  afterEach(teardownDb);
+
+  it('every seeded persona parses without an error diagnostic', () => {
+    seedDefaultAssets(
+      {
+        createPersona,
+        createSkill,
+        updatePersona,
+        listPersonas,
+        listSkills,
+      },
+      collectingLogger()
+    );
+
+    const personas = listPersonas();
+    expect(personas.length).toBeGreaterThan(0);
+    for (const persona of personas) {
+      const result = parsePersonaFrontmatter(persona.systemPrompt);
+      expect(
+        result.valid,
+        `persona "${persona.id}" has invalid frontmatter: ${result.diagnostics
+          .map(d => d.message)
+          .join('; ')}`
+      ).toBe(true);
+    }
+  });
+
+  it('the librarian resolves toolCallLimit 150 and a 12-tool allowlist', () => {
+    seedDefaultAssets(
+      {
+        createPersona,
+        createSkill,
+        updatePersona,
+        listPersonas,
+        listSkills,
+      },
+      collectingLogger()
+    );
+
+    const librarian = listPersonas().find(
+      p => p.id === WIKI_LIBRARIAN_PERSONA_ID
+    );
+    const { fields } = parsePersonaFrontmatter(librarian!.systemPrompt);
+    expect(fields.toolCallLimit).toBe(150);
+    expect(fields.allowedTools?.length).toBe(12);
   });
 });

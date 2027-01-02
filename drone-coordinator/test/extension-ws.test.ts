@@ -120,6 +120,36 @@ describe('extension manifest frames', () => {
     expect(isExtension('node-1')).toBe(false);
   });
 
+  it('answers a mismatched manifest with an error frame and a terminal close', () => {
+    const ws = makeFakeWs();
+    _registerTestConnection('node-1', ws);
+
+    _handleIncomingMessage(
+      JSON.stringify({
+        type: 'manifest',
+        protocolVersion: 99,
+        capabilities: [],
+        bundles: [],
+      }),
+      'node-1'
+    );
+
+    expect(isExtension('node-1')).toBe(false);
+    const frames = ws.send.mock.calls.map(c => JSON.parse(String(c[0])));
+    const errorFrame = frames.find(f => f.type === 'error');
+    expect(errorFrame).toMatchObject({
+      type: 'error',
+      code: 'PROTOCOL_VERSION_MISMATCH',
+    });
+    expect(errorFrame.message).toBe(
+      'Unsupported extension protocol version: node 99, coordinator 1'
+    );
+    expect(ws.close).toHaveBeenCalledWith(
+      4003,
+      'Unsupported extension protocol version: node 99, coordinator 1'
+    );
+  });
+
   it('caches the last-known manifest to the DB', () => {
     _handleIncomingMessage(
       JSON.stringify({
@@ -182,6 +212,54 @@ describe('inject fan-out', () => {
     );
     await new Promise(r => setImmediate(r));
     expect(ws.send).not.toHaveBeenCalled();
+  });
+
+  it('drops a ui-tier capability from an agent tools injection', async () => {
+    createSwarmSession('sess-1', null, 'host-beacon');
+    const hostWs = makeFakeWs();
+    _registerTestConnection('host-beacon', hostWs);
+    const nodeWs = makeFakeWs();
+    _registerTestConnection('node-1', nodeWs);
+
+    _handleIncomingMessage(
+      JSON.stringify({
+        type: 'manifest',
+        protocolVersion: 1,
+        capabilities: [
+          {
+            name: 'panel.refresh',
+            description: 'Refresh the UI panel',
+            paramSchema: { type: 'object' },
+            exposed: 'ui',
+          },
+          {
+            name: 'echo',
+            description: 'Echo',
+            paramSchema: { type: 'object' },
+          },
+        ],
+        bundles: [],
+      }),
+      'node-1'
+    );
+
+    _handleIncomingMessage(
+      JSON.stringify({
+        type: 'inject',
+        id: 'inj-1',
+        target: 'sess-1',
+        kind: 'tools',
+        tools: [{ capability: 'panel.refresh' }, { capability: 'echo' }],
+      }),
+      'node-1'
+    );
+
+    await new Promise(r => setImmediate(r));
+    const sent = lastCommand(hostWs);
+    expect(sent.command).toBe('inject');
+    const tools = (sent.payload as { tools: Array<{ capability: string }> })
+      .tools;
+    expect(tools.map(t => t.capability)).toEqual(['echo']);
   });
 });
 

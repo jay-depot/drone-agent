@@ -5,6 +5,7 @@ import type {
   DroneSlashCommandContext,
 } from 'drone-core';
 import { runSessionImport } from './session-import.js';
+import { resolveToolResultBudget } from '../../runtime/cap-tool-result.js';
 
 /**
  * Config-only fallback when no host resolver was injected. Mirrors the
@@ -25,7 +26,8 @@ async function defaultGetContextWindowTokens(
 async function handleList(
   ctx: DroneSlashCommandContext,
   baseUrl: string | undefined,
-  currentSessionId: string
+  currentSessionId: string,
+  fetchImpl: typeof fetch
 ): Promise<boolean> {
   const args = ctx.args.slice(1);
   let limit = 10;
@@ -53,7 +55,7 @@ async function handleList(
   if (status) params.set('status', status);
 
   try {
-    const res = await fetch(`${baseUrl}/sessions?${params.toString()}`);
+    const res = await fetchImpl(`${baseUrl}/sessions?${params.toString()}`);
     if (!res.ok) {
       ctx.logger.warn(`Failed to list sessions: ${res.status}`);
       return true;
@@ -101,7 +103,8 @@ async function handleImport(
   baseUrl: string | undefined,
   currentSessionId: string,
   config: DroneSessionImportConfig,
-  getContextWindowTokens?: () => Promise<number>
+  getContextWindowTokens: (() => Promise<number>) | undefined,
+  fetchImpl: typeof fetch
 ): Promise<boolean> {
   const sessionId = ctx.args[1];
   if (!sessionId) {
@@ -127,6 +130,10 @@ async function handleImport(
       logger: ctx.logger,
       config,
       currentSessionId,
+      fetchImpl,
+      maxResultTokens: resolveToolResultBudget(
+        ctx.engine.getConfig?.()?.session ?? { contextWindowTokens: 32768 }
+      ),
       getContextWindowTokens: () =>
         (getContextWindowTokens ?? defaultGetContextWindowTokens)(ctx),
       runAfterToolCallHooks: () => ctx.engine.runHooks('onAfterToolCall'),
@@ -144,12 +151,14 @@ export function createSwarmSessionCommand(
   baseUrl: string | undefined,
   getCurrentSessionId: () => string,
   config: DroneSessionImportConfig,
-  getContextWindowTokens?: () => Promise<number>
+  getContextWindowTokens?: () => Promise<number>,
+  fetchImpl: typeof fetch = fetch
 ): DroneSlashCommand {
   return {
     command: '/swarm-session',
     description:
       'Manage swarm sessions: list recent sessions, or import an old session into the current context.',
+    subcommands: ['list', 'import'],
     // `list` is read-only and instant -> immediate while the LLM works;
     // `import` mutates the current session context mid-turn, so it queues
     // unless --now is passed.
@@ -158,7 +167,7 @@ export function createSwarmSessionCommand(
     handler: async ctx => {
       const subcommand = ctx.args[0] ?? '';
       if (subcommand === 'list') {
-        return handleList(ctx, baseUrl, getCurrentSessionId());
+        return handleList(ctx, baseUrl, getCurrentSessionId(), fetchImpl);
       }
       if (subcommand === 'import') {
         return handleImport(
@@ -166,7 +175,8 @@ export function createSwarmSessionCommand(
           baseUrl,
           getCurrentSessionId(),
           config,
-          getContextWindowTokens
+          getContextWindowTokens,
+          fetchImpl
         );
       }
       ctx.logger.warn(

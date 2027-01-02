@@ -52,6 +52,42 @@ export async function workspaceHasMarkers(
   return false;
 }
 
+/**
+ * Nearest ancestor directory of `startDir` that contains one of `markers`.
+ * `startDir` itself is tested first. The walk stops at the filesystem root
+ * and returns `undefined` when no marker is found. An empty marker list
+ * always yields `undefined`.
+ */
+export async function resolveProjectRoot(
+  startDir: string,
+  markers: string[]
+): Promise<string | undefined> {
+  if (markers.length === 0) {
+    return undefined;
+  }
+
+  let directory = path.resolve(startDir);
+  for (;;) {
+    if (await workspaceHasMarkers(directory, markers)) {
+      return directory;
+    }
+    const parent = path.dirname(directory);
+    if (parent === directory) {
+      return undefined;
+    }
+    directory = parent;
+  }
+}
+
+/** True when `childPath` is `rootPath` itself or lies under it. */
+export function isUnder(childPath: string, rootPath: string): boolean {
+  const relative = path.relative(rootPath, childPath);
+  return (
+    relative === '' ||
+    (!relative.startsWith('..') && !path.isAbsolute(relative))
+  );
+}
+
 export async function collectWorkspaceFiles(
   rootPath: string,
   fileExtensions: string[]

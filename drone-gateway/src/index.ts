@@ -183,21 +183,38 @@ export async function main(): Promise<void> {
       )
     : undefined;
   const backends = createSpawnBackends(config, coordinatorClient);
-  const engine = new GatewayEngine(config, backends, coordinatorClient);
+  const engine = new GatewayEngine(
+    config,
+    backends,
+    coordinatorClient,
+    nodeHandle
+  );
 
   let controlApi: ControlApiServer | undefined;
 
-  const shutdown = async () => {
+  let shuttingDown = false;
+
+  const shutdown = async (code: number) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     logger.info('Shutting down...');
-    await controlApi?.stop();
-    // Agents terminate over the LIVE node, so the node stops last (D13).
-    await engine.stop();
-    await nodeHandle?.stop();
-    process.exit(0);
+    try {
+      await controlApi?.stop();
+      // Agents terminate over the LIVE node, so the node stops last (D13).
+      await engine.stop();
+      await nodeHandle?.stop();
+    } catch (err) {
+      logger.error({ err }, 'Error during shutdown');
+    }
+    process.exit(code);
   };
 
-  process.on('SIGINT', shutdown);
-  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', () => void shutdown(0));
+  process.on('SIGTERM', () => void shutdown(0));
+  process.on('unhandledRejection', reason => {
+    logger.error({ err: reason }, 'Unhandled rejection; shutting down');
+    void shutdown(1);
+  });
 
   try {
     await engine.start();

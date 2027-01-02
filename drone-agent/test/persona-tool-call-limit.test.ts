@@ -152,6 +152,7 @@ function makeLlmCapability(provider: DroneLlmProvider): DroneLlmCapability {
       model: 'fake',
     }),
     getActiveProviderId: () => 'test-provider',
+    getActiveModelFullId: () => 'test-provider/fake',
     getAvailableProviders: () => [{ id: 'test-provider', precedence: 1000 }],
     activateProvider: () => {},
     getModel: () => 'fake',
@@ -396,5 +397,33 @@ describe('createConversationService — persona toolCallLimit', () => {
     await expect(conversation.sendUserMessage('go')).rejects.toThrow(
       /Tool call depth exceeded the configured session limit of 2/
     );
+  });
+});
+
+describe('parsePersonaMd — unclosed fence and duplicate key (BUG-008)', () => {
+  it('keeps the first toolCallLimit when the key is duplicated', () => {
+    const p = parsePersonaMd(
+      'coder',
+      ['---', 'toolCallLimit: 150', 'toolCallLimit: 50', '---'].join('\n')
+    );
+
+    expect(p.toolCallLimit).toBe(150);
+  });
+
+  it('does not throw and drops the structured fields on an unclosed fence', () => {
+    const content = [
+      '---',
+      'name: broken',
+      'tools:',
+      '  - file__*',
+      'Body with no closing fence',
+    ].join('\n');
+
+    let p: ReturnType<typeof parsePersonaMd> | undefined;
+    expect(() => {
+      p = parsePersonaMd('broken', content);
+    }).not.toThrow();
+    expect(p?.allowedTools).toBeUndefined();
+    expect(p?.toolCallLimit).toBeUndefined();
   });
 });

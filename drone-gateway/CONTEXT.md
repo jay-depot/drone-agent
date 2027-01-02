@@ -31,7 +31,7 @@ A built-in control surface type (`type: "discard"`) that silently consumes messa
 _Avoid_: Null surface, dev-null, black hole
 
 **Persona Assignment**:
-A lifecycle-managed control surface that routes all messages in a conversation to a specific persona. The gateway spawns an agent with that persona on the conversation's resolved **Spawn Target Beacon** and with the conversation's resolved **Working Directory**, sends the message as a task, and returns the response. The agent is kept alive between turns, terminated after the **Idle Timeout** (and re-spawned lazily on the next message), re-spawned once if `sendMessage` fails because the agent died, and disposed at gateway shutdown. Continuity comes from the on-disk **Working Directory** plus the **Snapshot Store** (which restores the agent's rolling context into a fresh spawn, local mode only).
+The gateway spawns an agent with that persona on the conversation's resolved **Spawn Target Beacon** and with the conversation's resolved **Working Directory**, sends the message as a task, and returns the response. The agent is kept alive between turns, terminated after the **Inactivity Timeout** (and re-spawned lazily on the next message), re-spawned once if `sendMessage` fails because the agent died, and disposed at gateway shutdown.
 
 Its delivery-and-reply behaviour is governed by a per-surface **Surface Mode** (`config.mode`). In `active` (the default) each inbound turn is tagged with the speaker's name (see **Chat Tag**) and answered; in a multi-user room the turn also carries a per-turn **Room Instruction** telling the model it may decline to respond, and a reply equal to the **No-Response Sentinel** (or a `null` reply) posts nothing. In `passive`/`observer` the surface buffers messages and answers them as one **Catch-Up** round (on the **Catch-Up Cadence** timer, or immediately on a mention for `passive`), with a per-mode instruction and a hard, code-enforced reply block. The **Outbound Ledger** drain runs in every mode. Because it defines `handleBatch`, it is **batch-eligible**: a burst of messages in a single-surface conversation is coalesced and answered once (see **Message Batcher**).
 _Avoid_: Persona router, persona mapper, persona binding
@@ -52,24 +52,28 @@ _Avoid_: Spawn host, target host, agent location
 The directory a conversation's spawned agent runs in, set per surface as `controlSurfaces[].config.workingDir`. There is **no** gateway-wide default. The engine resolves it (validating that it is a non-empty absolute string after `~`/`~/` expansion, ≤ 4096 chars) and injects it as `ctx.workingDir`; the surface passes it to `spawnSession`. Absent means the mode default: local mode inherits the gateway process cwd, coordinator mode omits the field so the beacon applies its `defaultSpawnRoot`. Local mode has no whitelist; coordinator mode is whitelisted by the beacon's `spawnRoots`. The directory gives each bot a pseudo-project for memories and scratch files, and is how continuity survives an idle/death re-spawn.
 _Avoid_: cwd, project path, working folder
 
-**Idle Timeout**:
-How long a spawning surface keeps its agent alive with no completed turn. Resolved as `controlSurfaces[].config.lifecycle.idleTimeoutMs ?? config.idleTimeoutMs` (gateway-wide) ?? a built-in default (300000 ms). `0` disables the timer. The timer resets on each turn **completion** (never mid-turn) and is `unref()`'d so it cannot hold the process open. On expiry the surface terminates the agent and drops the session; the next message lazily re-spawns.
+**Inactivity Timeout**:
+How long a spawning surface keeps its agent alive with no sign of life at all. Resolved as `controlSurfaces[].config.lifecycle.idleTimeoutMs ?? config.idleTimeoutMs` (gateway-wide) ?? a built-in default (300000 ms). `0` disables the timer. The timer is (re)armed at turn start and **resets on any activity** — an NDJSON line from the agent, or a new message — so it fires only after that long with no activity at all, and never kills a turn that is still making progress (ADR [323](../docs/adr/323-gateway-inactivity-timeout-and-safe-restart.md)). A separate per-turn **hard cap** (a module constant, 3600000 ms, never reset) is the absolute ceiling on one turn, cleared when the turn settles. Both timers are `unref()`'d so they cannot hold the process open. On expiry the surface terminates the agent and drops the session; the next message lazily re-spawns. The surface posts a short "the agent restarted; retrying…" notice when a failed turn is retried, where a reply of that round would post.
 _Avoid_: keepalive, TTL, expiry
+
+**Hard Cap**:
+The absolute ceiling on a single agent turn (a module constant `TURN_HARD_CAP_MS`, 3600000 ms). It is armed at turn start, never resets on activity, and is cleared when the turn settles. It bounds a turn that chatters forever without ever going silent, which the **Inactivity Timeout** alone would not catch. On expiry the surface terminates the agent like any other timeout (ADR [323](../docs/adr/323-gateway-inactivity-timeout-and-safe-restart.md)).
+_Avoid_: turn ceiling, max turn, deadline
 
 **Surface Mode**:
 A spawning surface's delivery-and-reply axis (`controlSurfaces[].config.mode`): `active` (default; one turn per message, replies posted), `passive` (buffer messages, no per-message turn; a **Catch-Up** runs on the **Catch-Up Cadence** or immediately on an `@`-mention, and only a mention round posts), or `observer` (buffer; catch-up on the cadence only; **never** posts). Mode is a _delivery_ axis, not merely a reply filter — a discarding mode does not run a turn per message. It defaults to `active` and is applied surface-side; an invalid value is a hard load error. The `SurfaceMode` primitive lives in a leaf module (`surfaces/mode.ts`) so it can later govern swarm-managed agents too.
 _Avoid_: reply mode, bot mode
 
 **Catch-Up (Flush)**:
-The act of flushing a `passive`/`observer` surface's buffered inbound window as **one** turn. The buffer is **in-memory** on the surface: it survives an **Idle Timeout** terminate, but not a gateway restart (accepted). A flush drains the buffer **atomically** (snapshot-and-clear), so messages that arrive while a flush is in flight land in the next window. An empty flush is a no-op — no spawn, no turn.
+The act of flushing a `passive`/`observer` surface's buffered inbound window as **one** turn. The buffer is **in-memory** on the surface: it survives an **Inactivity Timeout** terminate, but not a gateway restart (accepted). A flush drains the buffer **atomically** (snapshot-and-clear), so messages that arrive while a flush is in flight land in the next window. An empty flush is a no-op — no spawn, no turn.
 _Avoid_: backlog replay, digest, drain
 
 **Catch-Up Cadence**:
-How often a `passive`/`observer` surface flushes its buffer (`controlSurfaces[].config.catchUp.intervalMs`), default 900000 ms (15 min); `0` disables the timer. It is a surface-local, `unref()`'d interval armed continuously from construction, **independent** of activity (an empty tick is a no-op; it is not re-armed on activity). Inert in `active`. With defaults the cadence (15 min) exceeds the **Idle Timeout** (5 min), so every observer tick is a cold-spawn + **Snapshot Store** restore — correct because the snapshot/restore continuity exists.
+Inert in `active`. With defaults the cadence (15 min) exceeds the **Inactivity Timeout** (5 min), so every observer tick is a cold-spawn + **Snapshot Store** restore — correct because the snapshot/restore continuity exists.
 _Avoid_: poll interval, window, period
 
 **Observation Instruction**:
-The gateway-owned per-turn instruction delivered as a non-persisted system reminder for a silent round (an `observer` turn, and a `passive` conversation's ordinary catch-up). It tells the model it is a silent notetaker that must not reply in chat, and to use its tools to record anything worth remembering. An `active` room turn keeps the **Room Instruction**; a `passive` mention round uses the **Mention Instruction** instead. Selected by `composeSystemReminder(mode, kind, mentioned)` in `chat-format.ts`.
+The gateway-owned per-turn instruction delivered as a non-persisted system reminder for a silent round (an `observer` turn, and a `passive` conversation's ordinary catch-up). It tells the model it is a silent notetaker that must not reply in chat, and to use its tools to record anything worth remembering. It also tells the observer that most room chatter is not addressed to it — a message that is not directed at it needs no action, an unassigned task must not be carried out (a note that it was requested is fine), and the turn is better spent on any core task in its persona brief. An `active` room turn keeps the **Room Instruction**; a `passive` mention round uses the **Mention Instruction** instead. Selected by `composeSystemReminder(mode, kind, mentioned)` in `chat-format.ts`.
 _Avoid_: observer prompt, silent prompt
 
 **Mention Instruction**:
@@ -92,6 +96,10 @@ _Avoid_: teardown, cleanup, destroy
 An optional per-conversation allowlist (`allowedSenders: string[]`) enforced by the engine at dispatch time. When set, only listed `senderId`s match the conversation; other senders fall through to the wildcard. Unset means every sender is allowed. Authorization lives at the conversation level, never inside a surface.
 _Avoid_: ACL, permission list, access list
 
+**Loop Guard**:
+The engine's per-surface bot-loop circuit breaker (`loop-guard.ts`). The Matrix adapter drops only its **own** `userId` from inbound, so one bot's post is ordinary inbound for every other bot in the room; two `active` bots can drive each other without end. The guard counts consecutive inbound **bot** messages per `(adapterId, conversationId)` and drops the message that would exceed the budget `K`. It runs as the **first** statement of `GatewayEngine.handleMessage`, above the batch path, so a dropped message makes no surface call and spends no tokens (the same effect as a **Discard Control Surface**). The counter resets on any non-bot inbound (including a missing sender). The bot id set is derived from `config.serviceAdapters[].config.userId`, plus the optional `config.loopGuard.extraBotIds` for cross-host peers. On by default (`enabled: true`, `maxConsecutiveBotTurns: 4`); a single-bot gateway cannot trip it, because the adapter drops its own `userId`. In-memory only — a restart clears the counter (accepted). One `warn` logs on the first trip; no notice is posted (a notice is itself inbound stimulus). It gates inbound dispatch only — not **Wake Tick** posts, the internal `postMessage` seam, or the **Injection API**.
+_Avoid_: rate limiter, throttle, dedup, turn cap
+
 **Mention Router**:
 A control surface that watches for `!persona` mentions in a conversation and routes those messages to the specified persona. Falls through (unhandled) if no mention is detected, allowing other control surfaces to process the message.
 _Avoid_: Mention handler, persona mention, dispatch surface
@@ -104,12 +112,20 @@ _Avoid_: Gateway message, internal message, envelope
 The opaque adapter-stamped reference to a message on its platform (`AdapterMessage.platformRef`, e.g. a Matrix event id). Stamped inbound by the adapter and returned outbound by `sendMessage` (so a post's own id is known too). **Inert for now** — it rides the **Chat Tag** header and the **Outbound Ledger** entries, and is the seam a future reaction/reply feature targets. Absent refs render as `-`.
 _Avoid_: event id, message id, external id
 
+**Inbound Image Attachment**:
+An image a user attached to an inbound message, carried on `AdapterMessage.images` as a `DroneImageContent` (`{mimeType, data}` base64). The **Service Adapter** owns the byte fetch and the transport is platform-neutral; the **Control Surface** merges a batch's images and passes them to the agent, which appends them to the user turn. A Matrix `m.image` is always an attachment; an `m.file` is one only when its declared MIME type (or, failing that, its filename extension via `drone-core` `imageMimeForPath`) is an image type. Content with a `content.file` and no `url` is E2EE media: it is never decrypted and is surfaced as a visible notice instead of being silently dropped. An attachment alone starts a turn (the guard drops a message only when it has neither body text nor an attachable image). Gated by the **Media Config**; local spawn mode only (coordinator mode warns once and drops). See [ADR 326](../docs/adr/326-gateway-inbound-image-attachments.md).
+_Avoid_: picture, file upload, media blob
+
+**Media Config**:
+The per-adapter inbound-media block `media: { enabled, maxBytes, maxImages }` in `adapter.json`, parsed warn-and-drop in `config/load.ts`. `enabled` (default `false`) gates the whole inbound-image path; `maxBytes` (default 20 MB, matching `session.maxImageSizeBytes`; `0` disables) caps a single attachment's size and is checked from the declared `info.size` before download; `maxImages` (default 20, matching `session.maxImagesPerMessage`) caps the images carried on one turn and is enforced surface-side. See [ADR 326](../docs/adr/326-gateway-inbound-image-attachments.md).
+_Avoid_: image settings, attachment limits, media guard
+
 **Chat Tag**:
 The `[<message-id> from: Alice]` header line applied to each inbound turn by a spawning surface (via `chat-format.ts`), with the body on the following line(s). The name falls back `senderName → senderId → 'unknown'`; the ref falls back to `-` when the **Platform Ref** is absent. Applied in **both rooms and DMs**, with no toggle. Kept in the surface (not the engine) so `swarm-console` still sees raw `swarm.` lines.
 _Avoid_: Speaker prefix, username label, attribution
 
 **Snapshot Store**:
-A per-adapter SQLite store (`gateway-state-store.ts` over the adapter's `dataPath` DB) holding one **Portable Context** snapshot per conversation, latest-wins. A spawning surface exports the agent's context after every completed round and saves it here; on the next spawn (idle/death re-spawn or gateway restart) it restores the snapshot into the fresh agent **before** the first round. This is the continuity path that lets one rolling context run indefinitely (compaction is the counterweight to payload growth). **Absent when the adapter has no `dataPath`** — continuity is then disabled (one startup warning). The stored snapshot is already disclosure-free (the capability strips the continuation reminder on export).
+A per-adapter SQLite store (`gateway-state-store.ts` over the adapter's `dataPath` DB) holding one **Portable Context** snapshot per `(adapter_id, conversation_id)`, latest-wins (ADR [319](../docs/adr/319-gateway-adapter-scoped-scheduling.md)). A spawning surface exports the agent's context after every completed round and saves it here; on the next spawn (idle/death re-spawn or gateway restart) it restores the snapshot into the fresh agent **before** the first round. This is the continuity path that lets one rolling context run indefinitely (compaction is the counterweight to payload growth). **Absent when the adapter has no `dataPath`** — continuity is then disabled (one startup warning). The stored snapshot is already disclosure-free (the capability strips the continuation reminder on export).
 _Avoid_: checkpoint store, context cache, session DB
 
 **Outbound Ledger**:
@@ -121,11 +137,11 @@ The engine's per-conversation coalescer (`batcher.ts`). When a message resolves 
 _Avoid_: Coalescer, debouncer, aggregator
 
 **Scheduled Wake-up**:
-A one-time reminder a `persona-assignment` agent sets for itself (ADR [270](../docs/adr/270-gateway-agent-self-scheduling.md)). An enabled agent gets three `extensions__drone-gateway__schedule_*` tools (left unmounted) and a `# Scheduled Wake-ups` guidance fragment, injected on `sessionStarted`. A valid `schedule_wakeup` call (a required `note`, plus `dueAt` ISO-8601 or a relative `delayMs`) inserts a durable row (`scheduled_wakeups`, keyed by `conversation_id`) into the adapter's `dataPath` database. **Absent when the adapter has no `dataPath`** (one warning), and the feature is off unless `controlSurfaces[].config.schedule.enabled` is `true`.
+A one-time reminder a `persona-assignment` agent sets for itself (ADR [270](../docs/adr/270-gateway-agent-self-scheduling.md)). An enabled agent gets three `extensions__drone-gateway__schedule_*` tools (left unmounted) and a `# Scheduled Wake-ups` guidance fragment, injected on `sessionStarted`. A valid `schedule_wakeup` call (a required `note`, plus `dueAt` ISO-8601 or a relative `delayMs`) inserts a durable row (`scheduled_wakeups`, keyed by `(adapter_id, conversation_id)`) into the adapter's `dataPath` database. Injection and readiness are scoped to the `(adapterId, conversationId)` the session reports in its **Extension Hint** (ADR [319](../docs/adr/319-gateway-adapter-scoped-scheduling.md)). **Absent when the adapter has no `dataPath`** (one warning), and the feature is off unless `controlSurfaces[].config.schedule.enabled` is `true`.
 _Avoid_: timer, alarm, cron job
 
 **Wake Tick**:
-The per-surface polled interval (`DEFAULT_WAKEUP_TICK_MS`, 15 s, a module constant — not configurable) that fires **due** wake-ups oldest-first. Each wake runs an ordinary agent turn via `SessionLifecycle.send` with the **Wake Instruction**; the row is deleted once that send **resolves** (a reply is not required). A _thrown_ send keeps the row, increments `attempts`, and drops the row after `MAX_WAKEUP_ATTEMPTS` (3). A **deliverable round**, so its reply is posted in every **Surface Mode** through the engine's internal `postMessage` seam; the **No-Response Sentinel** and **Cancel Sentinel** still suppress the post. v1 is **local spawn mode only**.
+The per-surface polled interval (`DEFAULT_WAKEUP_TICK_MS`, 15 s, a module constant — not configurable) that fires **due** wake-ups oldest-first. Each wake runs an ordinary agent turn via `SessionLifecycle.send` with the **Wake Instruction**; the row is deleted once that send **resolves** (a reply is not required). A _thrown_ send keeps the row, increments `attempts`, and drops the row after `MAX_WAKEUP_ATTEMPTS` (3). The surface **claims** a row before the send (ADR [321](../docs/adr/321-gateway-wakeup-in-flight-claim.md)), so an overlapping tick never fires the same row twice; the claim is **in memory only** (one set per adapter's store, cleared on a restart), so a row that is still pending after a restart fires again. A **deliverable round**, so its reply is posted in every **Surface Mode** through the engine's internal `postMessage` seam; the **No-Response Sentinel** and **Cancel Sentinel** still suppress the post. v1 is **local spawn mode only**.
 _Avoid_: scheduler, ticker, heartbeat
 
 **Batch Debounce**:
@@ -153,7 +169,7 @@ The gateway's role when `coordinatorUrl` is set. The gateway registers with the 
 _Avoid_: swarm connector, extension server, beacon mode
 
 **Extension Hint**:
-The value `drone-gateway:<conversationId>` stamped onto every agent the gateway spawns, so the gateway can identify the sessions it caused. It goes to both spawn backends: coordinator mode forwards it as `config.extensionHint`, local mode appends `--extension-hint`. The prefix is the **Swarm Extension** id. Stamp-only in v0 — nothing filters on it yet.
+The value `<extensionId>:<adapterId>:<conversationId>` stamped onto every agent the gateway spawns, so the gateway can identify the sessions it caused and the adapter that owns each one. It goes to both spawn backends: coordinator mode forwards it as `config.extensionHint`, local mode appends `--extension-hint`. The prefix is the **Swarm Extension** id. Compose and parse live in `extension-hint.ts`; the parse splits the remainder on the first colon only (a conversation id contains colons). A hint with no adapter id is not schedulable. It is read by `ScheduleService.registerSession` (ADR [319](../docs/adr/319-gateway-adapter-scoped-scheduling.md)).
 _Avoid_: agent tag, spawn label
 
 **Pre-approval token**:
@@ -201,14 +217,20 @@ _Avoid_: poster, message sender
                                       # coordinatorToken is REMOVED: a hard error
                                       # when present. The gateway authenticates with
                                       # its own mTLS node identity.
-    idleTimeoutMs?: number            # Gateway-wide default idle timeout (ms)
-                                      # for spawning surfaces; 0 disables.
+    idleTimeoutMs?: number            # Gateway-wide default INACTIVITY timeout
+                                      # (ms) for spawning surfaces; resets on
+                                      # activity + on each message; 0 disables.
                                       # Overridden per-surface (see below).
     controlApi?: {                    # Opt-in inbound control API for external-process
       enabled: boolean               #   injection. Disabled by default.
       host: string                   # Default 127.0.0.1 (loopback only).
       port: number                   # Default 8090.
       token?: string                 # Optional Bearer token; unset = trust loopback.
+    }
+    loopGuard?: {                     # Per-surface bot-loop circuit breaker (Loop Guard).
+      enabled: boolean               #   Default true.
+      maxConsecutiveBotTurns: number #   Budget K. Default 4 (K pass, K+1 dropped).
+      extraBotIds: string[]          #   Extra bot ids for cross-host peers. Default [].
     }
     agentPath?: string                # For local spawn backend
   adapters/

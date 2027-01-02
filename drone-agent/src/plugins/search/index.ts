@@ -7,6 +7,7 @@ import type {
   DroneSlashCommandContext,
 } from 'drone-core';
 import { execFileAsync } from '../../shared/exec-async.js';
+import fg from 'fast-glob';
 import path from 'node:path';
 
 // ── Ripgrep detection (cached) ──────────────────────────────────────
@@ -22,6 +23,25 @@ async function detectRipgrep(): Promise<boolean> {
     hasRipgrep = false;
   }
   return hasRipgrep;
+}
+
+/**
+ * Resolve an rg-style glob to explicit file paths for the `grep` fallback.
+ *
+ * GNU grep's `--include` matches the basename only, so it cannot express a
+ * glob that carries a directory component — the fallback would report a false
+ * zero for it. Resolving the glob here keeps the two backends equal: a pattern
+ * with no slash matches at any depth (the ripgrep rule), and a pattern with a
+ * slash is matched against the search root. Paths are relative to the root and
+ * sorted, so the result is stable.
+ */
+export async function resolveGlobTargets(
+  glob: string,
+  cwd: string
+): Promise<string[]> {
+  const pattern = glob.includes('/') ? glob : `**/${glob}`;
+  const matches = await fg(pattern, { cwd, onlyFiles: true, dot: false });
+  return matches.sort();
 }
 
 // ── Plugin ───────────────────────────────────────────────────────────
@@ -70,7 +90,11 @@ export const searchPlugin: DronePlugin = {
             type: 'number',
             description: 'Max matches. Default 50.',
           },
-          glob: { type: 'string', description: 'Glob filter (e.g. "*.ts").' },
+          glob: {
+            type: 'string',
+            description:
+              'Glob filter, relative to path (for example "*.ts" or "src/**/*.ts").',
+          },
           minScore: {
             type: 'number',
             description:
@@ -362,6 +386,7 @@ async function handleRegexSearch(
     typeof input.path === 'string' && input.path.trim().length > 0
       ? input.path.trim()
       : process.cwd();
+  const searchCwd = path.resolve(searchPath);
   const maxResults =
     typeof input.maxResults === 'number' && Number.isFinite(input.maxResults)
       ? Math.max(1, Math.floor(input.maxResults))
@@ -385,19 +410,30 @@ async function handleRegexSearch(
       ];
       if (fixed) args.push('--fixed-strings');
       if (glob) args.push('--glob', glob);
-      args.push(input.pattern.trim(), searchPath);
-      const result = await execFileAsync('rg', args);
+      args.push('--', input.pattern.trim(), '.');
+      const result = await execFileAsync('rg', args, { cwd: searchCwd });
       stdout = result.stdout;
     } else {
       const args: string[] = [
-        '-rn',
+        '-rHn',
         ...(fixed ? ['-F'] : ['-E']),
         `--max-count=${maxResults}`,
       ];
-      if (glob) args.push(`--include=${glob}`);
-      args.push(input.pattern.trim(), searchPath);
-      const result = await execFileAsync('grep', args);
-      stdout = result.stdout;
+      if (glob && glob.includes('/')) {
+        const targets = await resolveGlobTargets(glob, searchCwd);
+        if (targets.length === 0) {
+          stdout = '';
+        } else {
+          args.push('--', input.pattern.trim(), ...targets);
+          const result = await execFileAsync('grep', args, { cwd: searchCwd });
+          stdout = result.stdout;
+        }
+      } else {
+        if (glob) args.push(`--include=${glob}`);
+        args.push('--', input.pattern.trim(), '.');
+        const result = await execFileAsync('grep', args, { cwd: searchCwd });
+        stdout = result.stdout;
+      }
     }
   } catch (err) {
     const exitCode = (err as { code?: number | string })?.code ?? null;
@@ -441,12 +477,12 @@ async function handleRegexSearch(
       const match = line.match(/^(.+?):(\d+):(.*)$/);
       if (match) {
         return {
-          file: match[1],
+          file: path.resolve(searchCwd, match[1]),
           line: parseInt(match[2], 10),
           content: match[3],
         };
       }
-      return { file: searchPath, line: 0, content: line };
+      return { file: searchCwd, line: 0, content: line };
     });
 
   return JSON.stringify(

@@ -30,13 +30,20 @@ import path from 'node:path';
 import {
   toToolResultContent,
   type DroneAgentConfig,
+  type DroneConfigCapability,
+  type DroneMcpStreamableHttpServerConfig,
   type DronePersonaCapability,
   type DronePlugin,
   type DroneToolDescriptor,
 } from 'drone-core';
 
 import { mcpPlugin } from '../src/plugins/mcp/index.js';
-import { startFakeMcpServer } from './mcp-fake-server.js';
+import { createConfigPlugin } from '../src/plugins/config/index.js';
+import { createMockFetch, startFakeMcpServer } from './mcp-fake-server.js';
+import {
+  readMcpAuthRecord,
+  writeMcpAuthRecord,
+} from '../src/plugins/mcp/oauth/credentials.js';
 
 import { createTestEngine } from './helpers.js';
 
@@ -721,5 +728,213 @@ describe('mcp plugin integration (stdio child)', () => {
 
     const header = await headerFragments(engine);
     expect(header).toContain('- demo (1 tool)');
+  });
+
+  it('enforces a per-server allowedTools list: an excluded tool is absent from list_tools and cannot be mounted', async () => {
+    const server = startFakeMcpServer({ toolNames: ['a', 'b'] });
+    const engine = await bootWithServers({
+      demo: { ...server.serverConfig, allowedTools: ['a'] },
+    });
+
+    const listed = JSON.parse(
+      toToolResultContent(
+        await engine.executeTool('runtime__list_tools', { plugin: 'mcp' })
+      )
+    );
+    const names = (listed.tools as Array<{ name: string }>).map(t => t.name);
+    expect(names).toContain('mcp__demo__a');
+    expect(names).not.toContain('mcp__demo__b');
+
+    const mount = JSON.parse(
+      toToolResultContent(
+        await engine.executeTool('runtime__mount_tool', {
+          tool: 'mcp__demo__b',
+        })
+      )
+    );
+    expect(mount.success).toBe(false);
+
+    const demo = await statusOf(engine, 'demo');
+    expect(demo.discoveredToolCount).toBe(2);
+    expect(demo.filteredToolCount).toBe(1);
+  });
+
+  it('lists every tool when no allowedTools list is set', async () => {
+    const server = startFakeMcpServer({ toolNames: ['a', 'b'] });
+    const engine = await bootWithServers({ demo: server.serverConfig });
+
+    const listed = JSON.parse(
+      toToolResultContent(
+        await engine.executeTool('runtime__list_tools', { plugin: 'mcp' })
+      )
+    );
+    const names = (listed.tools as Array<{ name: string }>).map(t => t.name);
+    expect(names).toContain('mcp__demo__a');
+    expect(names).toContain('mcp__demo__b');
+
+    const demo = await statusOf(engine, 'demo');
+    expect(demo.filteredToolCount).toBe(0);
+  });
+});
+
+describe('mcp oauth integration (streamable_http)', () => {
+  const savedFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = savedFetch;
+  });
+
+  function authServerConfig(url = 'http://localhost:9999/mcp') {
+    return { transport: 'streamable_http', url, auth: { enabled: true } };
+  }
+
+  it('reports authRequired: true in server_status after a 401', async () => {
+    globalThis.fetch = createMockFetch({ forceHttpError: 401 }).fetch;
+    const engine = await bootWithServers({ github: authServerConfig() });
+    const github = await statusOf(engine, 'github');
+    expect(github.authRequired).toBe(true);
+    expect(github.authStatus).toBe('auth_required');
+  });
+
+  it('registers the authorize and logout tools for an auth-enabled server', async () => {
+    globalThis.fetch = createMockFetch({ forceHttpError: 401 }).fetch;
+    const engine = await bootWithServers({ github: authServerConfig() });
+    const all = engine.listAllTools().map(t => t.name);
+    expect(all).toContain('mcp__github__authorize');
+    expect(all).toContain('mcp__github__logout');
+  });
+
+  it('does not register auth tools for a non-auth server', async () => {
+    globalThis.fetch = createMockFetch().fetch;
+    const engine = await bootWithServers({
+      plain: { transport: 'streamable_http', url: 'http://localhost:9999/mcp' },
+    });
+    const all = engine.listAllTools().map(t => t.name);
+    expect(all).not.toContain('mcp__plain__authorize');
+    expect(all).not.toContain('mcp__plain__logout');
+  });
+
+  it('logout clears the stored credential and sets authStatus none', async () => {
+    globalThis.fetch = createMockFetch().fetch;
+    const engine = await bootWithServers({ github: authServerConfig() });
+    await writeMcpAuthRecord('github', {
+      issuer: 'http://localhost:9999',
+      clientId: 'client-abc',
+      redirectUri: 'http://127.0.0.1/callback',
+      accessToken: 'tok',
+    });
+    const result = JSON.parse(
+      toToolResultContent(await engine.executeTool('mcp__github__logout', {}))
+    );
+    expect(result.status).toBe('logged_out');
+    expect(await readMcpAuthRecord('github')).toBeUndefined();
+    const github = await statusOf(engine, 'github');
+    expect(github.authStatus).toBe('none');
+  });
+});
+
+describe('mcp underlay reconcile (onLayersChanged)', () => {
+  const savedFetch = globalThis.fetch;
+
+  afterEach(() => {
+    globalThis.fetch = savedFetch;
+  });
+
+  async function waitForAsync(
+    predicate: () => Promise<boolean>,
+    timeoutMs = 5000
+  ): Promise<void> {
+    const start = Date.now();
+    while (!(await predicate())) {
+      if (Date.now() - start > timeoutMs) {
+        throw new Error(`waitForAsync timed out after ${timeoutMs}ms`);
+      }
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+  }
+
+  function streamable(url: string): DroneMcpStreamableHttpServerConfig {
+    return { transport: 'streamable_http', url };
+  }
+
+  it('connects a server added by the underlay on the first fire only', async () => {
+    globalThis.fetch = createMockFetch().fetch;
+    const engine = await bootWithServers(
+      { base: streamable('http://localhost:9999/base') },
+      { extraPlugins: [createConfigPlugin()] }
+    );
+    const configCap = engine.getCapability<DroneConfigCapability>('config')!;
+
+    // The underlay adds a server that the onPluginsLoaded baseline pass never saw.
+    configCap.applyLive({
+      mcp: {
+        servers: {
+          late: streamable('http://localhost:9999/late'),
+        },
+      },
+    });
+
+    await waitForAsync(async () => {
+      const status = await statusOf(engine, 'late');
+      return status?.status === 'connected';
+    });
+    expect((await statusOf(engine, 'base')).status).toBe('connected');
+  });
+
+  it('ignores a second fire (no live mid-session connect)', async () => {
+    globalThis.fetch = createMockFetch().fetch;
+    const engine = await bootWithServers(
+      { base: streamable('http://localhost:9999/base') },
+      { extraPlugins: [createConfigPlugin()] }
+    );
+    const configCap = engine.getCapability<DroneConfigCapability>('config')!;
+
+    configCap.applyLive({
+      mcp: {
+        servers: { first: streamable('http://localhost:9999/first') },
+      },
+    });
+    await waitForAsync(async () => {
+      const status = await statusOf(engine, 'first');
+      return status?.status === 'connected';
+    });
+
+    configCap.applyLive({
+      mcp: {
+        servers: { second: streamable('http://localhost:9999/second') },
+      },
+    });
+    // The second fire's callback runs synchronously and returns on the latch,
+    // so it schedules no connect: the server is absent the moment applyLive
+    // returns. No sleep needed.
+    expect(await statusOf(engine, 'second')).toBeUndefined();
+  });
+
+  it('connects an underlay-added server through the real rebuild() path', async () => {
+    globalThis.fetch = createMockFetch().fetch;
+    const engine = await bootWithServers(
+      { base: streamable('http://localhost:9999/base') },
+      { extraPlugins: [createConfigPlugin()] }
+    );
+    const configCap = engine.getCapability<DroneConfigCapability>('config')!;
+
+    // Drive the production trigger: an injector (the stand-in for the swarm
+    // beacon injector) plus rebuild(), not applyLive().
+    configCap.registerInjector({
+      id: 'test-underlay',
+      precedence: 75,
+      inject: async () => ({
+        mcp: {
+          servers: { distributed: streamable('http://localhost:9999/dist') },
+        },
+      }),
+    });
+    await configCap.rebuild();
+
+    await waitForAsync(async () => {
+      const status = await statusOf(engine, 'distributed');
+      return status?.status === 'connected';
+    });
+    expect((await statusOf(engine, 'base')).status).toBe('connected');
   });
 });

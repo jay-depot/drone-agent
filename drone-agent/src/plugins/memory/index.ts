@@ -16,8 +16,11 @@ import {
 } from './store.js';
 import { withKeyLock } from '../../shared/keyed-lock.js';
 import type { DroneMemoryCapability, MemoryEntry } from './types.js';
-import { applyEditToBody } from '../../shared/patch-applier/edit-body.js';
-import type { DiffSummary } from '../../shared/diff-renderer.js';
+import {
+  applyEditToBody,
+  formatEditToolResult,
+  type EditBodyOutcome,
+} from '../../shared/patch-applier/edit-body.js';
 
 /**
  * Signals that a `capability.edit` patch callback decided not to commit
@@ -50,11 +53,6 @@ export const memoryPlugin: DronePlugin = {
     const projectDir = process.cwd();
     const memoryDir = resolveMemoryDir(projectDir);
 
-    // Lazy loader: all loaded entries, keyed by their sanitized key.
-    // We keep an in-memory cache so repeated reads avoid disk I/O,
-    // but writes always flush to disk immediately.
-    const cache = new Map<string, MemoryEntry>();
-
     // ── capability: DroneMemoryCapability ──────────────────────────────
     const capability: DroneMemoryCapability = {
       store: async (key, value, tags) => {
@@ -62,13 +60,11 @@ export const memoryPlugin: DronePlugin = {
           throw new Error('Memory is disabled by configuration.');
         }
         return withKeyLock(`memory:${sanitizeKey(key)}`, async () => {
-          const existing =
-            cache.get(key) ?? (await readMemoryEntry(memoryDir, key));
+          const existing = await readMemoryEntry(memoryDir, key);
           const entry = existing
             ? updateMemoryEntry(existing, value, tags)
             : createMemoryEntry(key, value, tags);
 
-          cache.set(entry.key, entry);
           await writeMemoryEntry(memoryDir, entry);
           registration.logger.info(`memory stored: ${entry.key}`);
           return entry;
@@ -79,15 +75,7 @@ export const memoryPlugin: DronePlugin = {
         if (!config.enabled) {
           return null;
         }
-        const cached = cache.get(key);
-        if (cached) {
-          return cached;
-        }
-        const entry = await readMemoryEntry(memoryDir, key);
-        if (entry) {
-          cache.set(entry.key, entry);
-        }
-        return entry;
+        return readMemoryEntry(memoryDir, key);
       },
 
       list: async prefix => {
@@ -109,7 +97,6 @@ export const memoryPlugin: DronePlugin = {
           return false;
         }
         return withKeyLock(`memory:${sanitizeKey(key)}`, async () => {
-          cache.delete(key);
           return deleteMemoryEntry(memoryDir, key);
         });
       },
@@ -119,15 +106,13 @@ export const memoryPlugin: DronePlugin = {
           return null;
         }
         return withKeyLock(`memory:${sanitizeKey(key)}`, async () => {
-          const existing =
-            cache.get(key) ?? (await readMemoryEntry(memoryDir, key));
+          const existing = await readMemoryEntry(memoryDir, key);
           if (!existing) {
             return null;
           }
           const { value, tags } = patch(existing);
           const entry = updateMemoryEntry(existing, value, tags);
 
-          cache.set(entry.key, entry);
           await writeMemoryEntry(memoryDir, entry);
           registration.logger.info(`memory edited: ${entry.key}`);
           return entry;
@@ -276,9 +261,7 @@ export const memoryPlugin: DronePlugin = {
             );
           }
 
-          let diffOutput: string | undefined;
-          let summary: DiffSummary | undefined;
-          let partialFailureMessage: string | undefined;
+          let outcome: EditBodyOutcome | undefined;
 
           let entry: MemoryEntry | null;
           try {
@@ -286,19 +269,17 @@ export const memoryPlugin: DronePlugin = {
               if (!diff) {
                 return { value: existing.value, tags };
               }
-              const outcome = applyEditToBody(existing.value, diff, {
+              const edit = applyEditToBody(existing.value, diff, {
                 label: `memory:${key}`,
                 toolName: 'memory.manage edit',
                 targetNoun: 'entry body',
                 recoveryTip: MEMORY_EDIT_RECOVERY_TIP,
               });
-              if (outcome.status === 'none-applied') {
-                throw new MemoryEditAbort(outcome.error);
+              if (edit.status === 'none-applied') {
+                throw new MemoryEditAbort(edit.error);
               }
-              diffOutput = outcome.diff;
-              summary = outcome.summary;
-              partialFailureMessage = outcome.partialFailureMessage;
-              return { value: outcome.value, tags };
+              outcome = edit;
+              return { value: edit.value, tags };
             });
           } catch (err) {
             if (err instanceof MemoryEditAbort) {
@@ -318,12 +299,8 @@ export const memoryPlugin: DronePlugin = {
               2
             );
           }
-          if (partialFailureMessage) {
-            return JSON.stringify(
-              { success: false, key, error: partialFailureMessage },
-              null,
-              2
-            );
+          if (outcome?.status === 'applied' && outcome.partialFailureMessage) {
+            return formatEditToolResult(outcome, { key });
           }
           return JSON.stringify(
             {
@@ -332,8 +309,9 @@ export const memoryPlugin: DronePlugin = {
               tags: entry.tags,
               createdAt: entry.createdAt,
               updatedAt: entry.updatedAt,
-              ...(summary ? { summary } : {}),
-              ...(diffOutput !== undefined ? { diff: diffOutput } : {}),
+              ...(outcome?.status === 'applied'
+                ? { summary: outcome.summary, diff: outcome.diff }
+                : {}),
             },
             null,
             2
@@ -429,7 +407,6 @@ export const memoryPlugin: DronePlugin = {
 
     // ── lifecycle hooks ────────────────────────────────────────────────
 
-    // onPluginsLoaded: log memory status and load cache
     registration.hooks.onPluginsLoaded(async () => {
       if (!config.enabled) {
         registration.logger.info('memory plugin disabled by configuration.');

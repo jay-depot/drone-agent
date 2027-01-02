@@ -47,8 +47,8 @@ afterEach(async () => {
 });
 
 describe('beacon inject command handler', () => {
-  it('relays an injection frame to the target agent', () => {
-    const result = handleInject({
+  it('relays an injection frame to the target agent', async () => {
+    const result = await handleInject({
       extensionId: 'node-1',
       target: 'agent-1',
       kind: 'fragment',
@@ -81,8 +81,8 @@ describe('beacon inject command handler', () => {
     });
   });
 
-  it('400s when target is missing', () => {
-    const result = handleInject({
+  it('400s when target is missing', async () => {
+    const result = await handleInject({
       extensionId: 'node-1',
       target: '',
       kind: 'fragment',

@@ -114,6 +114,7 @@ export const checkpointPlugin: DronePlugin = {
       command: '/checkpoint',
       description:
         'Portable-context checkpoints: create, restore, delete, rename, list.',
+      subcommands: ['create', 'restore', 'delete', 'rename', 'list'],
       // `restore` mutates the whole session mid-turn, so it queues; the others
       // touch only the on-disk store and run immediately.
       busyBehavior: invocation => invocation.subcommand !== 'restore',

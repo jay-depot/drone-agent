@@ -79,7 +79,7 @@ drone-agent
 
 The first time you run `drone-agent`, it will probe for available LLM providers (Ollama, Anthropic, OpenAI, OpenRouter) and ask you how to connect. Accept the default (local) if you have Ollama running locally, or choose a cloud provider and enter an API key.
 
-After that, `drone-agent` will introduce itself and ask if you want it to help you set it up.
+After that, `drone-agent` starts a session. To get setup help for a standalone agent, a beacon, a coordinator, memory ingest, a gateway, or a swarm project, start it with `drone-agent --plugin bootstrap` and ask the agent; the `bootstrap__list` and `bootstrap__read` tools give it the reference material and step-by-step playbooks.
 
 ## Configuration
 
@@ -107,6 +107,8 @@ LSP tools available:
 - `lsp__call_hierarchy` - Returns callers (incoming) or callees (outgoing) of a symbol
 
 The plugin ships specs for 14 language servers (TypeScript/JavaScript, Python, Rust, Go, Lua, Shell, YAML, JSON, Dockerfile, TOML, CSS, HTML, Svelte, PHP). Servers start lazily: servers you configure explicitly start when a root marker matches, and the built-in ambient specs start on demand when a matching file is touched.
+
+**Project roots.** A project-oriented server (TypeScript, Python, Rust, Go, Lua, Svelte, PHP) serves one project. When you touch a file outside the launched directory, the plugin walks up from that file to the nearest directory holding one of the server's root markers (a `tsconfig.json`, `pyproject.toml`, `Cargo.toml`, and so on) and starts a server rooted there, so the server gets the right project model. Two projects get two separate servers. If no marker is found above the file, no server starts and the tool reports `No LSP project root found`. Ambient servers (Shell, YAML, JSON, Dockerfile, TOML, CSS, HTML) are per-file and always root at the launched directory.
 
 If drone-agent spawns a language server itself, that server exits when drone-agent exits. If drone-agent connects to an externally managed server, it leaves that server running.
 
@@ -242,6 +244,32 @@ Example streamable HTTP server config with env interpolation:
 
 Any `${VAR_NAME}` references in MCP config are resolved from environment variables during config load.
 
+### Tool-result size guard
+
+Tool results are capped so one large result (or one batch of parallel results)
+cannot overrun the context window or draw a huge block of text in the terminal.
+
+- `session.maxToolResultTokensPercent` (default 15) caps one result before it is
+  emitted to the TUI and before the session append. `0` disables it.
+- `session.maxToolBatchTokensPercent` (default 30) caps one batch of parallel
+  results at the session-append seam. `0` disables it.
+
+`file__glob` and `file__list` exclude `node_modules`, `dist`, `build`, `.git`,
+`coverage`, `*.tsbuildinfo`, and lockfiles by default, return relative paths, and
+cap their row count. The cap is configurable:
+
+```json
+{
+  "file": {
+    "globMaxResults": 500,
+    "listMaxResults": 500
+  }
+}
+```
+
+The `file__glob` and `file__list` tools accept a `maxResults` argument, which can
+only lower the configured limit.
+
 Hardening options now supported:
 
 - Pagination guards: `maxListPages`, `maxListItems`
@@ -304,3 +332,11 @@ The swarm mode includes:
 In that model, local and user config remain the base, with optional beacon/swarm overlays for collaboration use cases such as team-wide troubleshooting personas.
 
 To use swarm mode, enable the `swarm` plugin in your configuration and ensure a `drone-beacon` instance is running.
+
+## Native dependencies
+
+The terminal plugin uses `node-pty`. On Linux, `node-pty` ships no prebuilt binary, so the install falls back to `node-gyp`, which needs Python and a C/C++ compiler. Linux users are highly recommended to have the C/C++ build tools for their distribution installed. The `node-pty` module loads lazily: the terminal plugin is optional, and the rest of `drone-agent` works without it. If the module is missing, the terminal plugin reports a clear error and the agent keeps running.
+
+## License
+
+MIT

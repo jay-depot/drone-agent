@@ -8,7 +8,7 @@ import {
   insertChunk,
   getFileHash,
 } from '../src/db/index.js';
-import type { ConfiguredEmbedding } from 'drone-swarm-common';
+import type { ConfiguredEmbedding } from '../src/embedding/index.js';
 import { NOMIC_EMBED_TEXT_V1_5 } from 'drone-core';
 import { setupDb, teardownDb } from './setup.js';
 
@@ -111,15 +111,14 @@ describe('initEmbedding', () => {
     expect(getFileHash('/dir', '/dir/a.ts')).toBe('same-hash');
   });
 
-  it('propagates a provider failure so the beacon can exit', async () => {
-    await expect(
-      initEmbedding(
-        { backend: 'onnx', model: 'nomic-embed-text-v1.5' },
-        '/tmp/models',
-        async () => {
-          throw new Error('no network');
-        }
-      )
-    ).rejects.toThrow(/failed to start: no network/);
+  it('returns null when the provider fails to start, so the beacon still boots', async () => {
+    const result = await initEmbedding(
+      { backend: 'onnx', model: 'nomic-embed-text-v1.5' },
+      '/tmp/models',
+      async () => {
+        throw new Error('no network');
+      }
+    );
+    expect(result).toBeNull();
   });
 });

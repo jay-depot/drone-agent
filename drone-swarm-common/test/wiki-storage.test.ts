@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -650,6 +650,21 @@ describe('Wiki Storage', () => {
           'See [[beacon-page]]'
         )
       ).rejects.toThrow('Cannot link');
+    });
+
+    it('shares the knowledge-base directory between separate module instances', async () => {
+      const { writePage } = await import('../src/wiki-storage.js');
+      const secondInstance = '../src/wiki-storage.js?second-instance';
+      const second = await import(secondInstance);
+      const dir = await mkdtemp(path.join(os.tmpdir(), 'drone-wiki-shared-'));
+
+      second.setKnowledgeBaseDir(dir);
+      await writePage('shared-page', 'Shared Page', 'beacon', 'Body.');
+
+      const written = await readFile(path.join(dir, 'shared-page.md'), 'utf-8');
+      expect(written).toContain('Body.');
+
+      await rm(dir, { recursive: true, force: true });
     });
   });
 });

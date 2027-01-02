@@ -27,3 +27,19 @@ export class InjectionNotEnabledError extends Error {
     this.name = 'InjectionNotEnabledError';
   }
 }
+
+export class MessageTooLargeError extends Error {
+  constructor(
+    readonly adapterId: string,
+    readonly conversationId: string,
+    readonly platformCode?: string,
+    readonly platformMessage?: string
+  ) {
+    super(
+      `Message too large for ${adapterId}/${conversationId}` +
+        (platformMessage ? `: ${platformMessage}` : '') +
+        (platformCode ? ` (${platformCode})` : '')
+    );
+    this.name = 'MessageTooLargeError';
+  }
+}

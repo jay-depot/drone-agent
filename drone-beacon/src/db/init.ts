@@ -48,6 +48,15 @@ export function initDatabase(
       updatedAt INTEGER NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS macros (
+      id TEXT PRIMARY KEY,
+      description TEXT NOT NULL,
+      body TEXT NOT NULL,
+      scope TEXT NOT NULL DEFAULT 'local',
+      createdAt INTEGER NOT NULL,
+      updatedAt INTEGER NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS agent_sessions (
       id TEXT PRIMARY KEY,
       personaId TEXT,

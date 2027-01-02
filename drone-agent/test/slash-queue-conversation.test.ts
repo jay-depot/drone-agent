@@ -50,6 +50,7 @@ function makeLlmCapability(provider: DroneLlmProvider): DroneLlmCapability {
       model: 'fake',
     }),
     getActiveProviderId: () => 'test-provider',
+    getActiveModelFullId: () => 'test-provider/fake',
     getAvailableProviders: () => [{ id: 'test-provider', precedence: 1000 }],
     activateProvider: () => {},
     getModel: () => 'fake',

@@ -20,10 +20,14 @@ export function getLocalBaseDir(scope: 'project' | 'user'): string {
   return scope === 'user' ? getUserDir() : getProjectDir();
 }
 
-export function getBeaconUrl(host?: string, port?: number): string {
+export function getBeaconUrl(
+  host?: string,
+  port?: number,
+  useHttps?: boolean
+): string {
   const h = host ?? DEFAULT_BEACON_HOST;
   const p = port ?? DEFAULT_BEACON_PORT;
-  return `http://${h}:${p}`;
+  return `${useHttps ? 'https' : 'http'}://${h}:${p}`;
 }
 
 export function getConfigBeaconHost(

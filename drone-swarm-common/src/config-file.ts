@@ -32,10 +32,21 @@ export type EmbeddingBackendId = 'onnx' | 'ollama';
  * drone-core registry, never a backend-specific tag.
  */
 export interface EmbeddingConfig {
+  /** Set to false to skip embedding setup. Search is then disabled. */
+  enabled?: boolean;
   backend: EmbeddingBackendId;
   model: string;
   ollama?: { host?: string };
-  onnx?: { dtype?: string; device?: string; cacheDir?: string };
+  onnx?: {
+    dtype?: string;
+    device?: string;
+    cacheDir?: string;
+    /**
+     * Fraction of the available CPU cores the ONNX backend may use for
+     * intra-op parallelism. A number in (0, 1]. Defaults to 0.5.
+     */
+    threadFraction?: number;
+  };
 }
 
 /**
@@ -98,6 +109,22 @@ export function defaultRankingConfig(): RankingConfig {
 }
 
 /**
+ * Swarm CA client-certificate issuance knobs (ADR 317). The coordinator signs
+ * node identity CSRs into short-lived X.509 client certs.
+ */
+export interface CaConfig {
+  /** Leaf cert lifetime in hours. Defaults to 24. */
+  clientCertTtlHours?: number;
+  /** Session-key leaf lifetime in hours. Defaults to 1. */
+  sessionCertTtlHours?: number;
+}
+
+/** Default CA config. 24 h leaves keep a stolen-cert window bounded. */
+export function defaultCaConfig(): CaConfig {
+  return { clientCertTtlHours: 24, sessionCertTtlHours: 1 };
+}
+
+/**
  * Shape of a JSON config file accepted by drone-beacon and drone-coordinator
  * via `--config-file`. Keys are optional so partial files merge over defaults;
  * unknown top-level keys are rejected to catch typos early.
@@ -108,15 +135,22 @@ export interface ServerConfigFile {
   webPort?: number;
   webHost?: string;
   dbPath?: string;
-  useHttps?: boolean;
   autoApproveBeacons?: boolean;
   sessionEnd?: SessionEndTrigger;
   spawnRoots?: SpawnRootsConfig;
   embedding?: EmbeddingConfig;
   ranking?: RankingConfig;
   wikiIndex?: WikiIndexConfig;
+  ca?: CaConfig;
+  localNodeDirs?: string[];
   [key: string]: unknown;
 }
+
+/**
+ * Default node data directories the coordinator scans for local node identity
+ * files when deciding whether to auto-approve a same-host registration (D6).
+ */
+export const DEFAULT_LOCAL_NODE_DIRS = ['~/.drone-beacon'];
 
 const ALLOWED_KEYS: ReadonlySet<string> = new Set([
   'port',
@@ -124,13 +158,14 @@ const ALLOWED_KEYS: ReadonlySet<string> = new Set([
   'webPort',
   'webHost',
   'dbPath',
-  'useHttps',
   'autoApproveBeacons',
   'sessionEnd',
   'spawnRoots',
   'embedding',
   'ranking',
   'wikiIndex',
+  'ca',
+  'localNodeDirs',
 ]);
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -244,6 +279,25 @@ function validateEmbeddingSubBlock(
   }
 }
 
+function validateOnnxBlock(value: unknown, errors: string[]): void {
+  validateEmbeddingSubBlock(value, 'onnx', errors);
+  if (!isPlainObject(value)) {
+    return;
+  }
+  const fraction = value.threadFraction;
+  if (fraction === undefined) {
+    return;
+  }
+  if (
+    typeof fraction !== 'number' ||
+    !Number.isFinite(fraction) ||
+    fraction <= 0 ||
+    fraction > 1
+  ) {
+    errors.push('"embedding.onnx.threadFraction" must be a number in (0, 1]');
+  }
+}
+
 function validateEmbedding(embedding: unknown, errors: string[]): void {
   if (!isPlainObject(embedding)) {
     errors.push('"embedding" must be an object');
@@ -258,8 +312,15 @@ function validateEmbedding(embedding: unknown, errors: string[]): void {
   if (typeof embedding.model !== 'string' || !embedding.model.trim()) {
     errors.push('"embedding.model" must be a non-empty string');
   }
+  if (
+    embedding.enabled !== undefined &&
+    typeof embedding.enabled !== 'boolean'
+  ) {
+    errors.push('"embedding.enabled" must be a boolean');
+  }
   for (const key of Object.keys(embedding)) {
     if (
+      key !== 'enabled' &&
       key !== 'backend' &&
       key !== 'model' &&
       key !== 'ollama' &&
@@ -269,7 +330,7 @@ function validateEmbedding(embedding: unknown, errors: string[]): void {
     }
   }
   validateEmbeddingSubBlock(embedding.ollama, 'ollama', errors);
-  validateEmbeddingSubBlock(embedding.onnx, 'onnx', errors);
+  validateOnnxBlock(embedding.onnx, errors);
 }
 
 const RANKING_NUMERIC_KEYS = ['topK', 'minScore', 'keywordBoost'] as const;
@@ -354,6 +415,28 @@ function validateWikiIndex(wikiIndex: unknown, errors: string[]): void {
   }
 }
 
+function validateCa(ca: unknown, errors: string[]): void {
+  if (!isPlainObject(ca)) {
+    errors.push('"ca" must be an object');
+    return;
+  }
+  for (const key of Object.keys(ca)) {
+    if (key !== 'clientCertTtlHours' && key !== 'sessionCertTtlHours') {
+      errors.push(`unknown key "ca.${key}"`);
+    }
+  }
+  for (const key of ['clientCertTtlHours', 'sessionCertTtlHours'] as const) {
+    if (
+      ca[key] !== undefined &&
+      (typeof ca[key] !== 'number' ||
+        !Number.isFinite(ca[key]) ||
+        (ca[key] as number) <= 0)
+    ) {
+      errors.push(`"ca.${key}" must be a positive finite number`);
+    }
+  }
+}
+
 /**
  * Validate a parsed config file object, returning a list of error strings
  * (empty when valid).
@@ -381,9 +464,6 @@ export function validateConfigFile(value: unknown): string[] {
       errors.push(`"${key}" must be a string`);
     }
   }
-  if (value.useHttps !== undefined && typeof value.useHttps !== 'boolean') {
-    errors.push('"useHttps" must be a boolean');
-  }
   if (
     value.autoApproveBeacons !== undefined &&
     typeof value.autoApproveBeacons !== 'boolean'
@@ -404,6 +484,19 @@ export function validateConfigFile(value: unknown): string[] {
   }
   if (value.wikiIndex !== undefined) {
     validateWikiIndex(value.wikiIndex, errors);
+  }
+  if (value.ca !== undefined) {
+    validateCa(value.ca, errors);
+  }
+  if (value.localNodeDirs !== undefined) {
+    if (
+      !Array.isArray(value.localNodeDirs) ||
+      !value.localNodeDirs.every(
+        p => typeof p === 'string' && p.trim().length > 0
+      )
+    ) {
+      errors.push('"localNodeDirs" must be an array of non-empty strings');
+    }
   }
   return errors;
 }

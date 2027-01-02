@@ -156,6 +156,8 @@ function makeCapture(
     getCliFlags: () => pluginFlags,
     requestElicitation: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
   };
   capture.registration = registration;
   return capture;

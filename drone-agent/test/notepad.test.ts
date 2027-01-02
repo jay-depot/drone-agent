@@ -9,18 +9,15 @@ import { notepadPlugin } from '../src/plugins/notepad.js';
 
 function createMockRegistration(): {
   registration: DronePluginRegistration;
-  tools: { name: string; execute: DroneToolDefinition['execute'] }[];
+  tools: DroneToolDefinition[];
   prompts: DronePromptFragment[];
 } {
-  const tools: { name: string; execute: DroneToolDefinition['execute'] }[] = [];
+  const tools: DroneToolDefinition[] = [];
   const prompts: DronePromptFragment[] = [];
   const registration: DronePluginRegistration = {
     logger: { info: () => {}, warn: () => {}, error: () => {} },
     getConfig: () => createDefaultAgentConfig(),
-    registerTool: (tool: {
-      name: string;
-      execute: DroneToolDefinition['execute'];
-    }) => {
+    registerTool: (tool: DroneToolDefinition) => {
       tools.push(tool);
     },
     registerPromptFragment: (fragment: DronePromptFragment) => {
@@ -47,6 +44,8 @@ function createMockRegistration(): {
     getCliFlags: () => ({}),
     requestElicitation: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
     mountTool: () => undefined,
     unmountTool: () => ({ unmounted: true }),
     unregisterPluginTools: () => {},
@@ -111,6 +110,17 @@ describe('notepad manage tool', () => {
     expect(rendered).toContain('Session Notepad');
     expect(rendered).toContain('first note');
     expect(rendered).not.toContain('Use the `notepad__*` tools');
+  });
+
+  it('states that the notepad belongs to the agent and may be pruned', async () => {
+    const { manageTool, staticFragment } = await setup();
+    const rendered = (await staticFragment!.render()) as string;
+
+    expect(rendered).toContain('belongs to you');
+    expect(rendered).toContain('no longer relevant');
+
+    expect(manageTool.description).toContain('belongs to you');
+    expect(manageTool.description).toContain('no longer relevant');
   });
 
   it('append adds to existing contents', async () => {
@@ -203,5 +213,41 @@ describe('notepad manage tool', () => {
 
     const rendered = await currentFragment!.render();
     expect(rendered).toContain('keep me');
+  });
+
+  it('edit reports partial:true with diff + summary when one hunk fails', async () => {
+    const { manageTool, currentFragment } = await setup();
+    await manageTool.execute({
+      action: 'set',
+      content: 'alpha\nbeta\ngamma',
+    });
+
+    const parsed = JSON.parse(
+      toToolResultContent(
+        await manageTool.execute({
+          action: 'edit',
+          diff: [
+            '@@ -1,1 +1,1 @@',
+            '-alpha',
+            '+ALPHA',
+            '@@ -99,1 +99,1 @@',
+            '-nonexistent_line',
+            '+other',
+          ].join('\n'),
+        })
+      )
+    );
+    expect(parsed.success).toBe(true);
+    expect(parsed.partial).toBe(true);
+    expect(parsed.appliedHunks).toBe(1);
+    expect(parsed.failedHunks).toBe(1);
+    expect(parsed.diff).toBeDefined();
+    expect(parsed.summary).toBeDefined();
+    expect(parsed.error).toContain('failed to apply');
+
+    // The write landed: the successful hunk is in the notepad.
+    const rendered = await currentFragment!.render();
+    expect(rendered).toContain('ALPHA');
+    expect(rendered).toContain('beta');
   });
 });

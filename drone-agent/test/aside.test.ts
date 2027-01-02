@@ -7,7 +7,7 @@ import type { DroneChatMessage } from 'drone-core';
 import { ASIDE_FRAMING, buildAsideMessages } from '../src/runtime/aside.js';
 
 describe('buildAsideMessages', () => {
-  it('orders header → session → footer → framed question', () => {
+  it('orders header → session → one reminder-wrapped framed question', () => {
     const header: DroneChatMessage[] = [
       { role: 'system', content: 'header-1' },
     ];
@@ -26,16 +26,27 @@ describe('buildAsideMessages', () => {
       question: 'what is the plan?',
     });
 
-    expect(result).toHaveLength(5);
+    // Footer content is reminder-wrapped and folded into the final user
+    // message, so there is no separate footer turn and no consecutive user
+    // turns.
+    expect(result).toHaveLength(4);
     expect(result[0]).toEqual({ role: 'system', content: 'header-1' });
     expect(result[1]).toEqual({ role: 'user', content: 'u1' });
     expect(result[2]).toEqual({ role: 'assistant', content: 'a1' });
-    expect(result[3]).toEqual({ role: 'system', content: 'footer-1' });
-    expect(result[4].role).toBe('user');
-    expect(result[4].content).toContain('what is the plan?');
+    expect(result[3].role).toBe('user');
+    expect(result[3].content).toContain('footer-1');
+    expect(result[3].content).toContain(ASIDE_FRAMING);
+    expect(result[3].content).toContain('what is the plan?');
+    expect(result[3].content.startsWith('<system-reminder>')).toBe(true);
+    expect(result[3].content.indexOf('footer-1')).toBeLessThan(
+      result[3].content.indexOf(ASIDE_FRAMING)
+    );
+    expect(result[3].content.indexOf(ASIDE_FRAMING)).toBeLessThan(
+      result[3].content.indexOf('what is the plan?')
+    );
   });
 
-  it('prefixes the question with the aside framing', () => {
+  it('omits the reminder wrapper when the footer is empty', () => {
     const result = buildAsideMessages({
       header: [],
       sessionMessages: [],

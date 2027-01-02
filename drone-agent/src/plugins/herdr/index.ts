@@ -38,6 +38,8 @@ export type HerdrPluginDeps = {
   modelOverride?: string;
   beaconHost?: string;
   beaconPort?: number;
+  beaconUseHttps?: boolean;
+  beaconCertPath?: string;
 };
 
 export function createHerdrPlugin(deps?: HerdrPluginDeps): DronePlugin {
@@ -95,6 +97,8 @@ export function createHerdrPlugin(deps?: HerdrPluginDeps): DronePlugin {
         modelOverride: deps?.modelOverride,
         beaconHost: deps?.beaconHost,
         beaconPort: deps?.beaconPort,
+        beaconUseHttps: deps?.beaconUseHttps,
+        beaconCertPath: deps?.beaconCertPath,
       });
       const resumeValidation = validateResumeArgv(resumeArgv);
       if (!resumeValidation.ok) {

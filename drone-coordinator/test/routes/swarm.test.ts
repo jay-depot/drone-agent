@@ -374,6 +374,92 @@ describe('Swarm Routes', () => {
     expect(body.count).toBe(3);
   });
 
+  it('GET /sessions hides archived sessions by default', async () => {
+    for (const id of ['ss1', 'ss2']) {
+      await app.inject({
+        method: 'POST',
+        url: '/api/sync/sessions/register',
+        payload: { id, beaconId: 'b1' },
+      });
+    }
+    await app.inject({ method: 'POST', url: '/api/sessions/ss2/process' });
+    await app.inject({ method: 'POST', url: '/api/sessions/ss2/processed' });
+    await app.inject({ method: 'POST', url: '/api/sessions/ss2/archive' });
+
+    const res = await app.inject({ method: 'GET', url: '/api/sessions' });
+    expect(res.statusCode).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.sessions.some((s: { id: string }) => s.id === 'ss1')).toBe(
+      true
+    );
+    expect(body.sessions.some((s: { id: string }) => s.id === 'ss2')).toBe(
+      false
+    );
+    expect(body.count).toBe(1);
+  });
+
+  it('GET /sessions?includeArchived=1 includes archived sessions', async () => {
+    for (const id of ['ss1', 'ss2']) {
+      await app.inject({
+        method: 'POST',
+        url: '/api/sync/sessions/register',
+        payload: { id, beaconId: 'b1' },
+      });
+    }
+    await app.inject({ method: 'POST', url: '/api/sessions/ss2/process' });
+    await app.inject({ method: 'POST', url: '/api/sessions/ss2/processed' });
+    await app.inject({ method: 'POST', url: '/api/sessions/ss2/archive' });
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/sessions?includeArchived=1',
+    });
+    expect(res.statusCode).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.sessions.some((s: { id: string }) => s.id === 'ss2')).toBe(
+      true
+    );
+    expect(body.count).toBe(2);
+  });
+
+  it('GET /sessions?status=archived includes archived sessions', async () => {
+    await app.inject({
+      method: 'POST',
+      url: '/api/sync/sessions/register',
+      payload: { id: 'ss1', beaconId: 'b1' },
+    });
+    await app.inject({ method: 'POST', url: '/api/sessions/ss1/process' });
+    await app.inject({ method: 'POST', url: '/api/sessions/ss1/processed' });
+    await app.inject({ method: 'POST', url: '/api/sessions/ss1/archive' });
+
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/sessions?status=archived',
+    });
+    expect(res.statusCode).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.sessions.some((s: { id: string }) => s.id === 'ss1')).toBe(
+      true
+    );
+    expect(body.count).toBe(1);
+  });
+
+  it('GET /sessions?limit=0 returns an empty sessions array', async () => {
+    await app.inject({
+      method: 'POST',
+      url: '/api/sync/sessions/register',
+      payload: { id: 'ss1', beaconId: 'b1' },
+    });
+    const res = await app.inject({
+      method: 'GET',
+      url: '/api/sessions?limit=0',
+    });
+    expect(res.statusCode).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.sessions.length).toBe(0);
+    expect(body.count).toBe(1);
+  });
+
   it('POST /sync/events/push pushes events', async () => {
     await app.inject({
       method: 'POST',

@@ -17,7 +17,7 @@ async function heartbeat(ctx: SwarmContext): Promise<void> {
       ctx.registration
         .request<DronePersonaCapability>('persona')
         ?.getActivePersona()?.id ?? null;
-    await fetch(`${ctx.baseUrl}/agents/${ctx.sessionId}/heartbeat`, {
+    await ctx.fetch(`${ctx.baseUrl}/agents/${ctx.sessionId}/heartbeat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ personaId }),
@@ -59,14 +59,14 @@ export function registerShutdown(
       }
       // End swarm session on coordinator
       try {
-        await fetch(`${ctx.baseUrl}/sync/sessions/${ctx.sessionId}`, {
+        await ctx.fetch(`${ctx.baseUrl}/sync/sessions/${ctx.sessionId}`, {
           method: 'DELETE',
         });
       } catch {
         // Silently ignore cleanup failures
       }
       try {
-        await fetch(`${ctx.baseUrl}/agents/${ctx.sessionId}`, {
+        await ctx.fetch(`${ctx.baseUrl}/agents/${ctx.sessionId}`, {
           method: 'DELETE',
         });
       } catch {

@@ -5,6 +5,11 @@ import { defineConfig } from 'vitest/config';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = __dirname;
 
+// Machine-readable results for the CI artifact. The test-runner container sets
+// INTEGRATION_RESULTS_DIR=/results, which a bind mount places on the runner;
+// locally the report lands in ./test-results (gitignored).
+const resultsDir = process.env.INTEGRATION_RESULTS_DIR ?? 'test-results';
+
 export default defineConfig({
   esbuild: {
     jsx: 'automatic',
@@ -38,5 +43,12 @@ export default defineConfig({
     // Allow longer hook timeout for service discovery
     hookTimeout: 60000,
     testTimeout: 60000,
+    reporters: [
+      'default',
+      [
+        'json',
+        { outputFile: path.join(resultsDir, 'integration-results.json') },
+      ],
+    ],
   },
 });

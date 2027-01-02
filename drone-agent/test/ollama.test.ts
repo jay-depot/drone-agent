@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
-import type { ShowResponse } from 'ollama';
+import type { ShowResponse, ToolCall } from 'ollama';
 import {
+  accumulateOllamaStream,
   extractContextWindowTokens,
   isCloudModel,
   OLLAMA_LOCAL_NUM_CTX_PIN,
@@ -104,7 +105,19 @@ describe('ollama chat user-message injection', () => {
               messages: unknown[];
             }) => {
               chatCalls.push({ model, messages });
-              return { message: { content: 'ok', thinking: '' } };
+              return {
+                async *[Symbol.asyncIterator]() {
+                  yield {
+                    message: {
+                      role: 'assistant',
+                      content: 'ok',
+                      thinking: '',
+                    },
+                    done: true,
+                  };
+                },
+                abort: vi.fn(),
+              };
             }
           ),
           show: vi.fn(async () => ({
@@ -639,17 +652,22 @@ describe('ollama usage mapping', () => {
       show: vi.fn(async () => LOCAL_SHOW),
       ps: vi.fn(async () => ({ models: [] })),
       chat: vi.fn(async () => ({
-        model: 'llama3.1',
-        created_at: new Date(),
-        message: { role: 'assistant', content: 'ok' },
-        done: true,
-        done_reason: 'stop',
-        total_duration: 1,
-        load_duration: 0,
-        prompt_eval_count: 50,
-        prompt_eval_duration: 2,
-        eval_count: 8,
-        eval_duration: 3,
+        async *[Symbol.asyncIterator]() {
+          yield {
+            model: 'llama3.1',
+            created_at: new Date(),
+            message: { role: 'assistant', content: 'ok' },
+            done: true,
+            done_reason: 'stop',
+            total_duration: 1,
+            load_duration: 0,
+            prompt_eval_count: 50,
+            prompt_eval_duration: 2,
+            eval_count: 8,
+            eval_duration: 3,
+          };
+        },
+        abort: vi.fn(),
       })),
       list: vi.fn(async () => ({ models: [] })),
     });
@@ -672,11 +690,16 @@ describe('ollama usage mapping', () => {
       show: vi.fn(async () => LOCAL_SHOW),
       ps: vi.fn(async () => ({ models: [] })),
       chat: vi.fn(async () => ({
-        model: 'llama3.1',
-        created_at: new Date(),
-        message: { role: 'assistant', content: 'ok' },
-        done: true,
-        done_reason: 'stop',
+        async *[Symbol.asyncIterator]() {
+          yield {
+            model: 'llama3.1',
+            created_at: new Date(),
+            message: { role: 'assistant', content: 'ok' },
+            done: true,
+            done_reason: 'stop',
+          };
+        },
+        abort: vi.fn(),
       })),
       list: vi.fn(async () => ({ models: [] })),
     });
@@ -687,5 +710,180 @@ describe('ollama usage mapping', () => {
     });
 
     expect(response.usage).toBeUndefined();
+  });
+});
+
+describe('accumulateOllamaStream', () => {
+  function streamOf(
+    chunks: Array<{
+      message?: {
+        content?: string;
+        thinking?: string;
+        tool_calls?: ToolCall[];
+      };
+      prompt_eval_count?: number;
+      eval_count?: number;
+    }>
+  ): AsyncIterable<(typeof chunks)[number]> {
+    return {
+      async *[Symbol.asyncIterator]() {
+        for (const chunk of chunks) {
+          yield chunk;
+        }
+      },
+    };
+  }
+
+  it('concatenates content and thinking deltas across chunks', async () => {
+    const result = await accumulateOllamaStream(
+      streamOf([
+        { message: { content: 'Hello, ', thinking: 'pon' } },
+        { message: { content: 'world', thinking: 'dering' } },
+      ])
+    );
+
+    expect(result.message.content).toBe('Hello, world');
+    expect(result.message.thinking).toBe('pondering');
+  });
+
+  it('keeps the LAST non-empty tool_calls batch', async () => {
+    const first: ToolCall[] = [
+      { function: { name: 'first', arguments: { a: 1 } } },
+    ];
+    const second: ToolCall[] = [
+      { function: { name: 'second', arguments: { b: 2 } } },
+      { function: { name: 'third', arguments: { c: 3 } } },
+    ];
+    const result = await accumulateOllamaStream(
+      streamOf([
+        { message: { content: '', tool_calls: first } },
+        { message: { content: '', tool_calls: [] } },
+        { message: { content: '', tool_calls: second } },
+      ])
+    );
+
+    expect(result.message.tool_calls).toEqual(second);
+  });
+
+  it('takes the latest prompt_eval_count and eval_count', async () => {
+    const result = await accumulateOllamaStream(
+      streamOf([
+        { prompt_eval_count: 10, eval_count: 1 },
+        { prompt_eval_count: 50, eval_count: 8 },
+      ])
+    );
+
+    expect(result.prompt_eval_count).toBe(50);
+    expect(result.eval_count).toBe(8);
+  });
+
+  it('omits tool_calls when every chunk is empty', async () => {
+    const result = await accumulateOllamaStream(
+      streamOf([
+        { message: { content: 'hi' } },
+        { message: { content: '', tool_calls: [] } },
+      ])
+    );
+
+    expect(result.message.tool_calls).toBeUndefined();
+  });
+
+  it('calls onDelta for content and thinking increments', async () => {
+    const deltas: Array<{ channel: string; text: string }> = [];
+    await accumulateOllamaStream(
+      streamOf([
+        { message: { content: 'Hello, ', thinking: 'pon' } },
+        { message: { content: 'world', thinking: 'dering' } },
+      ]),
+      delta => deltas.push(delta)
+    );
+
+    expect(deltas).toEqual([
+      { channel: 'content', text: 'Hello, ' },
+      { channel: 'reasoning', text: 'pon' },
+      { channel: 'content', text: 'world' },
+      { channel: 'reasoning', text: 'dering' },
+    ]);
+  });
+});
+
+describe('ollama stream abort', () => {
+  afterEach(() => {
+    vi.doUnmock('ollama');
+    vi.restoreAllMocks();
+  });
+
+  function makeBlockingStream() {
+    const abort = vi.fn();
+    let aborted = false;
+    let rejectIter: ((err: Error) => void) | undefined;
+    const stream = {
+      async *[Symbol.asyncIterator]() {
+        if (aborted) throw new Error('stream aborted');
+        await new Promise<void>((_resolve, reject) => {
+          rejectIter = reject;
+        });
+        yield { message: { role: 'assistant', content: '' }, done: true };
+      },
+      abort: abort.mockImplementation(() => {
+        aborted = true;
+        rejectIter?.(new Error('stream aborted'));
+      }),
+    };
+    return { stream, abort, getRejectIter: () => rejectIter };
+  }
+
+  it('aborts the stream and rejects when the signal is already aborted', async () => {
+    const { stream, abort } = makeBlockingStream();
+    const { provider, client } = await buildProviderWithClient({
+      show: vi.fn(async () => LOCAL_SHOW),
+      ps: vi.fn(async () => ({ models: [] })),
+      chat: vi.fn(async () => stream),
+      list: vi.fn(async () => ({ models: [] })),
+    });
+
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(
+      provider.chat({
+        model: 'llama3.1',
+        messages: [{ role: 'user', content: 'hi' }],
+        signal: controller.signal,
+      })
+    ).rejects.toThrow();
+    expect(abort).toHaveBeenCalled();
+    // Streaming is what makes the SDK honour the AbortSignal mid-flight.
+    expect(client.chat).toHaveBeenCalledWith(
+      expect.objectContaining({ stream: true })
+    );
+  });
+
+  it('aborts the stream mid-flight and rejects when the signal fires', async () => {
+    const { stream, abort, getRejectIter } = makeBlockingStream();
+    const { provider } = await buildProviderWithClient({
+      show: vi.fn(async () => LOCAL_SHOW),
+      ps: vi.fn(async () => ({ models: [] })),
+      chat: vi.fn(async () => stream),
+      list: vi.fn(async () => ({ models: [] })),
+    });
+
+    const controller = new AbortController();
+    const pending = provider.chat({
+      model: 'llama3.1',
+      messages: [{ role: 'user', content: 'hi' }],
+      signal: controller.signal,
+    });
+
+    const deadline = Date.now() + 2000;
+    while (!getRejectIter() && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    expect(getRejectIter()).toBeTypeOf('function');
+
+    controller.abort();
+
+    await expect(pending).rejects.toThrow();
+    expect(abort).toHaveBeenCalled();
   });
 });

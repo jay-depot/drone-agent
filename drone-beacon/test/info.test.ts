@@ -38,7 +38,42 @@ describe('GET /info', () => {
       name: 'home-office',
       coordinatorHost: 'coord.example',
       coordinatorPort: 3456,
+      coordinatorLink: { configured: false, connected: false },
+      sessionKeyDisplacedAt: null,
     });
+  });
+
+  it('reports the coordinator link state in /info', async () => {
+    setBeaconInfo({
+      id: 'beacon-2',
+      name: 'home-office',
+      coordinatorHost: 'coord.example',
+      coordinatorPort: 3456,
+    });
+    const { setCoordinatorLink } = await import('../src/beacon-info.js');
+    setCoordinatorLink({ configured: true, connected: false });
+
+    const res = await app.inject({ method: 'GET', url: '/info' });
+    const body = JSON.parse(res.body);
+    expect(body.coordinatorLink).toEqual({
+      configured: true,
+      connected: false,
+    });
+  });
+
+  it('reports a session-key displacement stamp in /info', async () => {
+    setBeaconInfo({
+      id: 'beacon-3',
+      name: 'home-office',
+      coordinatorHost: 'coord.example',
+      coordinatorPort: 3456,
+    });
+    const { setSessionKeyDisplaced } = await import('../src/beacon-info.js');
+    setSessionKeyDisplaced(123456);
+
+    const res = await app.inject({ method: 'GET', url: '/info' });
+    const body = JSON.parse(res.body);
+    expect(body.sessionKeyDisplacedAt).toBe(123456);
   });
 
   it('defaults to unknown identity with no coordinator', async () => {
@@ -56,6 +91,8 @@ describe('GET /info', () => {
       name: 'unknown',
       coordinatorHost: null,
       coordinatorPort: null,
+      coordinatorLink: { configured: false, connected: false },
+      sessionKeyDisplacedAt: null,
     });
   });
 });

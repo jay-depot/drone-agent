@@ -4,7 +4,10 @@ import {
 } from 'drone-core';
 import { registerPortableContextContributor } from '../shared/portable-context-contributor.js';
 import { NotepadBlock } from '../tui/components/NotepadBlock.js';
-import { applyEditToBody } from '../shared/patch-applier/edit-body.js';
+import {
+  applyEditToBody,
+  formatEditToolResult,
+} from '../shared/patch-applier/edit-body.js';
 
 /** Recovery hint appended to notepad edit patch failures. */
 const NOTEPAD_EDIT_RECOVERY_TIP =
@@ -44,7 +47,7 @@ export const notepadPlugin: DronePlugin = {
       key: 'notepad-static',
       phase: 'header',
       render: async () => {
-        return `# Session Notepad\n\nUse the \`notepad__*\` tools to maintain compact working memory for the current session. This is useful for temporary constraints, intermediate facts, and open tasks that should remain visible while working through a complex problem.`;
+        return `# Session Notepad\n\nThis notepad belongs to you. Use the \`notepad__*\` tools to maintain compact working memory for the current session. It is useful for temporary constraints, intermediate facts, and open tasks that should remain visible while working through a complex problem. You may clear or remove information that is no longer relevant.`;
       },
     });
 
@@ -62,6 +65,7 @@ export const notepadPlugin: DronePlugin = {
     registration.registerTool({
       name: 'manage',
       description:
+        'This notepad belongs to you; you may clear or remove information that is no longer relevant. ' +
         'Manage the session notepad. Use action="set" to replace contents, ' +
         'action="append" to add text, action="edit" to apply a unified diff ' +
         'to the current contents, action="clear" to empty it. ' +
@@ -139,10 +143,7 @@ export const notepadPlugin: DronePlugin = {
           }
           state.currentNotepad = outcome.value;
           if (outcome.partialFailureMessage) {
-            return JSON.stringify({
-              success: false,
-              error: outcome.partialFailureMessage,
-            });
+            return formatEditToolResult(outcome);
           }
           return JSON.stringify({
             success: true,

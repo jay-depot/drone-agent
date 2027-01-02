@@ -62,7 +62,7 @@ describe('/ws/beacon on the unencrypted web port', () => {
   it('admits a certificate-less socket that claims an approved node id', async () => {
     registerBeaconTrust(
       { id: 'node-1', name: 'Node 1', host: '127.0.0.1', publicKey: 'k' },
-      { socketIsLocal: true }
+      { autoApprove: true }
     );
     const ws = new NodeWebSocket(`${wsUrl}?beaconId=node-1`);
     try {

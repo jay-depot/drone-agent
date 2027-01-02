@@ -39,6 +39,18 @@ export {
 } from './skills.js';
 export type { CreateSkillOptions } from './skills.js';
 export {
+  deriveMacroDescription,
+  createMacro,
+  getMacro,
+  listMacros,
+  listLocalMacros,
+  updateMacro,
+  deleteMacro,
+  upsertMacroFromCoordinator,
+  deleteCoordinatorMacrosNotIn,
+} from './macros.js';
+export type { CreateMacroOptions } from './macros.js';
+export {
   registerAgent,
   getAgent,
   listAgents,

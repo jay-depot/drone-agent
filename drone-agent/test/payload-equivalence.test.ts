@@ -60,6 +60,8 @@ function captureDriver(
     getCliFlags: () => ({}),
     requestElicitation: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
   };
   return (async () => {
     await plugin.register(registration);

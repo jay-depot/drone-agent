@@ -6,7 +6,7 @@ same `/ws/beacon` endpoint and registers through the same `POST /api/beacons`
 as any beacon. "Extension" is a **role**, not a type — a node is an extension
 iff it declares a manifest.
 
-Extensions let an external service (on the same host, in v0):
+Extensions let an external service:
 
 - inject prompt fragments, one-shot system reminders, and **proxied tools** into
   agent sessions, and be **notified on agent session start**;
@@ -23,9 +23,11 @@ design (D1–D20).
 
 An extension registers exactly like a beacon (`POST /api/beacons`), advertising
 `extension: { protocolVersion: 1 }` in the registration payload. On the primary
-port the request is mTLS-authenticated with an Ed25519 identity + TLS cert. On
-the unencrypted web port there is no client certificate, so the node id is
-claimed and the coordinator trusts it because the port is bound to loopback
+port the request is mTLS-authenticated with a CA-issued session key, and the
+coordinator resolves the node by the presented client certificate's leaf
+public key (ADR [333](../adr/333-ram-only-session-keys.md)). On the unencrypted
+web port there is no client certificate, so the node id is claimed and the
+coordinator trusts it because the port is bound to loopback
 (ADR [257](../adr/257-extension-node-web-port-transport.md)).
 
 ### Transport
@@ -35,14 +37,22 @@ claimed and the coordinator trusts it because the port is bound to loopback
 | Primary (swarm) | 3456                   | mTLS client certificate | Yes               |
 | Web             | 8080 (bound 127.0.0.1) | claimed node id         | Yes               |
 
-An extension connects to the coordinator's **web port**, which is unencrypted
-and bound to loopback. Registration from loopback is auto-approved, and the
-reverse-channel socket claims its node id (via `?beaconId=` and the `x-node-id`
-header).
+An extension connects to the coordinator's **primary (swarm) port** — the same
+port a beacon uses, `https://` and 3456 by default. The node presents an mTLS
+client certificate and holds a pinned copy of the coordinator certificate as
+its `ca` value, so there is no trust-on-first-use window.
 
-The SDK does **not** implement the mTLS approval handshake
-(`confirm-fingerprint` then operator approval). Pointing an extension at the
-primary port (`https://…:3456`) leaves it pending forever. Use the web port.
+Same-host auto-approval uses the two-signal rule (local socket address AND the
+public key on disk) for extensions exactly as for beacons
+(ADR [332](../adr/332-ca-only-identity-and-symmetric-filesystem-trust.md)).
+The **web port** is the older transport, kept for a node on the coordinator
+host. It is unencrypted, bound to loopback, and the reverse-channel socket
+claims its node id (via `?beaconId=` and the `x-node-id` header). A same-host
+node on this port is auto-approved by the two-signal rule (local socket address
+AND the identity key found on disk). It does not work for a remote node.
+Pointing an extension at it, or at the primary port with no way to obtain a
+pinned certificate, leaves the node unable to reach the coordinator or stuck
+pending forever.
 
 ### Manifest (over the reverse channel)
 
@@ -233,7 +243,7 @@ Use the SDK in `drone-swarm-common`:
 import { createExtensionNode } from 'drone-swarm-common';
 
 const node = await createExtensionNode({
-  coordinatorUrl: 'http://127.0.0.1:8080',
+  coordinatorUrl: 'https://127.0.0.1:3456',
   dataDir: '/var/lib/my-ext',
   id: 'my-ext',
   name: 'My Extension',
@@ -343,7 +353,7 @@ token one time only.
 {
   "durableId": "3f2a…-uuid",
   "pubKey": "<coordinator Ed25519 public key, base64 SPKI>",
-  "tlsFingerprint": "<coordinator TLS cert SHA-256, hex, no colons>",
+  "tlsCertPem": "-----BEGIN CERTIFICATE-----\n…\n-----END CERTIFICATE-----\n",
   "burnKey": "-----BEGIN PRIVATE KEY-----\n…\n-----END PRIVATE KEY-----\n",
   "sig": "<base64 Ed25519 signature>"
 }
@@ -364,17 +374,41 @@ writes the trust file, and exits 0. Without the flag it serves as usual.
 
 ### The trust file and pinning
 
-The one-shot run writes `{coordinatorUrl, tlsFingerprint}` to
+The one-shot run writes `{coordinatorUrl, tlsCertPem}` to
 `<dataDir>/coordinator-trust.json` (mode `0600`). `createExtensionNode` reads
-that file when it receives no explicit fingerprint. The node **pins** the
-coordinator's TLS fingerprint, so there is no trust-on-first-use window. A
-mismatch is refused.
+that file when it receives no explicit certificate PEM. The node **pins** the
+coordinator's TLS certificate PEM as the `ca` value, so there is no
+trust-on-first-use window. A mismatch is refused.
+
+### Session keys (ADR 333)
+
+An extension's wire credential is a **session key**, exactly as for a beacon.
+When `coordinatorUrl` is `https:`, `createExtensionNode` mints an ephemeral
+Ed25519 key pair in memory, requests a CA signature over its CSR (`profile:
+'session'`), and presents the result as its mTLS client certificate. The
+ephemeral **private** key never touches the disk — there is no
+`node-client-cert.pem` cache any more.
+
+`createSessionKeyHolder` fills a mutable holder that both presentation paths
+read: the pinned HTTP fetch and the reverse-channel WebSocket options. The
+holder is started **before** the first registration and before the socket
+opens, so the key is in place from the first dial.
+
+**Renewal loop:** the node retries every 60 s until the coordinator issues a
+key, then renews every `min(span/4, 1 h)`. A renewed key is swapped into the
+holder and presents on the node's next connection — no restart and no forced
+reconnect (TLS validates the client cert at handshake only). A failed reissue
+keeps the previous key. On a **401** (the key was displaced or expired) the
+node reissues at once and keeps running. `stop()` clears the renewal timer.
+Over plain HTTP there is no client-cert presentation, so the holder does not
+start and the node claims its id instead (ADR 257).
 
 ## Constraints (v0)
 
-- **Local-only**: same host as the coordinator. Remote extensions are deferred
-  behind a future pre-approval token flow. Extensions connect to the
-  coordinator's **web port** (unencrypted, loopback-only); see
+- **Transport**: a remote extension connects to the coordinator's primary
+  (swarm) port, the same one a beacon uses, with mTLS and a pre-approval token
+  (ADR [258](../adr/258-pre-approval-tokens.md)). The unencrypted loopback web
+  port remains as the older transport for a node on the coordinator host; see
   [ADR 257](../adr/257-extension-node-web-port-transport.md) for the accepted
   risks of trusting a claimed node id on that port.
 - No sandbox for front-end bundles (same-origin, full page trust).

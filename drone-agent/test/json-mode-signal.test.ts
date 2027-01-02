@@ -60,6 +60,7 @@ describe('runJsonMode signal handling', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.useRealTimers();
     process.exitCode = 0;
   });
 
@@ -150,6 +151,36 @@ describe('runJsonMode signal handling', () => {
     }
 
     signalHandlers.get('SIGTERM')?.();
+    await running;
+
+    expect(process.exitCode).toBe(1);
+  });
+
+  it('returns and sets process.exitCode = 1 when the backstop fires on a turn that never settles', async () => {
+    vi.useFakeTimers();
+    const { signalHandlers } = captureSignalHandlers();
+    const { engine } = makeEngine(vi.fn());
+    let sendCalled = false;
+    const conversation = {
+      sendUserMessage: () => {
+        sendCalled = true;
+        return new Promise<string>(() => {});
+      },
+    };
+    readlineState.__state.lines.push(kickoffLine());
+
+    const running = runJsonMode(
+      conversation as unknown as Parameters<typeof runJsonMode>[0],
+      engine as unknown as Parameters<typeof runJsonMode>[1]
+    );
+
+    for (let i = 0; i < 200 && !sendCalled; i++) {
+      await vi.advanceTimersByTimeAsync(0);
+    }
+    expect(sendCalled).toBe(true);
+
+    signalHandlers.get('SIGTERM')?.();
+    await vi.advanceTimersByTimeAsync(3000);
     await running;
 
     expect(process.exitCode).toBe(1);

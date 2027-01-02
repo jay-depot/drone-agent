@@ -88,6 +88,12 @@ export type DroneLspServerState = {
   detail: string;
   lastError?: string;
   /**
+   * Absolute project root this server instance serves. A project-oriented
+   * server roots at the nearest project marker above the file it serves;
+   * an ambient server roots at the workspace root. Absent on legacy rows.
+   */
+  root?: string;
+  /**
    * Where the running command came from. `'path'` means the user's
    * installed binary on PATH; `'cache'` means the auto-installed copy
    * in `~/.cache/drone-agent/lsp/...`.

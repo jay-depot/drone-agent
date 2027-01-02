@@ -36,6 +36,13 @@ export {
 } from './skills.js';
 export type { CreateSkillOptions } from './skills.js';
 export {
+  createMacro,
+  getMacro,
+  listMacros,
+  updateMacro,
+  deleteMacro,
+} from './macros.js';
+export {
   registerBeacon,
   getBeacon,
   listBeacons,
@@ -60,6 +67,12 @@ export {
   burnPreApprovalToken,
 } from './pre-approval-tokens.js';
 export type { PreApprovalTokenRow } from './pre-approval-tokens.js';
+export {
+  getSessionKey,
+  setSessionKey,
+  clearSessionKey,
+} from './session-keys.js';
+export type { SessionKeyRow } from './session-keys.js';
 export {
   createBeaconSession,
   getBeaconSession,

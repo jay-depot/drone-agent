@@ -167,7 +167,7 @@ const systemPromptCommand: DroneSlashCommand = {
       lines.push(msg.content);
     }
     lines.push('');
-    lines.push('Footer System Messages:');
+    lines.push('Footer Messages:');
     for (const msg of footerMessages) {
       lines.push('────────────────────────────────────────');
       lines.push(msg.content);
@@ -199,6 +199,7 @@ const toolCommand: DroneSlashCommand = {
   command: '/tool',
   description:
     'Tool utilities: /tool mount <name>, /tool unmount <name>|--all, or run a tool directly: /tool <name> [<json-args>]',
+  subcommands: ['mount', 'unmount'],
   handler: async (ctx: DroneSlashCommandContext) => {
     const sub = ctx.args[0];
 
@@ -343,6 +344,7 @@ const debugCommand: DroneSlashCommand = {
   command: '/debug',
   description:
     'Enable or disable a debug subsystem: /debug enable|disable <name>',
+  subcommands: ['enable', 'disable'],
   handler: async (ctx: DroneSlashCommandContext) => {
     if (!ctx.conversation) {
       ctx.logger.warn(

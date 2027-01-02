@@ -65,6 +65,7 @@ async function createTempFile(
 
 function createMockServer() {
   return {
+    workspaceRoot: '',
     refreshIfNeeded: async () => {},
     markDirty: () => {},
     getDiagnostics: () => [],

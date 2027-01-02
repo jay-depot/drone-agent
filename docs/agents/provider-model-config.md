@@ -221,6 +221,28 @@ runs per-layer at parse time; an unset variable fails startup naming the
 variable and config path. Project-scope files must not define plaintext
 keys (loud warning); user scope and swarm underlays may.
 
+At startup, before any config layer is parsed, the agent loads an env file
+and sets each `KEY=VALUE` into `process.env`. The default path is
+`~/.drone-agent/env`; the `--env-file <path>` flag overrides it. A variable
+already set in the environment wins, so the loader never overwrites an
+exported value; a missing file is a no-op, and a malformed line is skipped
+with a warning. The first-run setup writes a chosen cloud API key to this
+file (mode `0600`, written atomically) and leaves the `${VAR}` template in
+the config file, so the config stays shareable and the next launch
+authenticates without a manual export. See ADR 327.
+
+The first-run wizard discovers the model catalog from the provider's own
+driver (`driver.discoverModels`) and shows a type-to-filter picker over the
+full catalog; a discovery failure falls back to a short seed list plus a
+freeform "type an exact id" escape. The chosen model is activated in the
+running session through `DroneConfigCapability.applyLive(partial)` (an
+in-process merge onto the live shared config, no disk), so no restart is
+needed. The live provider entry carries the LITERAL key (the in-memory entry
+bypasses `${VAR}` interpolation); the config file keeps the `${VAR}`
+template. The status bar and startup log show the full
+`<provider>/<model>` id via `DroneLlmCapability.getActiveModelFullId()`. See
+ADR 329.
+
 ## Scopes
 
 `providers` entries and `llm.modelRoles` are **banned in project-scope

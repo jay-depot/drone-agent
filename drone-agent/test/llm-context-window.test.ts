@@ -90,6 +90,8 @@ async function captureWindowCapability(options: {
     getCliFlags: () => ({}),
     requestElicitation: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
   };
 
   const loadedHooks: Array<() => Promise<void>> = [];
@@ -470,6 +472,8 @@ describe('broker context-window resolution', () => {
       getCliFlags: () => ({}),
       requestElicitation: () => undefined,
       listPlugins: () => [],
+      enablePlugin: async () => false,
+      resolvePluginEnableClosure: () => [],
     };
 
     await llmPlugin.register(registration);

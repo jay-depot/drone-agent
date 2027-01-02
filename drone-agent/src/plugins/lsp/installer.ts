@@ -437,9 +437,9 @@ async function extractTarball(
 ): Promise<void> {
   await mkdir(destination, { recursive: true });
   await extractTar({
+    input: tarball,
     cwd: destination,
     strip,
-    input: tarball,
   });
 }
 

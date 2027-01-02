@@ -4,6 +4,8 @@ export type {
   Skill,
   CreatePersonaRequest,
   CreateSkillRequest,
+  Macro,
+  CreateMacroRequest,
 } from 'drone-core';
 
 // === Beacon-specific types ===

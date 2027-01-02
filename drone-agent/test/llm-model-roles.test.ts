@@ -76,6 +76,8 @@ async function setupBroker(options: {
     getCliFlags: () => ({}),
     requestElicitation: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
   };
 
   await llmPlugin.register(registration);

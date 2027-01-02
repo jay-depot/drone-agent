@@ -5,9 +5,10 @@ import {
   DEFAULT_MAX_TOTAL_CHARS,
   splitMessage,
 } from '../split-message.js';
+import { MessageTooLargeError } from '../errors.js';
 import type { ICreateClientOpts } from 'matrix-js-sdk/lib/client.js';
 import { RoomEvent } from 'matrix-js-sdk';
-import { openGatewayDb } from '../store/db.js';
+import { openGatewayDb, migrateGatewayStateToAdapterKey } from '../store/db.js';
 import { SqliteCryptoStore } from '../store/sqlite-crypto-store.js';
 import { SqliteSyncStore } from '../store/sqlite-sync-store.js';
 import {
@@ -24,12 +25,62 @@ import type {
   DroneServiceAdapter,
   AdapterMessage,
   MarkdownRenderer,
+  MediaConfig,
 } from '../types.js';
+import {
+  DEFAULT_MAX_TURN_IMAGES,
+  DEFAULT_MEDIA_MAX_BYTES,
+} from '../image-cap.js';
+import {
+  OrderedEmitter,
+  MediaTooLargeError,
+  appendNotice,
+  attachmentMarker,
+  classifyAttachment,
+  downloadFailureNotice,
+  encryptedNotice,
+  fetchImageBytes,
+  tooLargeNotice,
+  type AttachmentClassification,
+  type MediaFetch,
+  type MatrixContentLike,
+  type MediaResponse,
+} from './matrix-media.js';
 
 // matrix-js-sdk types (imported dynamically to avoid hard dependency)
 type MatrixClient = import('matrix-js-sdk').MatrixClient;
 type MatrixEvent = import('matrix-js-sdk').MatrixEvent;
 type Room = import('matrix-js-sdk').Room;
+
+/**
+ * How long a single Matrix `m.typing` notification stays live, in ms. Matrix
+ * expires the indicator after this window, so the engine refreshes on a shorter
+ * interval (see TYPING_REFRESH_MS in engine.ts). One generous value beats the
+ * old 5 s flash that expired long before a 30-60 s turn ended.
+ */
+const TYPING_TIMEOUT_MS = 30_000;
+
+function isOversizeMatrixError(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) return false;
+  const candidate = err as { httpStatus?: unknown; errcode?: unknown };
+  return candidate.httpStatus === 413 || candidate.errcode === 'M_TOO_LARGE';
+}
+
+function oversizeDetails(err: unknown): {
+  code?: string;
+  message?: string;
+} {
+  const candidate = err as {
+    errcode?: unknown;
+    data?: { error?: unknown };
+    message?: unknown;
+  };
+  const code =
+    typeof candidate.errcode === 'string' ? candidate.errcode : undefined;
+  const upstream = candidate.data?.error ?? candidate.message;
+  const message = typeof upstream === 'string' ? upstream : undefined;
+  return { code, message };
+}
 
 /**
  * Configuration for the Matrix service adapter.
@@ -80,6 +131,11 @@ export interface MatrixAdapterConfig {
    * disable splitting.
    */
   maxMessageChars?: number;
+  /**
+   * Inbound media settings. The loader always supplies a complete block; the
+   * adapter fills defaults itself so direct construction (tests) still works.
+   */
+  media?: MediaConfig;
 }
 
 /**
@@ -103,6 +159,9 @@ export class MatrixServiceAdapter implements DroneServiceAdapter {
   private msgHandler: ((msg: AdapterMessage) => void) | null = null;
   private started = false;
   private db: GatewayDatabase | null = null;
+  private readonly media: MediaConfig;
+  private readonly mediaFetch: MediaFetch;
+  private readonly emitter: OrderedEmitter<AdapterMessage>;
   snapshotStore?: ContextSnapshotStore;
   outboundLedger?: OutboundLedgerHandle;
   wakeupStore?: ScheduledWakeupStore;
@@ -117,11 +176,21 @@ export class MatrixServiceAdapter implements DroneServiceAdapter {
   constructor(
     id: string,
     config: Record<string, unknown>,
-    markdownRenderer?: MarkdownRenderer
+    markdownRenderer?: MarkdownRenderer,
+    mediaFetch?: MediaFetch
   ) {
     this.id = id;
     this.config = config as unknown as MatrixAdapterConfig;
     this.markdownRenderer = markdownRenderer ?? new BasicMarkdownRenderer();
+    this.media = {
+      enabled: this.config.media?.enabled ?? false,
+      maxBytes: this.config.media?.maxBytes ?? DEFAULT_MEDIA_MAX_BYTES,
+      maxImages: this.config.media?.maxImages ?? DEFAULT_MAX_TURN_IMAGES,
+    };
+    this.mediaFetch = mediaFetch ?? (mxcUrl => this.defaultMediaFetch(mxcUrl));
+    this.emitter = new OrderedEmitter<AdapterMessage>(msg => {
+      this.msgHandler?.(msg);
+    });
   }
 
   onMessage(handler: (message: AdapterMessage) => void): void {
@@ -168,11 +237,12 @@ export class MatrixServiceAdapter implements DroneServiceAdapter {
         'Opening SQLite database for persistent sync store'
       );
       this.db = openGatewayDb(dataPath);
+      migrateGatewayStateToAdapterKey(this.db, this.id);
       clientOpts.store = new SqliteSyncStore(this.db);
       clientOpts.cryptoStore = new SqliteCryptoStore(this.db);
-      this.snapshotStore = createContextSnapshotStore(this.db);
-      this.outboundLedger = createOutboundLedger(this.db);
-      this.wakeupStore = createScheduledWakeupStore(this.db);
+      this.snapshotStore = createContextSnapshotStore(this.db, this.id);
+      this.outboundLedger = createOutboundLedger(this.db, this.id);
+      this.wakeupStore = createScheduledWakeupStore(this.db, this.id);
     }
 
     // Create the Matrix client
@@ -261,7 +331,14 @@ export class MatrixServiceAdapter implements DroneServiceAdapter {
 
     const content = event.getContent();
     const body: string = (content?.body as string) || '';
-    if (!body) return;
+    // An attachment alone still starts a turn (D8): only a message with
+    // neither body text nor an attachable image is dropped.
+    const attachment = this.media.enabled
+      ? classifyAttachment((content ?? {}) as MatrixContentLike)
+      : undefined;
+    const attachable = attachment?.kind === 'image';
+    const hasNotice = attachment?.kind === 'encrypted';
+    if (!body && !attachable && !hasNotice) return;
 
     const mentionIds = (
       content?.['m.mentions'] as { user_ids?: string[] } | undefined
@@ -302,17 +379,115 @@ export class MatrixServiceAdapter implements DroneServiceAdapter {
       event,
     });
 
-    // Emit the adapter message
-    this.msgHandler?.({
+    const base: AdapterMessage = {
       adapterId: this.id,
       conversationId,
+      conversationName: room.name || undefined,
       text: body,
       senderId: sender,
       senderName,
       conversationKind: isDM ? 'dm' : 'room',
       platformRef: event.getId(),
       mentionsBot,
-    });
+    };
+
+    if (hasNotice) {
+      base.text = appendNotice(base.text, encryptedNotice());
+    }
+
+    // With media disabled there is nothing to fetch and no ordering hazard, so
+    // emit synchronously exactly as before. With media enabled, enqueue on the
+    // per-conversation tail so a slow download cannot let a later message jump
+    // ahead of an earlier one (D14).
+    if (!this.media.enabled) {
+      this.msgHandler?.(base);
+      return;
+    }
+    this.emitter.push(conversationId, () =>
+      this.enrichWithMedia(base, attachment)
+    );
+  }
+
+  /**
+   * Resolve an event's attachment and return the message ready to emit. The
+   * E2EE and oversize notices are already folded into `text` by the caller or
+   * here; a download failure appends its own notice. Never throws: a media
+   * failure degrades to a text turn rather than dropping the message.
+   */
+  private async enrichWithMedia(
+    base: AdapterMessage,
+    attachment: AttachmentClassification | undefined
+  ): Promise<AdapterMessage> {
+    if (attachment?.kind !== 'image') return base;
+
+    const { maxBytes } = this.media;
+    if (
+      maxBytes > 0 &&
+      attachment.size !== undefined &&
+      attachment.size > maxBytes
+    ) {
+      return {
+        ...base,
+        text: appendNotice(
+          base.text,
+          tooLargeNotice(attachment.size, maxBytes)
+        ),
+      };
+    }
+
+    try {
+      const { data, bytes } = await fetchImageBytes(
+        this.mediaFetch,
+        attachment.mxcUrl,
+        maxBytes
+      );
+      return {
+        ...base,
+        text: appendNotice(
+          base.text,
+          attachmentMarker(1, attachment.mimeType, bytes)
+        ),
+        images: [{ mimeType: attachment.mimeType, data }],
+      };
+    } catch (err) {
+      const reason =
+        err instanceof MediaTooLargeError
+          ? `exceeds ${maxBytes} bytes`
+          : err instanceof Error
+            ? err.message
+            : String(err);
+      logger.warn(
+        { adapterId: this.id, err },
+        'Inbound image download failed; continuing as a text turn'
+      );
+      return {
+        ...base,
+        text: appendNotice(base.text, downloadFailureNotice(reason)),
+      };
+    }
+  }
+
+  /** Convert an `mxc://` URI to an authenticated HTTP download URL. */
+  private mxcUrlFor(mxcUrl: string): string {
+    const url = this.client?.mxcUrlToHttp(
+      mxcUrl,
+      undefined,
+      undefined,
+      undefined,
+      false,
+      true,
+      true
+    );
+    if (!url) throw new Error('could not resolve media URL');
+    return url;
+  }
+
+  /** Default byte fetch: the SDK's authenticated fetch, falling back to global. */
+  private async defaultMediaFetch(mxcUrl: string): Promise<MediaResponse> {
+    const url = this.mxcUrlFor(mxcUrl);
+    const response = this.client?.http?.fetch(url);
+    if (!response) throw new Error('Matrix client not started');
+    return response;
   }
 
   async sendMessage(
@@ -334,23 +509,6 @@ export class MatrixServiceAdapter implements DroneServiceAdapter {
     }
 
     const { roomId } = target;
-
-    // Send typing notification
-    try {
-      await this.client.sendTyping(roomId, true, 5000);
-    } catch {
-      // Typing notification is best-effort
-    }
-
-    // Send read receipt for the last event in this conversation
-    const lastEv = this.lastEvent.get(conversationId);
-    if (lastEv) {
-      try {
-        await this.client.sendReadReceipt(lastEv.event);
-      } catch {
-        // Read receipt is best-effort
-      }
-    }
 
     // Split BEFORE rendering so an HTML tag never breaks mid-chunk.
     const maxChars = this.config.maxMessageChars ?? DEFAULT_MAX_CHUNK_CHARS;
@@ -382,13 +540,12 @@ export class MatrixServiceAdapter implements DroneServiceAdapter {
           eventId = res?.event_id;
         }
       }
-    } finally {
-      // Stop typing notification
-      try {
-        await this.client.sendTyping(roomId, false, 0);
-      } catch {
-        // Best-effort
+    } catch (err) {
+      if (isOversizeMatrixError(err)) {
+        const { code, message } = oversizeDetails(err);
+        throw new MessageTooLargeError(this.id, conversationId, code, message);
       }
+      throw err;
     }
 
     return eventId;
@@ -407,6 +564,74 @@ export class MatrixServiceAdapter implements DroneServiceAdapter {
       maxChunkChars: maxChars,
       maxTotalChars: DEFAULT_MAX_TOTAL_CHARS,
     });
+  }
+
+  /**
+   * Set or clear the typing indicator for a conversation.
+   *
+   * Typing is an ephemeral `m.typing` event, not an `m.room.message`, so it can
+   * never re-enter the inbound path and cannot create a multi-bot loop.
+   * Best-effort: a failure here is cosmetic and must never fail a turn.
+   */
+  async setTyping(conversationId: string, on: boolean): Promise<void> {
+    if (!this.client) return;
+    const target = this.resolveTarget(conversationId);
+    if (!target) return;
+    try {
+      // A generous timeout means the engine refreshes far less often than the
+      // old 5 s flash, which expired long before a real 30-60 s turn ended.
+      await this.client.sendTyping(
+        target.roomId,
+        on,
+        on ? TYPING_TIMEOUT_MS : 0
+      );
+    } catch {
+      // Best-effort
+    }
+  }
+
+  /**
+   * Advance the read receipt for a conversation.
+   *
+   * Prefers the caller-supplied `platformRef` — the exact inbound event being
+   * processed — over `lastEvent`, which a rapid burst overwrites and which can
+   * go stale across a reconnect. Best-effort, like {@link setTyping}.
+   */
+  async sendReadReceipt(
+    conversationId: string,
+    platformRef?: string
+  ): Promise<void> {
+    if (!this.client) return;
+    const target = this.resolveTarget(conversationId);
+    if (!target) return;
+    try {
+      const event = this.findEvent(conversationId, target.roomId, platformRef);
+      if (event) await this.client.sendReadReceipt(event);
+    } catch {
+      // Best-effort
+    }
+  }
+
+  /**
+   * Locate the MatrixEvent to mark read: the live-timeline entry matching
+   * `platformRef` when it is still in memory, else the last event observed for
+   * the conversation. Null when neither is available.
+   */
+  private findEvent(
+    conversationId: string,
+    roomId: string,
+    platformRef?: string
+  ): MatrixEvent | null {
+    if (platformRef && this.client) {
+      const room = this.client.getRoom(roomId);
+      const timeline = room?.getLiveTimeline().getEvents();
+      if (timeline) {
+        for (let i = timeline.length - 1; i >= 0; i--) {
+          if (timeline[i].getId() === platformRef) return timeline[i];
+        }
+      }
+    }
+    return this.lastEvent.get(conversationId)?.event ?? null;
   }
 
   async stop(): Promise<void> {

@@ -8,15 +8,18 @@ import {
   type PreApprovalToken,
 } from '../src/pre-approval.js';
 
+const CERT_PEM =
+  '-----BEGIN CERTIFICATE-----\nabc123\n-----END CERTIFICATE-----';
+
 describe('pre-approval token helpers', () => {
   it('builds the token signature payload in schema order', () => {
     const payload = buildTokenSignaturePayload({
       durableId: 'id-1',
       pubKey: 'pub-1',
-      tlsFingerprint: 'fp-1',
+      tlsCertPem: 'pem-1',
       burnKey: 'burn-1',
     });
-    expect(payload).toBe('id-1:pub-1:fp-1:burn-1');
+    expect(payload).toBe('id-1:pub-1:pem-1:burn-1');
   });
 
   it('builds the redemption signature payload in schema order', () => {
@@ -34,7 +37,7 @@ describe('pre-approval token helpers', () => {
     const base = {
       durableId: 'durable-1',
       pubKey: coordinator.publicKey,
-      tlsFingerprint: 'abc123',
+      tlsCertPem: CERT_PEM,
       burnKey: burn.privateKeyPem,
     };
     const token: PreApprovalToken = {
@@ -53,7 +56,7 @@ describe('pre-approval token helpers', () => {
     const base = {
       durableId: 'durable-1',
       pubKey: coordinator.publicKey,
-      tlsFingerprint: 'abc123',
+      tlsCertPem: CERT_PEM,
       burnKey: burn.privateKeyPem,
     };
     const token: PreApprovalToken = {
@@ -62,7 +65,8 @@ describe('pre-approval token helpers', () => {
         coordinator.privateKeyPem,
         buildTokenSignaturePayload(base)
       ),
-      tlsFingerprint: 'tampered',
+      tlsCertPem:
+        '-----BEGIN CERTIFICATE-----\ntampered\n-----END CERTIFICATE-----',
     };
     expect(verifyPreApprovalToken(token)).toBe(false);
   });
@@ -74,7 +78,7 @@ describe('pre-approval token helpers', () => {
     const base = {
       durableId: 'durable-1',
       pubKey: coordinator.publicKey,
-      tlsFingerprint: 'abc123',
+      tlsCertPem: CERT_PEM,
       burnKey: burn.privateKeyPem,
     };
     const token: PreApprovalToken = {

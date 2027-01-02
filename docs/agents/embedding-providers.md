@@ -28,6 +28,7 @@ images therefore use `node:22-slim`, not `node:22-alpine`.
     "onnx": {
       "dtype": "q8",
       "device": "cpu",
+      "threadFraction": 0.5,
       "cacheDir": "/var/lib/drone-beacon/embedding-models",
     },
   },
@@ -38,6 +39,10 @@ images therefore use `node:22-slim`, not `node:22-alpine`.
   the model spec's `backends` map.
 - `OLLAMA_HOST` is a **deprecated** override. It feeds only the default config
   when the config file has no `embedding` block.
+- `onnx.threadFraction` sets the fraction of available CPU cores the ONNX
+  backend may use for intra-op parallelism. The default is 0.5. A value must be
+  in `(0, 1]`. This value is not part of the index fingerprint, so changing it
+  does not force a reindex.
 - Absent `embedding` block = `{ backend: 'onnx', model: 'nomic-embed-text-v1.5', onnx: { dtype: 'q8' } }`.
 
 ## Failure is fatal
@@ -91,15 +96,19 @@ search routes call `embedQuery`.
 
 ## Code layout
 
-| Path                                                 | Role                                            |
-| ---------------------------------------------------- | ----------------------------------------------- |
-| `drone-core/src/embedding-models.ts`                 | The registry and the spec type                  |
-| `drone-swarm-common/src/embedding/types.ts`          | The `EmbeddingBackend` seam                     |
-| `drone-swarm-common/src/embedding/backend-onnx.ts`   | The in-process ONNX backend                     |
-| `drone-swarm-common/src/embedding/backend-ollama.ts` | The Ollama backend                              |
-| `drone-swarm-common/src/embedding/provider.ts`       | Wraps a backend in the provider shape           |
-| `drone-swarm-common/src/embedding/fingerprint.ts`    | The index fingerprint                           |
-| `drone-swarm-common/src/embedding/configure.ts`      | Resolves the spec and builds the provider       |
-| `drone-beacon/src/embedding-init.ts`                 | Startup wiring + the `embedding_meta` reconcile |
+| Path                                           | Role                                            |
+| ---------------------------------------------- | ----------------------------------------------- |
+| `drone-core/src/embedding-models.ts`           | The registry and the spec type                  |
+| `drone-beacon/src/embedding/types.ts`          | The `EmbeddingBackend` seam                     |
+| `drone-beacon/src/embedding/backend-onnx.ts`   | The in-process ONNX backend                     |
+| `drone-beacon/src/embedding/backend-ollama.ts` | The Ollama backend                              |
+| `drone-beacon/src/embedding/provider.ts`       | Wraps a backend in the provider shape           |
+| `drone-beacon/src/embedding/fingerprint.ts`    | The index fingerprint                           |
+| `drone-beacon/src/embedding/configure.ts`      | Resolves the spec and builds the provider       |
+| `drone-beacon/src/embedding-init.ts`           | Startup wiring + the `embedding_meta` reconcile |
+
+The embedding module lives in `drone-beacon`, because the beacon is its only
+consumer. `EmbeddingConfig` stays in `drone-swarm-common/src/config-file.ts`,
+because `ServerConfigFile` uses it and the coordinator imports that type.
 
 See ADR 259 for the decision record.

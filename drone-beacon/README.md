@@ -30,28 +30,28 @@ pnpm start
 
 ## Command-Line Options
 
-| Option                              | Default                      | Description                                                        |
-| ----------------------------------- | ---------------------------- | ------------------------------------------------------------------ |
-| `--port`                            | 3457                         | Port to listen on                                                  |
-| `--host`                            | 127.0.0.1                    | Host to bind to                                                    |
-| `--config-dir`                      | ~/.drone-beacon              | Configuration directory                                            |
-| `--config-file`                     | -                            | Load settings from a JSON config file (flags override file values) |
-| `--db`                              | <config-dir>/drone-beacon.db | Path to SQLite database                                            |
-| `--coordinator-host`                | -                            | Coordinator host to connect to                                     |
-| `--coordinator-port`                | 3458                         | Coordinator port (defaults to beacon port + 1)                     |
-| `--coordinator-https`               | false                        | Use HTTPS for coordinator connection                               |
-| `--confirm-coordinator-fingerprint` | -                            | Confirm the coordinator's TLS fingerprint (TOFU) and exit          |
-| `--https`                           | false                        | Enable HTTPS server (or set BEACON_HTTPS env)                      |
-| `--no-https`                        | -                            | Disable HTTPS server (default)                                     |
-| `--id`                              | auto-generated               | Beacon ID                                                          |
-| `--name`                            | default-beacon               | Beacon name                                                        |
-| `--spawn-agent-path`                | drone-agent                  | Path to drone-agent binary                                         |
-| `--spawn-timeout-ms`                | 30000                        | Agent connection timeout (ms)                                      |
-| `--max-concurrent-spawns`           | 10                           | Max concurrent spawned agents                                      |
-| `--sync-interval-minutes`           | 5                            | Interval for periodic coordinator sync (minutes)                   |
-| `--rate-limit-max`                  | 1000                         | Max requests per IP per window                                     |
-| `--rate-limit-window-ms`            | 60000                        | Rate limit window in milliseconds                                  |
-| `--help`                            | -                            | Show help message                                                  |
+| Option                      | Default                      | Description                                                                      |
+| --------------------------- | ---------------------------- | -------------------------------------------------------------------------------- |
+| `--port`                    | 3457                         | Port to listen on                                                                |
+| `--host`                    | 127.0.0.1                    | Host to bind to                                                                  |
+| `--config-dir`              | ~/.drone-beacon              | Configuration directory                                                          |
+| `--config-file`             | -                            | Load settings from a JSON config file (flags override file values)               |
+| `--db`                      | <config-dir>/drone-beacon.db | Path to SQLite database                                                          |
+| `--coordinator-host`        | -                            | Coordinator host to connect to                                                   |
+| `--coordinator-port`        | 3456                         | Port of the coordinator to connect to                                            |
+| `--coordinator-https`       | true                         | Use HTTPS for the coordinator connection (disable with `--no-coordinator-https`) |
+| `--pre-approval-token-path` | -                            | Redeem a coordinator pre-approval token at startup                               |
+| `--https`                   | false                        | Enable HTTPS server (or set BEACON_HTTPS env)                                    |
+| `--no-https`                | -                            | Disable HTTPS server (default)                                                   |
+| `--id`                      | auto-generated               | Beacon ID                                                                        |
+| `--name`                    | default-beacon               | Beacon name                                                                      |
+| `--spawn-agent-path`        | drone-agent                  | Path to drone-agent binary                                                       |
+| `--spawn-timeout-ms`        | 30000                        | Agent connection timeout (ms)                                                    |
+| `--max-concurrent-spawns`   | 10                           | Max concurrent spawned agents                                                    |
+| `--sync-interval-minutes`   | 5                            | Interval for periodic coordinator sync (minutes)                                 |
+| `--rate-limit-max`          | 1000                         | Max requests per IP per window                                                   |
+| `--rate-limit-window-ms`    | 60000                        | Rate limit window in milliseconds                                                |
+| `--help`                    | -                            | Show help message                                                                |
 
 ## Configuration
 
@@ -257,3 +257,15 @@ Upon connection, agents should send a registration message:
 - **pino** - Logging
 - **drone-core** - Shared core types
 - **drone-swarm-common** - Shared TLS and wiki storage utilities
+
+## Native dependencies
+
+The beacon uses `better-sqlite3` and `sqlite-vec`. On some platforms these fall back to a source build, which needs a C/C++ toolchain. Linux users are highly recommended to have the C/C++ build tools for their distribution installed.
+
+The tree-sitter grammars and `web-tree-sitter` load as WebAssembly and need no compiler.
+
+The embedding backend (`onnx` or `ollama`) powers semantic search. The ONNX backend needs a glibc system and about 700 MB of disk space. If the backend fails to start, the beacon still starts and search is disabled. Set `embedding.enabled` to `false` to skip the setup entirely.
+
+## License
+
+MIT

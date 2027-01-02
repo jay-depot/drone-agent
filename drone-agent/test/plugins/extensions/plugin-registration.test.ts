@@ -32,6 +32,7 @@ function createCapture(): Capture {
       wsHandlers.set(type, handler);
       return () => wsHandlers.delete(type);
     },
+    sendWsFrame: () => true,
   };
 
   const registration: DronePluginRegistration = {
@@ -82,6 +83,8 @@ function createCapture(): Capture {
     getCliFlags: () => ({}),
     requestElicitation: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
   };
 
   return {

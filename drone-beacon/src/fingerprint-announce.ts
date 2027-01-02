@@ -10,8 +10,7 @@ let lastAnnounceAt = 0;
  * Announce the coordinator-fingerprint confirmation to the coordinator so its
  * approve gate unlocks. The coordinator side is idempotent. Skips when the
  * coordinator fingerprint is not trusted or the beacon is already approved;
- * otherwise throttled to one announce per REANNOUNCE_INTERVAL_MS unless
- * `force` (the explicit /trust-coordinator command bypasses the throttle).
+ * otherwise throttled to one announce per REANNOUNCE_INTERVAL_MS.
  */
 export function announceFingerprint(opts: { force?: boolean } = {}): void {
   if (!isCoordinatorTrusted() || isBeaconApproved()) {

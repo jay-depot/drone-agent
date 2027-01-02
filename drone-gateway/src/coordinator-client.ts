@@ -99,11 +99,13 @@ export class CoordinatorClient implements SwarmApi {
     status?: string;
     limit?: number;
     offset?: number;
+    includeArchived?: boolean;
   }): Promise<{ sessions: unknown[]; count: number }> {
     const params = new URLSearchParams();
     if (query?.status) params.set('status', query.status);
     if (query?.limit !== undefined) params.set('limit', String(query.limit));
     if (query?.offset !== undefined) params.set('offset', String(query.offset));
+    if (query?.includeArchived) params.set('includeArchived', '1');
     const qs = params.toString();
     const data = (await this.getJson(
       `/api/sessions${qs ? `?${qs}` : ''}`,

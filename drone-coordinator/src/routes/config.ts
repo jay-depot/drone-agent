@@ -1,14 +1,27 @@
 import type { FastifyInstance } from 'fastify';
 import {
+  checkDistributableMcpEntry,
   extractSecretRefs,
   isUnderlayAllowed,
   UNDERLAY_ALLOWLIST,
 } from 'drone-core';
 import * as db from '../db/index.js';
-import { maskSecretValue } from '../mask.js';
+import { maskMcpServerEntry, maskSecretValue } from '../mask.js';
 import { buildDistributionEntries } from '../config-resolve.js';
 import { notifyConfigChanged } from '../beacon-ws.js';
 import { logger } from '../logger.js';
+
+/**
+ * Mask a config value for a read endpoint. MCP server entries need a deeper
+ * walk than the top-level `maskSecretValue` (their credentials live inside
+ * `headers`, `env`, and `auth`).
+ */
+function maskForRead(key: string, value: string, secret: boolean): string {
+  if (key.startsWith('mcp.servers.')) {
+    return maskMcpServerEntry(value, secret);
+  }
+  return secret ? maskSecretValue(value) : value;
+}
 
 export default function configRoutes(app: FastifyInstance) {
   // List all config entries. Secret values are masked on read.
@@ -16,7 +29,7 @@ export default function configRoutes(app: FastifyInstance) {
     const entries = db.listCoordinatorConfig();
     return entries.map(entry => ({
       key: entry.key,
-      value: entry.secret ? maskSecretValue(entry.value) : entry.value,
+      value: maskForRead(entry.key, entry.value, entry.secret),
       secret: entry.secret,
       description: entry.description ?? null,
       updatedAt: entry.updatedAt,
@@ -33,7 +46,7 @@ export default function configRoutes(app: FastifyInstance) {
       }
       return {
         key: entry.key,
-        value: entry.secret ? maskSecretValue(entry.value) : entry.value,
+        value: maskForRead(entry.key, entry.value, entry.secret),
         secret: entry.secret,
         description: entry.description ?? null,
         updatedAt: entry.updatedAt,
@@ -107,6 +120,34 @@ export default function configRoutes(app: FastifyInstance) {
       }
     }
 
+    // mcp.servers.* entries are whole-entry units too, and only a
+    // streamable_http entry is distributable. Validate with the same shared
+    // rule the agent applies at underlay-ingest time, so a bad entry is
+    // refused here instead of being silently dropped by every agent.
+    if (
+      typeof value === 'string' &&
+      value.trim() !== '' &&
+      key.startsWith('mcp.servers.')
+    ) {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(value);
+      } catch (err) {
+        parsed = err;
+      }
+      if (parsed instanceof Error) {
+        return reply.code(400).send({
+          error: `Config key "${key}" must be a JSON object: ${parsed.message}`,
+        });
+      }
+      const check = checkDistributableMcpEntry(key, parsed);
+      if (!check.ok) {
+        return reply.code(400).send({
+          error: `Config key "${key}" is not distributable: ${check.reason}`,
+        });
+      }
+    }
+
     const existing = db.getCoordinatorConfig(key);
 
     // Reject references to stored secrets that do not (yet) exist.
@@ -141,7 +182,7 @@ export default function configRoutes(app: FastifyInstance) {
     notifyConfigChanged();
     return {
       key: entry.key,
-      value: entry.secret ? maskSecretValue(entry.value) : entry.value,
+      value: maskForRead(entry.key, entry.value, entry.secret),
       secret: entry.secret,
       description: entry.description ?? null,
       updatedAt: entry.updatedAt,

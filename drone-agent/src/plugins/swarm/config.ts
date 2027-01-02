@@ -2,7 +2,11 @@
  * Configuration types and helpers for the swarm plugin.
  */
 
-import { isUnderlayAllowed, transformEnvVars } from 'drone-core';
+import {
+  checkDistributableMcpEntry,
+  isUnderlayAllowed,
+  transformEnvVars,
+} from 'drone-core';
 import { deepSet } from '../config/helpers.js';
 
 export type UnderlayResolution =
@@ -11,15 +15,23 @@ export type UnderlayResolution =
 /**
  * Configuration for the swarm plugin.
  */
+import os from 'node:os';
+import path from 'node:path';
 export interface SwarmConfig {
   beaconHost?: string;
   beaconPort?: number;
   beaconUseHttps?: boolean;
+  beaconCertPath?: string;
   sessionId?: string;
 }
 
 export const DEFAULT_BEACON_HOST = 'localhost';
 export const DEFAULT_BEACON_PORT = 3457;
+export const DEFAULT_BEACON_CERT_PATH = path.join(
+  os.homedir(),
+  '.drone-beacon',
+  'beacon-cert.pem'
+);
 
 export type FlatUnderlayMap = Record<string, unknown>;
 
@@ -106,17 +118,27 @@ export class BeaconConfigInjector {
   private cachedConfig: Record<string, unknown> = {};
   private warnedUnparseableKeys = new Set<string>();
   private warnedUnresolvedKeys = new Set<string>();
+  private warnedInvalidKeys = new Set<string>();
   private readonly warn: (message: string) => void;
   private lastFetchedRows: Array<{ key: string; updatedAt: number }> = [];
+  private readonly fetchImpl: typeof fetch;
 
-  constructor(baseUrl: string, warn: (message: string) => void = () => {}) {
+  constructor(
+    baseUrl: string,
+    warn: (message: string) => void = () => {},
+    // Default defers to the global fetch at call time (not construction), so a
+    // test that spies on `global.fetch` after building the injector still sees
+    // its calls. Production passes the pinned `ctx.fetch` explicitly.
+    fetchImpl: typeof fetch = (...args) => fetch(...args)
+  ) {
     this.baseUrl = baseUrl;
     this.warn = warn;
+    this.fetchImpl = fetchImpl;
   }
 
   async inject(): Promise<Record<string, unknown>> {
     try {
-      const response = await fetch(`${this.baseUrl}/config`);
+      const response = await this.fetchImpl(`${this.baseUrl}/config`);
       if (!response.ok) {
         throw new Error(`Failed to fetch config: ${response.status}`);
       }
@@ -146,6 +168,18 @@ export class BeaconConfigInjector {
         }
         if (!isUnderlayAllowed(entry.key)) {
           continue;
+        }
+        if (entry.key.startsWith('mcp.servers.')) {
+          const check = checkDistributableMcpEntry(entry.key, parsed);
+          if (!check.ok) {
+            if (!this.warnedInvalidKeys.has(entry.key)) {
+              this.warnedInvalidKeys.add(entry.key);
+              this.warn(
+                `Dropping underlay entry "${entry.key}": ${check.reason}`
+              );
+            }
+            continue;
+          }
         }
         const resolution = resolveEnvTemplates(entry.key, parsed);
         if (!resolution.ok) {

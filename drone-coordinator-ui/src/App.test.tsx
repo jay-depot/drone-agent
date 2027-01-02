@@ -120,3 +120,44 @@ describe('App extension routes', () => {
     expect(screen.getByRole('link', { name: /Board/ })).toBeInTheDocument();
   });
 });
+
+describe('App macros navigation', () => {
+  it('shows a sidebar link for the macros page', async () => {
+    window.history.pushState({}, '', '/');
+    render(<App />);
+
+    const link = await screen.findByRole('link', { name: /Macros/ });
+    expect(link).toHaveAttribute('href', '/macros');
+  });
+
+  it('renders the macros page for the /macros route', async () => {
+    window.history.pushState({}, '', '/macros');
+    render(<App />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('heading', { name: 'Macros' })
+      ).toBeInTheDocument();
+    });
+  });
+});
+
+describe('App sidebar version', () => {
+  it('shows the coordinator version reported by /health, not a hardcoded value', async () => {
+    window.history.pushState({}, '', '/');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: unknown) =>
+        String(url) === '/health'
+          ? jsonResponse(200, { status: 'ok', version: '7.7.7' })
+          : jsonResponse(404, {})
+      )
+    );
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText('v7.7.7')).toBeInTheDocument();
+    });
+  });
+});

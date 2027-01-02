@@ -85,12 +85,8 @@ export function makePlainOutputEventHandler(options?: {
         output.write(`\x1b[32m✓ ${event.name}\x1b[0m\n`);
         break;
       case 'toolResultBatch':
-        // Flatten: emit individual tool result entries for each one
-        if (event.results) {
-          for (const result of event.results) {
-            output.write(`\x1b[32m✓ ${result.name}\x1b[0m\n`);
-          }
-        }
+        // No-op: the per-call `toolResult` events already cover every result,
+        // so flattening the batch here would double-emit.
         break;
       case 'error':
         output.write(`\x1b[31m✗ ${event.message}\x1b[0m\n`);

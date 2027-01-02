@@ -78,6 +78,8 @@ async function captureLlmPlugin(
     getCliFlags: () => ({}),
     requestElicitation: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
   };
 
   await llmPlugin.register(registration);
@@ -184,6 +186,27 @@ describe('llm plugin provider switching', () => {
     capability.registerDriver(makeDriver('ollama'));
     capability.activateProvider('ollama');
     expect(capability.getModel()).toBe('llama3.1');
+  });
+
+  it('getActiveModelFullId returns <provider>/<localId>', async () => {
+    const { capability, runLoadedHooks } = await captureLlmPlugin(
+      {
+        ollama: { protocol: 'ollama', models: ['llama3.1'] },
+        openrouter: {
+          protocol: 'openrouter',
+          models: ['anthropic/claude-3.5-sonnet'],
+        },
+      },
+      'openrouter/anthropic/claude-3.5-sonnet'
+    );
+
+    capability.registerDriver(makeDriver('ollama'));
+    capability.registerDriver(makeDriver('openrouter'));
+    await runLoadedHooks();
+
+    expect(capability.getActiveModelFullId()).toBe(
+      'openrouter/anthropic/claude-3.5-sonnet'
+    );
   });
 
   it('throws a clear error when provider id is unknown', async () => {

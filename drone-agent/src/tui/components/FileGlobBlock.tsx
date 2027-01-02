@@ -2,7 +2,14 @@ import { Text } from 'ink';
 import type { ReactNode } from 'react';
 import type { DroneColorScheme } from '../theme.js';
 import type { ToolRenderState } from 'drone-core';
-import { tryParseJson } from '../shared/format.js';
+import {
+  summarizeLines,
+  summarizeText,
+  tryParseJson,
+} from '../shared/format.js';
+
+/** Maximum match rows rendered in the tail block. */
+const MAX_GLOB_ROWS = 20;
 
 export function FileGlobBlock({
   state,
@@ -36,13 +43,22 @@ export function FileGlobBlock({
   if (!parsed) {
     return (
       <Text color={scheme.toolResult} wrap="wrap">
-        {`✓ ${result}`}
+        {`✓ ${summarizeText(result, MAX_GLOB_ROWS)}`}
       </Text>
     );
   }
 
   const pattern = typeof parsed.pattern === 'string' ? parsed.pattern : '';
   const matches = Array.isArray(parsed.matches) ? parsed.matches : [];
+  const totalMatches =
+    typeof parsed.totalMatches === 'number'
+      ? parsed.totalMatches
+      : matches.length;
+  const truncated = parsed.truncated === true || totalMatches > matches.length;
+  const { lines: matchLines } = summarizeLines(
+    matches.map(match => String(match)),
+    MAX_GLOB_ROWS
+  );
 
   const elements: ReactNode[] = [];
   elements.push(
@@ -51,8 +67,8 @@ export function FileGlobBlock({
     </Text>
   );
 
-  for (let i = 0; i < matches.length; i++) {
-    const match = String(matches[i]);
+  for (let i = 0; i < matchLines.length; i++) {
+    const match = matchLines[i];
     elements.push(
       <Text key={`match-${i}`} wrap="wrap">
         {match}
@@ -62,7 +78,9 @@ export function FileGlobBlock({
 
   elements.push(
     <Text key="count" color={scheme.info} wrap="wrap">
-      {`(${matches.length} match${matches.length === 1 ? '' : 'es'})`}
+      {`(${totalMatches} match${totalMatches === 1 ? '' : 'es'})${
+        truncated ? ' — truncated' : ''
+      }`}
     </Text>
   );
 

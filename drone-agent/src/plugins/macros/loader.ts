@@ -3,7 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import type { DroneLogger } from 'drone-core';
 import type { DroneMacroDefinition } from './types.js';
-import { parseMacroFile } from './parser.js';
+import { parseMacroFile } from 'drone-core';
 
 const MACRO_DIR = 'macros';
 const CONFIG_DIR = '.drone-agent';

@@ -33,6 +33,13 @@ export type DroneSearchConfig = {
   enabled: boolean;
   paths: DroneSearchPath[];
 };
+
+export type DroneFileConfig = {
+  /** Maximum number of matches returned by file__glob. Default 500. */
+  globMaxResults: number;
+  /** Maximum number of entries returned by file__list. Default 500. */
+  listMaxResults: number;
+};
 import { deepMerge, type MergeSpec } from './deep-merge.js';
 
 import type { DroneProviderConfig } from './provider-config-types.js';
@@ -99,6 +106,8 @@ export type DroneLlmConfig = {
    * may not pin role models that reference providers absent in that environment).
    */
   modelRoles?: Record<string, string>;
+  /** Stream reasoning and response text to the host. Default true. */
+  streaming?: boolean;
 };
 
 export type DroneOpenRouterModelConfig = {
@@ -181,12 +190,24 @@ export type DroneSessionConfig = {
    */
   announceToolRemovals?: boolean;
   /**
+   * When true (default), a user turn whose first word matches a registered
+   * slash-command name queues a one-shot advisory reminder telling the model
+   * the user may have forgotten the leading "/". Set false to silence it.
+   */
+  announceSlashCommandHints?: boolean;
+  /**
    * Maximum percentage of the context window that a single tool result
    * may consume. Results exceeding this threshold are truncated with a
    * note indicating the original size. Set to 0 to disable.
    * Default is 15.
    */
   maxToolResultTokensPercent?: number;
+  /**
+   * Maximum percentage of the context window that one batch of parallel tool
+   * results may consume. Results past this budget are omitted with a marker.
+   * Set to 0 to disable. Default is 30.
+   */
+  maxToolBatchTokensPercent?: number;
   /** Guardrail thresholds for broken responses, reasoning-only responses, and identical tool calls. */
   guardrail: DroneGuardrailConfig;
   /** Unified retry/classification policy for LLM chat() failures. */
@@ -341,6 +362,8 @@ export type DroneSwarmConfig = {
   beaconPort?: number;
   /** Whether to use HTTPS when connecting to the beacon. */
   beaconUseHttps?: boolean;
+  /** Path to the beacon's TLS certificate, used to pin it when the beacon is local. */
+  beaconCertPath?: string;
   /** Optional session ID override for this agent. */
   sessionId?: string;
 };
@@ -427,6 +450,21 @@ export type DroneMcpStdioServerConfig = {
   encoding?: 'content-length' | 'line-delimited';
 };
 
+export type DroneMcpOAuthConfig = {
+  /** Turn on the OAuth flow for this server. */
+  enabled: boolean;
+  /** Pre-registered client ID. Omit to register dynamically. */
+  clientId?: string;
+  /** Pre-registered client secret. Prefer an environment-variable template. */
+  clientSecret?: string;
+  /** Scopes to request. Space-separated joins into the scope parameter. */
+  scopes?: string[];
+  /** Fixed callback port. Overrides the derived port. */
+  callbackPort?: number;
+  /** Send the RFC 8707 resource parameter. Default true. */
+  resourceIndicator?: boolean;
+};
+
 export type DroneMcpStreamableHttpServerConfig = {
   transport: 'streamable_http';
   url: string;
@@ -441,6 +479,7 @@ export type DroneMcpStreamableHttpServerConfig = {
   maxListPages?: number;
   maxListItems?: number;
   compatibilityMode?: 'strict' | 'permissive';
+  auth?: DroneMcpOAuthConfig;
 };
 
 export type DroneMcpServerConfig =
@@ -497,6 +536,7 @@ export type DroneAgentConfig = {
   swarm: DroneSwarmConfig;
   search: DroneSearchConfig;
   tui: DroneTuiConfig;
+  file: DroneFileConfig;
 };
 
 export type PartialDroneAgentConfig = Partial<{
@@ -529,6 +569,7 @@ export type PartialDroneAgentConfig = Partial<{
   swarm: Partial<DroneSwarmConfig>;
   search: Partial<DroneSearchConfig>;
   tui?: Partial<DroneTuiConfig>;
+  file: Partial<DroneFileConfig>;
 }>;
 
 export type DroneConfigScope = 'default' | 'user' | 'project';
@@ -614,6 +655,7 @@ export function createDefaultAgentConfig(
     llm: {
       provider: 'ollama',
       modelRoles: {},
+      streaming: true,
     },
     providers: {},
     ollama: {
@@ -658,8 +700,10 @@ export function createDefaultAgentConfig(
       maxImageSizeBytes: 20 * 1024 * 1024,
       maxImagesPerMessage: 20,
       announceToolRemovals: true,
+      announceSlashCommandHints: true,
       promptOnToolIterationLimit: false,
       maxToolResultTokensPercent: 15,
+      maxToolBatchTokensPercent: 30,
       shutdownTimeoutMs: 30000,
       guardrail: {
         brokenResponses: { hintAfter: 2, maxHints: 2 },
@@ -765,6 +809,7 @@ export function createDefaultAgentConfig(
       enabled: false,
       paths: [],
     },
+    file: { globMaxResults: 500, listMaxResults: 500 },
     tui: {
       syntaxHighlighting: {
         colors: {

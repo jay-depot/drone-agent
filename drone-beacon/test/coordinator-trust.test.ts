@@ -1,149 +1,200 @@
-import { describe, expect, it, beforeEach, afterEach } from 'vitest';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { existsSync, unlinkSync } from 'node:fs';
+import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
   initCoordinatorTrust,
-  setPendingCoordinatorFingerprint,
-  confirmCoordinatorFingerprint,
+  getCoordinatorCertPem,
   isCoordinatorTrusted,
-  getTrustedCoordinatorFingerprint,
-  getPendingCoordinatorFingerprint,
-  getObservedCoordinatorFingerprint,
+  createApprovalHandler,
   setBeaconApproved,
-  setBeaconVerificationCode,
-  getBeaconVerificationCode,
+  isBeaconApproved,
   isSwarmReady,
   resetCoordinatorTrust,
 } from '../src/coordinator-trust.js';
+import { loadCoordinatorTrust } from 'drone-swarm-common';
 
-const FP = 'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899';
+const PEM = '-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----';
 
 describe('Coordinator Trust', () => {
   let configDir: string;
+  let certDir: string;
 
   beforeEach(async () => {
     resetCoordinatorTrust();
     configDir = await mkdtemp(
       path.join(os.tmpdir(), 'drone-beacon-coordinator-trust-')
     );
-    initCoordinatorTrust(configDir);
+    certDir = await mkdtemp(
+      path.join(os.tmpdir(), 'drone-coordinator-config-')
+    );
   });
 
   afterEach(async () => {
     await rm(configDir, { recursive: true, force: true });
+    await rm(certDir, { recursive: true, force: true });
   });
 
-  it('starts untrusted with no pending fingerprint', () => {
+  it('starts untrusted with no pinned certificate', async () => {
+    await initCoordinatorTrust({
+      configDir,
+      coordinatorUrl: 'https://10.0.0.5:3456',
+    });
     expect(isCoordinatorTrusted()).toBe(false);
-    expect(getPendingCoordinatorFingerprint()).toBeUndefined();
+    expect(getCoordinatorCertPem()).toBeUndefined();
     expect(isSwarmReady()).toBe(false);
   });
 
-  it('records a pending fingerprint on first connection without trusting it', async () => {
-    setPendingCoordinatorFingerprint(FP);
-    expect(isCoordinatorTrusted()).toBe(false);
-    expect(getPendingCoordinatorFingerprint()).toBe(FP);
-    // Pending file written, trusted file not
-    expect(
-      existsSync(
-        path.join(configDir, 'coordinator-tls-fingerprint.pending.txt')
-      )
-    ).toBe(true);
-    expect(
-      existsSync(path.join(configDir, 'coordinator-tls-fingerprint.txt'))
-    ).toBe(false);
-  });
-
-  it('confirms a matching pending fingerprint and promotes it to trusted', async () => {
-    setPendingCoordinatorFingerprint(FP);
-    const ok = confirmCoordinatorFingerprint(FP);
-    expect(ok).toBe(true);
-    expect(isCoordinatorTrusted()).toBe(true);
-    expect(getTrustedCoordinatorFingerprint()).toBe(FP);
-    expect(getPendingCoordinatorFingerprint()).toBeUndefined();
-    // Trusted file written, pending file removed
-    expect(
-      existsSync(path.join(configDir, 'coordinator-tls-fingerprint.txt'))
-    ).toBe(true);
-    expect(
-      existsSync(
-        path.join(configDir, 'coordinator-tls-fingerprint.pending.txt')
-      )
-    ).toBe(false);
-  });
-
-  it('rejects a non-matching fingerprint', async () => {
-    setPendingCoordinatorFingerprint(FP);
-    const ok = confirmCoordinatorFingerprint(
-      'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff'
+  it('reads the pinned PEM from the shared trust file', async () => {
+    await writeFile(
+      path.join(configDir, 'coordinator-trust.json'),
+      JSON.stringify({
+        coordinatorUrl: 'https://10.0.0.5:3456',
+        tlsCertPem: PEM,
+      })
     );
-    expect(ok).toBe(false);
-    expect(isCoordinatorTrusted()).toBe(false);
-    expect(getPendingCoordinatorFingerprint()).toBe(FP);
-  });
-
-  it('rejects confirmation when there is no pending fingerprint', () => {
-    const ok = confirmCoordinatorFingerprint(FP);
-    expect(ok).toBe(false);
-    expect(isCoordinatorTrusted()).toBe(false);
-  });
-
-  it('loads a persisted trusted fingerprint from disk', async () => {
-    setPendingCoordinatorFingerprint(FP);
-    confirmCoordinatorFingerprint(FP);
-    // Re-init from disk (simulating a restart)
-    initCoordinatorTrust(configDir);
+    await initCoordinatorTrust({
+      configDir,
+      coordinatorUrl: 'https://10.0.0.5:3456',
+    });
     expect(isCoordinatorTrusted()).toBe(true);
-    expect(getTrustedCoordinatorFingerprint()).toBe(FP);
+    expect(getCoordinatorCertPem()).toBe(PEM);
   });
 
-  it('loads a persisted pending fingerprint from disk', async () => {
-    setPendingCoordinatorFingerprint(FP);
-    // Re-init from disk (simulating a restart before confirmation)
-    initCoordinatorTrust(configDir);
+  it('reads the local coordinator certificate and persists it', async () => {
+    await writeFile(path.join(certDir, 'coordinator-cert.pem'), PEM);
+    await initCoordinatorTrust({
+      configDir,
+      coordinatorUrl: 'https://127.0.0.1:3456',
+      coordinatorHost: '127.0.0.1',
+      coordinatorCertDir: certDir,
+    });
+    expect(isCoordinatorTrusted()).toBe(true);
+    expect(getCoordinatorCertPem()).toBe(PEM);
+    const stored = await loadCoordinatorTrust(configDir);
+    expect(stored?.tlsCertPem).toBe(PEM);
+  });
+
+  it('reads the coordinator certificate for a local non-loopback address', async () => {
+    await writeFile(path.join(certDir, 'coordinator-cert.pem'), PEM);
+    const spy = vi.spyOn(os, 'networkInterfaces').mockReturnValue({
+      eth0: [
+        {
+          address: '192.168.50.10',
+          netmask: '255.255.255.0',
+          family: 'IPv4',
+          mac: '00:00:00:00:00:00',
+          internal: false,
+          cidr: '192.168.50.10/24',
+        },
+      ],
+    });
+    try {
+      await initCoordinatorTrust({
+        configDir,
+        coordinatorUrl: 'https://192.168.50.10:3456',
+        coordinatorHost: '192.168.50.10',
+        coordinatorCertDir: certDir,
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(isCoordinatorTrusted()).toBe(true);
+    expect(getCoordinatorCertPem()).toBe(PEM);
+  });
+
+  it('does not read the coordinator certificate for a remote host', async () => {
+    await writeFile(path.join(certDir, 'coordinator-cert.pem'), PEM);
+    await initCoordinatorTrust({
+      configDir,
+      coordinatorUrl: 'https://10.0.0.5:3456',
+      coordinatorHost: '10.0.0.5',
+      coordinatorCertDir: certDir,
+    });
     expect(isCoordinatorTrusted()).toBe(false);
-    expect(getPendingCoordinatorFingerprint()).toBe(FP);
+    expect(getCoordinatorCertPem()).toBeUndefined();
   });
 
-  it('returns the observed fingerprint (trusted when confirmed, else pending)', () => {
-    // Pending only
-    setPendingCoordinatorFingerprint(FP);
-    expect(getObservedCoordinatorFingerprint()).toBe(FP);
-
-    // After confirmation, returns the trusted value
-    confirmCoordinatorFingerprint(FP);
-    expect(getObservedCoordinatorFingerprint()).toBe(FP);
+  it('does not read the coordinator certificate for a hostname', async () => {
+    await writeFile(path.join(certDir, 'coordinator-cert.pem'), PEM);
+    await initCoordinatorTrust({
+      configDir,
+      coordinatorUrl: 'https://localhost:3456',
+      coordinatorHost: 'localhost',
+      coordinatorCertDir: certDir,
+    });
+    expect(isCoordinatorTrusted()).toBe(false);
+    expect(getCoordinatorCertPem()).toBeUndefined();
   });
 
-  it('stores and retrieves the beacon verification code in memory', () => {
-    expect(getBeaconVerificationCode()).toBeUndefined();
-    setBeaconVerificationCode('acorn-badge-cabin-daisy');
-    expect(getBeaconVerificationCode()).toBe('acorn-badge-cabin-daisy');
-  });
-
-  it('gates swarm readiness on both fingerprint confirmation and beacon approval', () => {
-    // Fingerprint confirmed but beacon not approved
-    setPendingCoordinatorFingerprint(FP);
-    confirmCoordinatorFingerprint(FP);
-    expect(isSwarmReady()).toBe(false);
-
-    // Both satisfied
-    setBeaconApproved(true);
-    expect(isSwarmReady()).toBe(true);
-
-    // Beacon approved but fingerprint not confirmed
-    unlinkSync(path.join(configDir, 'coordinator-tls-fingerprint.txt'));
-    resetCoordinatorTrust();
-    initCoordinatorTrust(configDir);
+  it('gates swarm readiness on both a pinned certificate and beacon approval', async () => {
     setBeaconApproved(true);
     expect(isSwarmReady()).toBe(false);
 
-    // Reverse order (approve first, then confirm)
-    setPendingCoordinatorFingerprint(FP);
-    expect(isSwarmReady()).toBe(false);
-    confirmCoordinatorFingerprint(FP);
+    await writeFile(path.join(certDir, 'coordinator-cert.pem'), PEM);
+    await initCoordinatorTrust({
+      configDir,
+      coordinatorUrl: 'https://127.0.0.1:3456',
+      coordinatorHost: '127.0.0.1',
+      coordinatorCertDir: certDir,
+    });
     expect(isSwarmReady()).toBe(true);
+    expect(isBeaconApproved()).toBe(true);
+
+    setBeaconApproved(false);
+    expect(isSwarmReady()).toBe(false);
+  });
+});
+
+describe('createApprovalHandler', () => {
+  let approved: boolean;
+  let setApproved: (v: boolean) => void;
+  let isApproved: () => boolean;
+  let onApproved: ReturnType<typeof vi.fn<() => void>>;
+
+  beforeEach(() => {
+    approved = false;
+    setApproved = v => {
+      approved = v;
+    };
+    isApproved = () => approved;
+    onApproved = vi.fn<() => void>();
+  });
+
+  function handler() {
+    return createApprovalHandler({ setApproved, isApproved, onApproved });
+  }
+
+  it('pulls once when approval lands, so the gate opening and the data landing are one event', () => {
+    const set = handler();
+    expect(onApproved).not.toHaveBeenCalled();
+
+    set(true);
+
+    expect(approved).toBe(true);
+    expect(onApproved).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not pull on a rejection', () => {
+    const set = handler();
+    set(false);
+    expect(approved).toBe(false);
+    expect(onApproved).not.toHaveBeenCalled();
+  });
+
+  it('does not re-pull when approval is re-asserted, so a poller cannot restart the sync each tick', () => {
+    const set = handler();
+    set(true);
+    set(true);
+    set(true);
+    expect(onApproved).toHaveBeenCalledTimes(1);
+  });
+
+  it('pulls again only after approval has been lost and regained', () => {
+    const set = handler();
+    set(true);
+    set(false);
+    set(true);
+    expect(onApproved).toHaveBeenCalledTimes(2);
   });
 });

@@ -2,8 +2,9 @@ import { logger } from '../logger.js';
 import type { AdapterMessage } from '../types.js';
 import type { SurfaceFactory } from './types.js';
 import type { ScheduledWakeup } from '../store/gateway-state-store.js';
-import { SessionLifecycle } from './lifecycle.js';
+import { SessionLifecycle, type LifecycleSendOptions } from './lifecycle.js';
 import {
+  AGENT_RESTART_NOTICE,
   OUTBOUND_LEDGER_PREAMBLE,
   composeSystemReminder,
   formatOutboundPost,
@@ -15,6 +16,7 @@ import {
   DEFAULT_WAKEUP_TICK_MS,
   MAX_WAKEUP_ATTEMPTS,
 } from '../schedule/constants.js';
+import { capImages, turnImageOmissionMarker } from '../image-cap.js';
 import {
   WAKE_INSTRUCTION,
   buildWakePrompt,
@@ -95,16 +97,31 @@ export const createPersonaAssignmentSurface: SurfaceFactory = (
     mentioned: boolean
   ): Promise<{ response: string | null; handled: boolean }> {
     const { text: preamble, ids } = buildPreamble();
-    const text = preamble + messages.map(formatChatTurn).join('\n');
+    // Lead the turn with the conversation's human-readable name when the
+    // adapter supplies one (BUG-011): the agent otherwise sees only the raw
+    // room ID and cannot tell "Council" from any other room.
+    const convName = messages[0]?.conversationName?.trim();
+    const text =
+      (convName ? `[conversation: ${convName}]\n` : '') +
+      preamble +
+      messages.map(formatChatTurn).join('\n');
+    const mergedImages = messages.flatMap(m => m.images ?? []);
+    const { images, omitted } = capImages(mergedImages, ctx.maxTurnImages);
+    const turnText =
+      omitted > 0 ? `${text}\n${turnImageOmissionMarker(omitted)}` : text;
     const kind = messages[0]?.conversationKind ?? 'dm';
     const reminder = composeSystemReminder(mode, kind, mentioned);
+    const sendOpts: LifecycleSendOptions = {};
+    if (reminder) sendOpts.systemReminder = reminder;
+    if (images.length > 0) sendOpts.images = images;
+    if (mode === 'active' || (mode === 'passive' && mentioned)) {
+      sendOpts.onRestart = () =>
+        ctx.postMessage(conversationId, AGENT_RESTART_NOTICE);
+    }
 
     let reply: string | null;
     try {
-      reply = await lifecycle.send(
-        text,
-        reminder ? { systemReminder: reminder } : undefined
-      );
+      reply = await lifecycle.send(turnText, sendOpts);
     } catch (err) {
       logger.error(
         { err, conversationId, personaId },
@@ -176,6 +193,7 @@ export const createPersonaAssignmentSurface: SurfaceFactory = (
     try {
       reply = await lifecycle.send(prompt, {
         systemReminder: WAKE_INSTRUCTION,
+        onRestart: () => ctx.postMessage(conversationId, AGENT_RESTART_NOTICE),
       });
     } catch (err) {
       logger.warn(
@@ -200,13 +218,26 @@ export const createPersonaAssignmentSurface: SurfaceFactory = (
       await ctx.postMessage(conversationId, reply!.trim());
   }
 
-  /** Fire every due wake-up, oldest first. Serialized by the lifecycle tail. */
+  /**
+   * Fire every due wake-up, oldest first. Each row is claimed before its turn
+   * runs, so an overlapping tick skips a row a previous tick already holds.
+   */
   async function fireDue(): Promise<void> {
     const store = ctx.wakeupStore;
     if (!store || disposed) return;
     const due = store.due(conversationId, Date.now());
     for (const w of due) {
-      await runWake(w);
+      if (!store.claim(w.id)) continue;
+      try {
+        await runWake(w);
+      } catch (err) {
+        logger.error(
+          { err, conversationId, wakeupId: w.id },
+          'wake-up run failed unexpectedly'
+        );
+      } finally {
+        store.release(w.id);
+      }
     }
   }
 
@@ -245,7 +276,7 @@ export const createPersonaAssignmentSurface: SurfaceFactory = (
   }
 
   return {
-    id: `persona-assignment-${conversationId}`,
+    id: `persona-assignment-${ctx.adapterId}-${conversationId}`,
     type: 'persona-assignment',
     handleMessage: (msg: AdapterMessage) => ingest([msg]),
     handleBatch: (messages: AdapterMessage[]) => ingest(messages),

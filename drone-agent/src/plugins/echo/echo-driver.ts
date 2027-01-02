@@ -24,6 +24,15 @@ function toEchoMessage(msg: { role: string; content: string }): EchoMessage {
   };
 }
 
+/** Split text into fixed-size pieces so the echo driver can stream deltas. */
+function chunkText(text: string, size: number): string[] {
+  const pieces: string[] = [];
+  for (let i = 0; i < text.length; i += size) {
+    pieces.push(text.slice(i, i + size));
+  }
+  return pieces;
+}
+
 export const echoParameterSchema = {
   parameters: {
     temperature: { type: 'number' },
@@ -90,6 +99,12 @@ export function createEchoProvider(config: EchoDriverConfig) {
         throw new DroneLlmError('Echo provider returned no choices', {
           retryable: false,
         });
+      }
+
+      if (request.onDelta && choice.message.content) {
+        for (const piece of chunkText(choice.message.content, 8)) {
+          request.onDelta({ channel: 'content', text: piece });
+        }
       }
 
       return {

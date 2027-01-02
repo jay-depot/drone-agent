@@ -41,6 +41,8 @@ export class ToolRegistry {
         inputSchema: entry.definition.inputSchema,
         defaultHidden: entry.definition.defaultHidden,
         alwaysVisible: entry.definition.alwaysVisible,
+        defaultMounted: entry.definition.defaultMounted,
+        preventUnmount: entry.definition.preventUnmount,
       });
     }
     return result;
@@ -104,6 +106,8 @@ export class ToolRegistry {
           inputSchema: entry.definition.inputSchema,
           defaultHidden: entry.definition.defaultHidden,
           alwaysVisible: entry.definition.alwaysVisible,
+          defaultMounted: entry.definition.defaultMounted,
+          preventUnmount: entry.definition.preventUnmount,
         });
       }
     }
@@ -147,6 +151,8 @@ export class ToolRegistry {
         inputSchema: entry.definition.inputSchema,
         defaultHidden: entry.definition.defaultHidden,
         alwaysVisible: entry.definition.alwaysVisible,
+        defaultMounted: entry.definition.defaultMounted,
+        preventUnmount: entry.definition.preventUnmount,
       });
     }
     return result;

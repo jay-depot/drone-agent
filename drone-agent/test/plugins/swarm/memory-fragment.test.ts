@@ -11,6 +11,7 @@ const capability: DroneSwarmCapability = {
   getBeaconUrl: () => 'http://beacon:3457',
   registerWsHandler: () => () => {},
   getAgentId: () => 'agent-1',
+  sendWsFrame: () => true,
 };
 
 function baseConfig(enabled = true): DroneSwarmMemoryConfig {

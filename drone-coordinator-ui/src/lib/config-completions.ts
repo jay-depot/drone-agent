@@ -11,6 +11,7 @@ export const ALLOWLIST_PATTERNS = [
   'compaction.enabled',
   'compaction.strategy',
   'session.guardrail.*',
+  'mcp.servers.*',
 ];
 
 /**

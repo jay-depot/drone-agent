@@ -1,10 +1,13 @@
 import type { DroneSlashCommandSessionManager } from 'drone-core';
+import { capToolResultContent } from '../runtime/cap-tool-result.js';
 
 export type SyntheticToolExchange = {
   toolName: string;
   toolCallId: string;
   arguments?: Record<string, unknown>;
   content: string;
+  /** Token budget for the result content. 0 or undefined means no cap. */
+  maxTokens?: number;
 };
 
 /**
@@ -26,5 +29,9 @@ export function appendSyntheticToolExchange(
       arguments: exchange.arguments ?? {},
     },
   ]);
-  sessionManager.appendToolResult(toolName, content, toolCallId);
+  sessionManager.appendToolResult(
+    toolName,
+    capToolResultContent(content, exchange.maxTokens ?? 0),
+    toolCallId
+  );
 }

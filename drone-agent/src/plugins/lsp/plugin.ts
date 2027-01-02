@@ -37,6 +37,20 @@ export function filePathFromToolCall(
     : undefined;
 }
 
+/**
+ * Render one `lsp-status` line. A server rooted away from the workspace
+ * (a project-oriented server serving another project) shows its root in
+ * parentheses so the model can tell instances apart.
+ */
+export function formatServerStatusLine(
+  state: { language: string; status: string; root?: string },
+  workspaceRoot: string
+): string {
+  const rootSuffix =
+    state.root && state.root !== workspaceRoot ? ` (${state.root})` : '';
+  return `${state.language}: ${state.status}${rootSuffix}`;
+}
+
 export const lspPlugin: DronePlugin = {
   metadata: {
     id: 'lsp',
@@ -63,7 +77,9 @@ export const lspPlugin: DronePlugin = {
         const parts: string[] = [];
 
         if (states.length > 0) {
-          const serverLines = states.map(s => `${s.language}: ${s.status}`);
+          const serverLines = states.map(s =>
+            formatServerStatusLine(s, server.workspaceRoot)
+          );
           parts.push(`# LSP Servers\n\n${serverLines.join('\n')}`);
         }
 

@@ -4,7 +4,10 @@ import {
   toToolResultContent,
   type DronePluginRegistration,
 } from 'drone-core';
-import { lspPlugin } from '../src/plugins/lsp/plugin.js';
+import {
+  lspPlugin,
+  formatServerStatusLine,
+} from '../src/plugins/lsp/plugin.js';
 import { silentLogger } from './helpers.js';
 
 /** Register the LSP plugin and return a name -> execute map. */
@@ -52,6 +55,8 @@ function captureLspTools(): Map<
     getCliFlags: () => ({}),
     requestElicitation: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
   };
   lspPlugin.register(registration);
   return tools;
@@ -114,6 +119,8 @@ describe('lsp plugin integration', () => {
       getCliFlags: () => ({}),
       requestElicitation: () => undefined,
       listPlugins: () => [],
+      enablePlugin: async () => false,
+      resolvePluginEnableClosure: () => [],
     };
 
     await lspPlugin.register(registration);
@@ -124,5 +131,32 @@ describe('lsp plugin integration', () => {
     expect(
       fragments.find(fragment => fragment.key === 'lsp-diagnostics')?.phase
     ).toBe('footer');
+  });
+
+  it('shows the root for a server rooted away from the workspace', () => {
+    expect(
+      formatServerStatusLine(
+        { language: 'typescript', status: 'connected', root: '/proj/a' },
+        '/workspace'
+      )
+    ).toBe('typescript: connected (/proj/a)');
+  });
+
+  it('omits the root for a server rooted at the workspace', () => {
+    expect(
+      formatServerStatusLine(
+        { language: 'yaml', status: 'connected', root: '/workspace' },
+        '/workspace'
+      )
+    ).toBe('yaml: connected');
+  });
+
+  it('omits the root when none is recorded', () => {
+    expect(
+      formatServerStatusLine(
+        { language: 'toml', status: 'error' },
+        '/workspace'
+      )
+    ).toBe('toml: error');
   });
 });

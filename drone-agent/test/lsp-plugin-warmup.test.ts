@@ -84,6 +84,8 @@ function registerWithCapture(config: DroneLspConfig, warns: string[]) {
     getCliFlags: () => ({}),
     requestElicitation: () => undefined,
     listPlugins: () => [],
+    enablePlugin: async () => false,
+    resolvePluginEnableClosure: () => [],
   };
   lspPlugin.register(registration);
   return hooks;

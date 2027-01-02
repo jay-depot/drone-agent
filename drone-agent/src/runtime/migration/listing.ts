@@ -13,7 +13,8 @@ import {
   getPrinciplesDir,
 } from './paths.js';
 import { getBeaconUrl } from './helpers.js';
-import { getBeaconEndpoint } from './beacon-client.js';
+import { getBeaconEndpoint, type BeaconConnection } from './beacon-client.js';
+import { scanLocalMacros } from './macros.js';
 import { extractFrontmatterField } from './frontmatter.js';
 import type { AssetType, LocalScope, SwarmScope, AssetInfo } from './types.js';
 
@@ -215,18 +216,30 @@ export async function listLocalPrinciples(
   return assets;
 }
 
+/** List all local macros in a given scope. The id comes from the file body. */
+export async function listLocalMacros(scope: LocalScope): Promise<AssetInfo[]> {
+  const macros = await scanLocalMacros(scope);
+  return macros.map(m => ({
+    type: 'macro',
+    id: m.id,
+    scope,
+    name: `/${m.id}`,
+    description: m.description,
+    filePath: m.filePath,
+  }));
+}
+
 /**
  * List all assets from a beacon (local + proxied coordinator).
  */
 export async function listBeaconAssets(
   type: AssetType,
-  beaconHost?: string,
-  beaconPort?: number
+  conn: BeaconConnection
 ): Promise<AssetInfo[]> {
-  const baseUrl = getBeaconUrl(beaconHost, beaconPort);
+  const baseUrl = getBeaconUrl(conn.host, conn.port, conn.useHttps);
   const endpoint = getBeaconEndpoint(type);
   try {
-    const res = await fetch(`${baseUrl}${endpoint}`);
+    const res = await (conn.fetchImpl ?? fetch)(`${baseUrl}${endpoint}`);
     if (!res.ok) return [];
     const data = (await res.json()) as Array<Record<string, unknown>>;
     return data.map((item: Record<string, unknown>) => ({

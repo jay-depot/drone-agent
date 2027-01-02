@@ -42,7 +42,20 @@ describe('mapDiscoveredModel', () => {
       contextWindow: 1048576,
       maxOutputTokens: 64000,
       hasVision: true,
+      supportsTools: true,
     });
+  });
+
+  it('sets supportsTools only when the tools parameter is advertised', () => {
+    expect(
+      mapDiscoveredModel({ id: 'a', supported_parameters: ['tools'] })
+        .supportsTools
+    ).toBe(true);
+    expect(
+      'supportsTools' in
+        mapDiscoveredModel({ id: 'b', supported_parameters: ['max_tokens'] })
+    ).toBe(false);
+    expect('supportsTools' in mapDiscoveredModel({ id: 'c' })).toBe(false);
   });
 
   it('omits nullable max_completion_tokens entirely', () => {
