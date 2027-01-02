@@ -370,6 +370,7 @@ export type {
   DroneSessionEndedEvent,
 } from './extension-types.js';
 export { EXTENSION_PROTOCOL_VERSION } from './extension-types.js';
+export { isCapabilityCallableBy } from './extension-types.js';
 
 // ── Plugin system types ──────────────────────────────────────────────
 

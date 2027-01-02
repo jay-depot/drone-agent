@@ -425,6 +425,42 @@ describe('memoryPlugin', () => {
     expect(recalled!.value).toBe('unchanged body');
   });
 
+  it('edit tool reports partial:true with diff + summary when one hunk fails', async () => {
+    const { registration, captured } = createMockRegistration();
+    await memoryPlugin.register(registration);
+
+    const cap = captured.capabilities.get('memory') as DroneMemoryCapability;
+    await cap.store('partial', 'alpha\nbeta\ngamma');
+
+    const manageTool = captured.tools.find(t => t.name === 'manage')!;
+    const result = await manageTool.execute({
+      action: 'edit',
+      key: 'partial',
+      diff: [
+        '@@ -1,1 +1,1 @@',
+        '-alpha',
+        '+ALPHA',
+        '@@ -99,1 +99,1 @@',
+        '-nonexistent_line',
+        '+other',
+      ].join('\n'),
+    });
+    const parsed = JSON.parse(toToolResultContent(result));
+    expect(parsed.success).toBe(true);
+    expect(parsed.partial).toBe(true);
+    expect(parsed.appliedHunks).toBe(1);
+    expect(parsed.failedHunks).toBe(1);
+    expect(parsed.diff).toBeDefined();
+    expect(parsed.summary).toBeDefined();
+    expect(parsed.key).toBe('partial');
+    expect(parsed.error).toContain('failed to apply');
+
+    // The write landed: the successful hunk is on disk.
+    const recalled = await cap.recall('partial');
+    expect(recalled!.value).toContain('ALPHA');
+    expect(recalled!.value).toContain('beta');
+  });
+
   it('serializes concurrent edits to the same key', async () => {
     const { registration, captured } = createMockRegistration();
     await memoryPlugin.register(registration);

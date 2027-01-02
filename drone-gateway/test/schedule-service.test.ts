@@ -1,14 +1,16 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ScheduleService,
   type ScheduleNodeHandle,
 } from '../src/schedule/service.js';
+import { INJECT_RETRY_DELAYS_MS } from '../src/schedule/constants.js';
 import type { DroneSessionSnapshot } from 'drone-core';
 import type { ScheduledWakeupStore } from '../src/store/gateway-state-store.js';
 
 const logger = {
   info: vi.fn(),
   warn: vi.fn(),
+  error: vi.fn(),
 };
 
 function makeStore(): ScheduledWakeupStore & {
@@ -100,6 +102,20 @@ function makeSnapshot(
 function makeNode(applied = true) {
   return {
     injectTools: vi.fn().mockResolvedValue({ applied }),
+    injectFragment: vi.fn(),
+  } satisfies ScheduleNodeHandle;
+}
+
+/**
+ * A node handle whose tools injection follows a script of `applied` values,
+ * one per attempt, defaulting to `false` once the script is used up.
+ */
+function makeSequenceNode(appliedSequence: boolean[]) {
+  let attempt = 0;
+  return {
+    injectTools: vi.fn(() =>
+      Promise.resolve({ applied: appliedSequence[attempt++] ?? false })
+    ),
     injectFragment: vi.fn(),
   } satisfies ScheduleNodeHandle;
 }
@@ -401,5 +417,80 @@ describe('ScheduleService', () => {
     const service = makeService({ store: makeStore(), node: undefined });
     service.registerSession(makeSnapshot());
     expect(service.isReady('matrix-1', 'conv-1')).toBe(false);
+  });
+
+  describe('tools-injection retry', () => {
+    beforeEach(() => {
+      vi.useFakeTimers();
+      logger.warn.mockClear();
+      logger.error.mockClear();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('becomes ready after two unconfirmed attempts and reports PENDING meanwhile', async () => {
+      const node = makeSequenceNode([false, false, true]);
+      const service = makeService({ store: makeStore(), node });
+      service.registerSession(makeSnapshot());
+
+      expect(service.readiness('matrix-1', 'conv-1')).toBe('pending');
+      expect(service.isReady('matrix-1', 'conv-1')).toBe(true);
+
+      await vi.advanceTimersByTimeAsync(INJECT_RETRY_DELAYS_MS[0]);
+      expect(node.injectTools).toHaveBeenCalledTimes(2);
+      expect(service.readiness('matrix-1', 'conv-1')).toBe('pending');
+
+      await vi.advanceTimersByTimeAsync(INJECT_RETRY_DELAYS_MS[1]);
+      expect(node.injectTools).toHaveBeenCalledTimes(3);
+      expect(service.readiness('matrix-1', 'conv-1')).toBe('ready');
+
+      const result = await service.handleInvokeTool(
+        'schedule_list',
+        {},
+        { caller: 'agent', sessionId: 's1' }
+      );
+      expect(result.ok).toBe(true);
+      expect(logger.error).not.toHaveBeenCalled();
+    });
+
+    it('surfaces an operator-visible failure after the retry budget is used', async () => {
+      const node = makeSequenceNode([]);
+      const service = makeService({ store: makeStore(), node });
+      service.registerSession(makeSnapshot());
+
+      await vi.advanceTimersByTimeAsync(
+        INJECT_RETRY_DELAYS_MS.reduce((sum, d) => sum + d, 0)
+      );
+
+      const totalAttempts = INJECT_RETRY_DELAYS_MS.length + 1;
+      expect(node.injectTools).toHaveBeenCalledTimes(totalAttempts);
+      expect(logger.error).toHaveBeenCalledWith(
+        'scheduling: tools injection failed',
+        expect.objectContaining({ attempts: totalAttempts, sessionId: 's1' })
+      );
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.stringContaining('tools injection unconfirmed after retries'),
+        expect.objectContaining({ attempts: totalAttempts })
+      );
+      expect(service.readiness('matrix-1', 'conv-1')).toBe('absent');
+    });
+
+    it('stops retrying when the session ends', async () => {
+      const node = makeSequenceNode([]);
+      const service = makeService({ store: makeStore(), node });
+      service.registerSession(makeSnapshot());
+
+      await vi.advanceTimersByTimeAsync(INJECT_RETRY_DELAYS_MS[0]);
+      expect(node.injectTools).toHaveBeenCalledTimes(2);
+
+      service.unregisterSession({ sessionId: 's1' });
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(node.injectTools).toHaveBeenCalledTimes(2);
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(service.readiness('matrix-1', 'conv-1')).toBe('absent');
+    });
   });
 });

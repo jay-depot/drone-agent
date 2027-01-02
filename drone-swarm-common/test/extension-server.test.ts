@@ -787,6 +787,51 @@ describe('createExtensionNode', () => {
     vi.useRealTimers();
   });
 
+  it('does not reconnect after a terminal close (4003)', async () => {
+    vi.useFakeTimers();
+    const node = await createExtensionNode({ ...baseOpts, dataDir });
+    const first = FakeWebSocket.instances[0];
+    first.emit('open');
+    first.emit('close', 4003, Buffer.from('protocol version mismatch'));
+
+    expect(
+      logger.warn.mock.calls.some(c =>
+        String(c[0]).includes('rejected terminally')
+      )
+    ).toBe(true);
+
+    await vi.advanceTimersByTimeAsync(120000);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    await node.stop();
+    vi.useRealTimers();
+  });
+
+  it('logs an inbound error frame', async () => {
+    const node = await createExtensionNode({ ...baseOpts, dataDir });
+    const ws = FakeWebSocket.instances[0];
+    ws.emit('open');
+    ws.emit(
+      'message',
+      Buffer.from(
+        JSON.stringify({
+          type: 'error',
+          code: 'PROTOCOL_VERSION_MISMATCH',
+          message:
+            'Unsupported extension protocol version: node 99, coordinator 1',
+        })
+      )
+    );
+    await new Promise(r => setImmediate(r));
+    expect(
+      logger.warn.mock.calls.some(
+        c =>
+          String(c[0]).includes('error frame') &&
+          String(c[0]).includes('PROTOCOL_VERSION_MISMATCH')
+      )
+    ).toBe(true);
+    await node.stop();
+  });
+
   it('boots and opens the socket when registration fails with default options', async () => {
     vi.useFakeTimers();
     captured.failuresRemaining = 1;

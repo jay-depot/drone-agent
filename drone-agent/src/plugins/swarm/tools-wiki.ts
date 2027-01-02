@@ -9,7 +9,11 @@ import type { DroneToolDefinition } from 'drone-core';
 import type { SwarmContext } from './context.js';
 import { firstMissingString } from './string-params.js';
 import { withKeyLock } from 'drone-swarm-common';
-import { applyEditToBody } from '../../shared/patch-applier/edit-body.js';
+import {
+  applyEditToBody,
+  formatEditToolResult,
+  type EditBodyOutcome,
+} from '../../shared/patch-applier/edit-body.js';
 import type { DiffSummary } from '../../shared/diff-renderer.js';
 
 /** Metadata fields wiki_edit can carry through to the PUT body. */
@@ -127,21 +131,21 @@ function createWikiEditTool(ctx: SwarmContext): DroneToolDefinition {
           let patchedContent: string | undefined;
           let diffOutput: string | undefined;
           let summary: DiffSummary | undefined;
-          let partialFailureMessage: string | undefined;
+          let outcome: EditBodyOutcome | undefined;
           if (diff) {
-            const outcome = applyEditToBody(String(page.content ?? ''), diff, {
+            const edit = applyEditToBody(String(page.content ?? ''), diff, {
               label: `${effectiveScope}:${pageId}`,
               toolName: 'wiki_edit',
               targetNoun: 'page body',
               recoveryTip: WIKI_EDIT_RECOVERY_TIP,
             });
-            if (outcome.status === 'none-applied') {
-              return JSON.stringify({ success: false, error: outcome.error });
+            if (edit.status === 'none-applied') {
+              return JSON.stringify({ success: false, error: edit.error });
             }
-            patchedContent = outcome.value;
-            diffOutput = outcome.diff;
-            summary = outcome.summary;
-            partialFailureMessage = outcome.partialFailureMessage;
+            patchedContent = edit.value;
+            diffOutput = edit.diff;
+            summary = edit.summary;
+            outcome = edit;
           }
 
           const putRes = await ctx.fetch(
@@ -172,10 +176,9 @@ function createWikiEditTool(ctx: SwarmContext): DroneToolDefinition {
                 'Failed to write wiki page',
             });
           }
-          if (partialFailureMessage) {
-            return JSON.stringify({
-              success: false,
-              error: partialFailureMessage,
+          if (outcome?.status === 'applied' && outcome.partialFailureMessage) {
+            return formatEditToolResult(outcome, {
+              page: await putRes.json(),
             });
           }
           return JSON.stringify({

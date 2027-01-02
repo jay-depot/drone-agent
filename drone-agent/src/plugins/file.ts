@@ -14,6 +14,7 @@ import { FileGlobBlock } from '../tui/components/FileGlobBlock.js';
 import { renderDiffV2 } from '../shared/diff-renderer.js';
 import { formatPatchError } from '../shared/patch-applier/errors.js';
 import { applyPatch } from '../shared/patch-applier.js';
+import { formatEditToolResult } from '../shared/patch-applier/edit-body.js';
 import { parseUnifiedDiff } from '../shared/unified-diff-parser.js';
 import { withPathLock } from '../shared/keyed-lock.js';
 import { DEFAULT_GLOB_IGNORES } from '../shared/default-ignores.js';
@@ -57,6 +58,34 @@ function enhanceFsError(
  * @internal Exposed for unit tests. Not part of the public API.
  */
 export const __testing = { enhanceFsError };
+
+/**
+ * Build the error thrown when `file__apply_diff` has no usable `patch`. The
+ * guard fires for two causes: the key is absent, or the value is empty. When
+ * the key is absent, a plausible alias key present on `input` is named so the
+ * caller can correct the key, not the diff format.
+ */
+function fileApplyDiffPatchError(input: Record<string, unknown>): string {
+  if (typeof input.patch !== 'string') {
+    const alias = [
+      'diff',
+      'changes',
+      'content',
+      'patchText',
+      'patchContent',
+    ].find(key => input[key] !== undefined);
+    if (alias) {
+      return (
+        'file__apply_diff: the diff must be under the parameter named ' +
+        `\`patch\`. You passed \`${alias}\`.`
+      );
+    }
+  }
+  return (
+    'file__apply_diff requires a non-empty string in the parameter named ' +
+    '`patch` in unified diff format.'
+  );
+}
 
 export const filePlugin: DronePlugin = {
   metadata: {
@@ -275,7 +304,8 @@ export const filePlugin: DronePlugin = {
       name: 'apply_diff',
       description:
         'Apply a unified diff patch to a file. ' +
-        'Accepts a patch string in `git/unified diff` format, e.g.:\n\n' +
+        'The diff must be passed in the parameter named `patch`, as a string ' +
+        'in `git/unified diff` format, e.g.:\n\n' +
         '```diff\n' +
         '@@ -5,7 +5,7 @@ function_name():\n' +
         '     context\n' +
@@ -313,7 +343,8 @@ export const filePlugin: DronePlugin = {
           patch: {
             type: 'string',
             description:
-              'Unified diff patch string in `git diff` format. ' +
+              'REQUIRED. The unified diff, passed in the parameter named ' +
+              '`patch` (not `diff`). A string in `git diff` format. ' +
               'Each hunk starts with @@ -start,count +start,count @@ [section heading] — ' +
               'the hunk header is OPTIONAL. A patch without any @@ header is parsed ' +
               'as one content-anchored hunk covering the whole input; such a patch ' +
@@ -349,9 +380,7 @@ export const filePlugin: DronePlugin = {
           typeof input.patch !== 'string' ||
           input.patch.trim().length === 0
         ) {
-          throw new Error(
-            'file__apply_diff requires a non-empty patch string in unified diff format.'
-          );
+          throw new Error(fileApplyDiffPatchError(input));
         }
 
         const filePath = path.resolve(input.path.trim());
@@ -429,16 +458,32 @@ export const filePlugin: DronePlugin = {
             }
           }
 
+          if (!result.success && anyApplied) {
+            return formatEditToolResult(
+              {
+                status: 'applied',
+                value: result.patchedLines.join('\n'),
+                diff: diffOutput,
+                summary: diffResult.summary,
+                appliedHunks: result.appliedHunks.length,
+                failedHunks: result.errors.length,
+                partialFailureMessage:
+                  `file__apply_diff: ${result.errors.length} of ${hunks.length} hunk(s) failed to apply.\n` +
+                  `The file was written with the ${result.appliedHunks.length} successful hunk(s) applied. The failed hunk(s) were not applied.\n\n` +
+                  `${result.errors.map(formatPatchError).join('\n\n')}\n\n` +
+                  `Tip: Re-read the file with file__read to confirm the current contents, then correct the patch and try again.`,
+              },
+              { path: filePath }
+            );
+          }
+
           if (!result.success) {
             const errorMessages = result.errors
               .map(formatPatchError)
               .join('\n\n');
-            const writeNote = anyApplied
-              ? `The file was written with the ${result.appliedHunks.length} successful hunk(s) applied. The failed hunk(s) were not applied.`
-              : `No changes were written.`;
             throw new Error(
               `file__apply_diff: ${result.errors.length} of ${hunks.length} hunk(s) failed to apply.\n` +
-                `${writeNote}\n\n${errorMessages}\n\n` +
+                `No changes were written.\n\n${errorMessages}\n\n` +
                 `Tip: Re-read the file with file__read to confirm the current contents, then correct the patch and try again.`
             );
           }

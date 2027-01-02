@@ -21,6 +21,7 @@ import {
 } from './extension-registry.js';
 import {
   EXTENSION_PROTOCOL_VERSION,
+  isCapabilityCallableBy,
   type DroneInjectFrame,
   type DroneInjectRemoveFrame,
   type DroneManifestFrame,
@@ -145,9 +146,26 @@ function resolveHostBeacon(target: string): string | undefined {
 function handleManifestFrame(beaconId: string, msg: IncomingMessage): void {
   const manifest = msg as unknown as DroneManifestFrame;
   if (manifest.protocolVersion !== EXTENSION_PROTOCOL_VERSION) {
-    logger.warn(
-      `Rejecting manifest from ${beaconId}: protocolVersion ${manifest.protocolVersion} != ${EXTENSION_PROTOCOL_VERSION}`
-    );
+    const reason = `Unsupported extension protocol version: node ${manifest.protocolVersion}, coordinator ${EXTENSION_PROTOCOL_VERSION}`;
+    logger.warn(`Rejecting manifest from ${beaconId}: ${reason}`);
+    const conn = connections.get(beaconId);
+    if (conn) {
+      conn.ws.send(
+        JSON.stringify({
+          type: 'error',
+          code: 'PROTOCOL_VERSION_MISMATCH',
+          message: reason,
+        }),
+        (err?: Error) => {
+          if (err) {
+            logger.warn(
+              `Failed to send protocol-version error to node ${beaconId}: ${err}`
+            );
+          }
+        }
+      );
+      conn.ws.close(4003, reason);
+    }
     return;
   }
   const normalized = {
@@ -254,7 +272,9 @@ async function handleInjectFrame(
  * Enrich a tools injection's selections with the resolved capability metadata
  * from the extension's manifest, so the agent-side tool definition carries
  * the real description + param schema (single source of truth = the
- * manifest). Unresolvable capabilities pass through name-only.
+ * manifest). A `ui`-tier capability is dropped: the caller is an agent, so the
+ * tier rule is enforced at inject, not only at invoke. Unresolvable
+ * capabilities pass through name-only.
  */
 function resolveToolSelections(
   extensionId: string,
@@ -264,15 +284,23 @@ function resolveToolSelections(
   | undefined {
   if (!tools) return undefined;
   const manifest = getManifest(extensionId);
-  return tools.map(t => {
+  return tools.flatMap(t => {
     const cap = manifest?.capabilities.find(c => c.name === t.capability);
-    return cap
-      ? {
-          capability: t.capability,
-          description: cap.description,
-          paramSchema: cap.paramSchema,
-        }
-      : { capability: t.capability };
+    if (cap && !isCapabilityCallableBy(cap, 'agent')) {
+      logger.warn(
+        `Dropping capability ${t.capability} from extension ${extensionId}: ui-tier is not agent-callable`
+      );
+      return [];
+    }
+    return [
+      cap
+        ? {
+            capability: t.capability,
+            description: cap.description,
+            paramSchema: cap.paramSchema,
+          }
+        : { capability: t.capability },
+    ];
   });
 }
 

@@ -5,7 +5,10 @@ import type { ScheduledWakeupStore } from '../store/gateway-state-store.js';
 import { DEFAULT_GATEWAY_EXTENSION_ID } from '../extension-defaults.js';
 import { parseExtensionHint } from '../extension-hint.js';
 import { SCHEDULE_CAPABILITIES, scheduleGuidanceFragment } from './catalog.js';
-import { SCHEDULE_GUIDANCE_INJECTION_ID } from './constants.js';
+import {
+  INJECT_RETRY_DELAYS_MS,
+  SCHEDULE_GUIDANCE_INJECTION_ID,
+} from './constants.js';
 import { formatHuman, resolveDueAt, type InvokeCtxLike } from './invoke.js';
 
 /** The node surface the service needs. A no-op delegate is acceptable. */
@@ -30,6 +33,7 @@ export interface ScheduleServiceDeps {
   logger: {
     info: (o: unknown, m?: string) => void;
     warn: (m: string, o?: unknown) => void;
+    error: (m: string, o?: unknown) => void;
   };
   /** The gateway's extension id, used to strip the session hint prefix. */
   extensionId?: string;
@@ -40,6 +44,9 @@ interface SessionRef {
   conversationId: string;
 }
 
+/** The scheduling readiness of one (adapter, conversation) pair. */
+export type ScheduleReadiness = 'ready' | 'pending' | 'absent';
+
 /**
  * Tracks which agent sessions belong to which conversation, injects the
  * schedule tools + guidance fragment when a session starts, and answers the
@@ -49,6 +56,8 @@ interface SessionRef {
 export class ScheduleService {
   private sessions = new Map<string, SessionRef>();
   private enabled = new Map<string, Set<string>>();
+  private pending = new Map<string, SessionRef>();
+  private retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(private readonly deps: ScheduleServiceDeps) {}
 
@@ -76,52 +85,134 @@ export class ScheduleService {
     if (!this.isEnabled(adapterId, conversationId)) return;
     const node = this.deps.getNode();
     if (!node) return;
-    node
-      .injectTools({
-        target: snapshot.sessionId,
-        capabilities: SCHEDULE_CAPABILITIES.map(c => c.name),
-      })
-      .then(({ applied }) => {
-        // Register the session ONLY once the agent confirms its registry is
-        // populated. `isReady()` is what the turn's readiness wait polls, so
-        // this is the difference between "the frame was sent" and "the tools
-        // are actually there" -- and it is why the first turn no longer has
-        // to poll a condition that cannot yet be true.
-        if (!applied) {
-          this.deps.logger.warn(
-            'scheduling: tools injection unconfirmed; session not registered',
-            { sessionId: snapshot.sessionId }
-          );
-          return;
-        }
-        this.sessions.set(snapshot.sessionId, { adapterId, conversationId });
-      })
-      .catch(() => {
-        // Never reject into the session-started handler: an unconfirmed
-        // injection just means this session is not schedulable.
-      });
+    this.pending.set(snapshot.sessionId, { adapterId, conversationId });
     node.injectFragment({
       target: snapshot.sessionId,
       id: SCHEDULE_GUIDANCE_INJECTION_ID,
       content: scheduleGuidanceFragment(),
     });
+    this.attemptToolsInjection(snapshot.sessionId, 1);
+  }
+
+  /**
+   * Attempt to select the schedule tools for one session.
+   *
+   * The session registers ONLY when the agent confirms its registry holds the
+   * tools, because `isReady()` is what the first turn's readiness wait polls:
+   * "the frame was sent" is not "the tools are there". A cold agent can miss
+   * the ack window at spawn, so an unconfirmed attempt is re-attempted on the
+   * bounded backoff in `INJECT_RETRY_DELAYS_MS` rather than dropped. Attempt 1
+   * is this call; each later attempt waits one more delay.
+   */
+  private attemptToolsInjection(sessionId: string, attempt: number): void {
+    const ref = this.pending.get(sessionId);
+    if (!ref) return;
+    const node = this.deps.getNode();
+    if (!node) {
+      this.pending.delete(sessionId);
+      return;
+    }
+    node
+      .injectTools({
+        target: sessionId,
+        capabilities: SCHEDULE_CAPABILITIES.map(c => c.name),
+      })
+      .then(({ applied }) => {
+        if (applied) {
+          this.pending.delete(sessionId);
+          this.cancelRetry(sessionId);
+          this.sessions.set(sessionId, ref);
+          return;
+        }
+        this.scheduleRetry(sessionId, ref, attempt);
+      })
+      .catch(() => {
+        // Never reject into the session-started handler: a failed attempt is
+        // retried, and exhaustion is surfaced by `scheduleRetry`.
+        this.scheduleRetry(sessionId, ref, attempt);
+      });
+  }
+
+  /**
+   * Arm the next injection attempt, or surface the failure when the retry
+   * budget is used up. The budget is the length of `INJECT_RETRY_DELAYS_MS`,
+   * so `attempt` past its end means every attempt failed.
+   */
+  private scheduleRetry(
+    sessionId: string,
+    ref: SessionRef,
+    attempt: number
+  ): void {
+    this.cancelRetry(sessionId);
+    const delay = INJECT_RETRY_DELAYS_MS[attempt - 1];
+    if (delay === undefined) {
+      this.pending.delete(sessionId);
+      const detail = {
+        sessionId,
+        adapterId: ref.adapterId,
+        conversationId: ref.conversationId,
+        attempts: attempt,
+      };
+      this.deps.logger.warn(
+        'scheduling: tools injection unconfirmed after retries; session not registered',
+        detail
+      );
+      this.deps.logger.error('scheduling: tools injection failed', detail);
+      return;
+    }
+    const timer = setTimeout(() => {
+      this.retryTimers.delete(sessionId);
+      this.attemptToolsInjection(sessionId, attempt + 1);
+    }, delay);
+    timer.unref();
+    this.retryTimers.set(sessionId, timer);
+  }
+
+  private cancelRetry(sessionId: string): void {
+    const timer = this.retryTimers.get(sessionId);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      this.retryTimers.delete(sessionId);
+    }
   }
 
   unregisterSession(event: DroneSessionEndedEvent): void {
+    this.cancelRetry(event.sessionId);
     this.sessions.delete(event.sessionId);
+    this.pending.delete(event.sessionId);
   }
 
-  /** True once a schedule-enabled session for the (adapter, conversation) is registered. */
-  isReady(adapterId: string, conversationId: string): boolean {
+  /**
+   * The readiness of a (adapter, conversation) pair: `ready` once its tools
+   * are confirmed, `pending` while a retry is in flight, else `absent`.
+   */
+  readiness(adapterId: string, conversationId: string): ScheduleReadiness {
     for (const ref of this.sessions.values()) {
       if (
         ref.adapterId === adapterId &&
         ref.conversationId === conversationId
       ) {
-        return true;
+        return 'ready';
       }
     }
-    return false;
+    for (const ref of this.pending.values()) {
+      if (
+        ref.adapterId === adapterId &&
+        ref.conversationId === conversationId
+      ) {
+        return 'pending';
+      }
+    }
+    return 'absent';
+  }
+
+  /**
+   * True once the (adapter, conversation) is registered or waiting for its
+   * tools. It is NOT false while a retry is in flight -- a pending session is
+   * not an absent one.
+   */
+  isReady(adapterId: string, conversationId: string): boolean {
+    return this.readiness(adapterId, conversationId) !== 'absent';
   }
 
   async handleInvokeTool(

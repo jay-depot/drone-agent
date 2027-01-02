@@ -141,6 +141,12 @@ const REGISTER_RETRY_MIN_MS = 1000;
 const REGISTER_RETRY_MAX_MS = 30000;
 
 /**
+ * Close codes the coordinator uses to refuse a node permanently. A socket that
+ * closes with one of these must not be retried: the refusal will not change.
+ */
+const TERMINAL_CLOSE_CODES = new Set([4003]);
+
+/**
  * How long a tools injection waits for the coordinator's verdict before
  * giving up. Deliberately longer than the beacon's own ack window so that the
  * beacon's answer normally wins the race; this only fires when the
@@ -405,13 +411,23 @@ export async function createExtensionNode(
             session: unknown;
           }
         );
+      } else if (msg.type === 'error') {
+        logger.warn(
+          `Extension node ${opts.id} received error frame: ${String(msg.code)} ${String(msg.message)}`
+        );
       }
     });
 
-    ws.on('close', (code: number) => {
+    ws.on('close', (code: number, reason: Buffer) => {
       ws = null;
       const wasAdmitted = admitted;
       admitted = false;
+      if (TERMINAL_CLOSE_CODES.has(code)) {
+        logger.warn(
+          `Extension node ${opts.id} was rejected terminally by the coordinator (close code ${code}): ${reason?.toString() ?? ''}; not retrying`
+        );
+        return;
+      }
       if (
         !wasAdmitted &&
         (code === 4001 || code === 4002) &&
